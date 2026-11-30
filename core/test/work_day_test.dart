@@ -20,7 +20,14 @@ void main() {
 
   setUp(() {
     clock = FakeClock();
-    engine = WorkDayEngine();
+    // Механика дня проверяется отдельно от ритма: интервалы отдыха длиннее
+    // рабочего окна, поэтому предложений отдыха в этих тестах нет.
+    engine = WorkDayEngine(
+      settings: RhythmSettings(
+        shortRestInterval: const Duration(hours: 12),
+        longRestInterval: const Duration(hours: 12),
+      ),
+    );
   });
 
   group('рабочий день ещё не начат', () {
@@ -46,6 +53,7 @@ void main() {
       expect(snapshot.availableCommands, [
         WorkDayCommand.pause,
         WorkDayCommand.finish,
+        WorkDayCommand.startMeal,
       ]);
       expect(snapshot.worked, const Duration(minutes: 10));
       expect(

@@ -179,6 +179,14 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_CLOSE:
+      // Настройка трея: окно прячется, а приложение продолжает вести ритм.
+      if (close_to_tray_) {
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
+      break;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
@@ -198,6 +206,12 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
+      // Настройка «сворачивать в трей»: свёрнутое окно прячется целиком, а не
+      // остаётся кнопкой на панели задач. Вернуть его можно из значка трея.
+      if (wparam == SIZE_MINIMIZED && close_to_tray_) {
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
         // Size and position the child window.
@@ -261,6 +275,10 @@ HWND Win32Window::GetHandle() {
 
 void Win32Window::SetQuitOnClose(bool quit_on_close) {
   quit_on_close_ = quit_on_close;
+}
+
+void Win32Window::SetCloseToTray(bool close_to_tray) {
+  close_to_tray_ = close_to_tray;
 }
 
 bool Win32Window::OnCreate() {

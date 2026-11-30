@@ -9,9 +9,6 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # build by specifying --build-name and --build-number, respectively.
 # In Android, build-name is used as versionName while build-number used as versionCode.
 # Read more about Android versioning at https://developer.android.com/studio/publish/versioning
-# In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
-# Read more about iOS versioning at
-# https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 version: 1.0.0+1
@@ -28,16 +25,23 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  ffi: ^2.2.0
+  file_picker: ^13.3.2
+  flutter_local_notifications: ^23.0.0
+  shared_preferences: ^2.5.6
+  timezone: ^0.11.2
   work_rest_core:
     path: ../core
 
   # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  tray_manager: 0.8.3
+  win32_registry: 3.0.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  shared_preferences_platform_interface: ^2.4.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -56,6 +60,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Значок в системном трее Windows (ICO обязателен для tray_manager).
+  assets:
+    - assets/tray_icon.ico
 
   # To add assets to your application, add an assets section, like this:
   # assets:

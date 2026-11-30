@@ -2,19 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
-import 'package:work_rest_time_balancer/src/clock.dart';
+import 'package:work_rest_time_balancer/src/notifications/rest_notifications.dart';
 
-/// Часы, которые двигаются только по команде теста.
-class FakeClock implements Clock {
-  FakeClock(this._now);
-
-  DateTime _now;
-
-  @override
-  DateTime now() => _now;
-
-  void advance(Duration delta) => _now = _now.add(delta);
-}
+import 'fake_clock.dart';
+import 'fake_rest_notification_platform.dart';
+import 'suspending_clock.dart';
 
 void main() {
   late FakeClock clock;
@@ -39,6 +31,23 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('настройки открываются подписанной кнопкой', (tester) async {
+    await pumpApp(tester);
+
+    // Кнопка подписана, а не только иконкой с подсказкой: безымянный значок в
+    // углу окна легко принять за украшение.
+    expect(find.text('Настройки'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('open-settings-screen')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      find.byKey(const ValueKey('settings-short-rest-interval')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('кнопки экрана соответствуют фазе ядра', (tester) async {
     await pumpApp(tester);
 
@@ -59,6 +68,9 @@ void main() {
     expect(phase(WorkDayPhase.paused), findsOneWidget);
     expect(command(WorkDayCommand.resume), findsOneWidget);
     expect(command(WorkDayCommand.finish), findsOneWidget);
+    // Подпись называет предмет: «Завершить» рядом с «Паузой» читается как
+    // «закрыть приложение».
+    expect(find.text('Завершить рабочий день'), findsOneWidget);
 
     await tapCommand(tester, WorkDayCommand.resume);
     expect(phase(WorkDayPhase.running), findsOneWidget);
@@ -79,5 +91,190 @@ void main() {
 
     expect(phase(WorkDayPhase.finished), findsOneWidget);
     expect(command(WorkDayCommand.start), findsNothing);
+  });
+
+  testWidgets('экран показывает отсчёт до отдыха и предложение начать его', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(command(WorkDayCommand.startRest), findsOneWidget);
+    expect(command(WorkDayCommand.skipRest), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.startRest);
+
+    expect(phase(WorkDayPhase.resting), findsOneWidget);
+    expect(find.byKey(const ValueKey('rest-countdown')), findsOneWidget);
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsNothing);
+    expect(command(WorkDayCommand.startRest), findsNothing);
+  });
+
+  testWidgets('тик экрана заканчивает отдых и начинает новый интервал', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    await tapCommand(tester, WorkDayCommand.startRest);
+
+    clock.advance(const Duration(minutes: 3));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+    expect(find.byKey(const ValueKey('rest-countdown')), findsNothing);
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
+    expect(command(WorkDayCommand.pause), findsOneWidget);
+  });
+
+  testWidgets('пропуск отдыха сразу возвращает отсчёт интервала', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tapCommand(tester, WorkDayCommand.skipRest);
+
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
+    expect(command(WorkDayCommand.skipRest), findsNothing);
+  });
+
+  testWidgets('ручной старт обеда доступен из главного экрана', (tester) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    expect(command(WorkDayCommand.startMeal), findsOneWidget);
+
+    await tester.ensureVisible(command(WorkDayCommand.startMeal));
+    await tester.tap(command(WorkDayCommand.startMeal));
+    await tester.pump();
+
+    final snapshot = engine.snapshot(clock.now());
+    expect(snapshot.phase, WorkDayPhase.resting);
+    expect(snapshot.restKind, RestKind.meal);
+    expect(snapshot.exercises, hasLength(3));
+    expect(phase(WorkDayPhase.resting), findsOneWidget);
+    expect(find.byKey(const ValueKey('rest-kind')), findsOneWidget);
+    expect(command(WorkDayCommand.startMeal), findsNothing);
+    expect(find.byKey(const ValueKey('open-rest-screen')), findsOneWidget);
+  });
+
+  testWidgets('после состоявшегося обеда ручной старт больше не предлагается', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    await tester.ensureVisible(command(WorkDayCommand.startMeal));
+    await tester.tap(command(WorkDayCommand.startMeal));
+    await tester.pump();
+
+    clock.advance(const Duration(minutes: 60));
+    await tester.pump(const Duration(seconds: 1));
+
+    final snapshot = engine.snapshot(clock.now());
+    expect(snapshot.phase, WorkDayPhase.running);
+    expect(snapshot.restKind, isNull);
+    expect(command(WorkDayCommand.startMeal), findsNothing);
+  });
+
+  testWidgets('отложить отдых можно дважды, после этого кнопки нет', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(command(WorkDayCommand.postponeRest), findsOneWidget);
+    expect(find.byKey(const ValueKey('postponements-left')), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.postponeRest);
+
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+    expect(command(WorkDayCommand.postponeRest), findsNothing);
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
+
+    clock.advance(const Duration(minutes: 5));
+    await tester.pump(const Duration(seconds: 1));
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    await tapCommand(tester, WorkDayCommand.postponeRest);
+
+    clock.advance(const Duration(minutes: 5));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(command(WorkDayCommand.postponeRest), findsNothing);
+    expect(command(WorkDayCommand.startRest), findsOneWidget);
+    expect(command(WorkDayCommand.skipRest), findsOneWidget);
+  });
+
+  testWidgets('экран догоняет время, прошедшее при заблокированном экране', (
+    tester,
+  ) async {
+    // В глубоком сне Android стоит `Stopwatch`, а настенные часы идут. Если
+    // верить только монотонному времени, экран покажет, что до конца окна
+    // осталось больше, чем есть на самом деле.
+    final suspendedClock = SuspendingClock(DateTime(2026, 3, 4, 9));
+    await tester.pumpWidget(WorkRestApp(engine: engine, clock: suspendedClock));
+    await tester.tap(command(WorkDayCommand.start));
+    await tester.pump();
+
+    expect(find.text('До конца рабочего окна: 9 ч'), findsOneWidget);
+
+    // Экран был заблокирован два часа: тиков не было, часы стоят.
+    suspendedClock.sleep(const Duration(hours: 2));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('До конца рабочего окна: 7 ч'), findsOneWidget);
+  });
+
+  testWidgets('в фоне экран не забирает предложение и не снимает напоминание', (
+    tester,
+  ) async {
+    // Процесс жив, но экран заблокирован: секундный тикер не должен сам
+    // предлагать отдых и снимать ещё не показанное уведомление.
+    final platform = FakeRestNotificationPlatform();
+    final notifications = RestNotifications(platform: platform);
+    engine = WorkDayEngine(reminders: notifications);
+    await notifications.initialize();
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, notifications: notifications),
+    );
+    await tester.pump();
+    await tester.tap(command(WorkDayCommand.start));
+    await tester.pump();
+    expect(platform.scheduled, isNotEmpty);
+    final cancelsBefore = platform.cancelAllCalls;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(platform.cancelAllCalls, cancelsBefore);
+    expect(platform.scheduled, isNotEmpty);
+
+    // Вернулись в приложение: день догнался, отдых предложен.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
   });
 }
