@@ -139,7 +139,7 @@ adb devices
 adb install -r dist\android\work_rest_time_balancer-debug.apk
 
 # запуск установленного приложения
-adb shell monkey -p com.cugap.work_rest_time_balancer 1
+adb shell am start -n com.cugap.work_rest_time_balancer/.MainActivity
 ```
 
 **Эмулятор.**
