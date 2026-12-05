@@ -176,6 +176,10 @@ flutter build appbundle --release                       # .aab для Google Pla
 разрешение на точные будильники не выдано, приложение честно работает с
 неточными и пишет об этом в настройках.
 
+Пошаговая проверка напоминаний на реальном устройстве — в
+[`docs/agents/android-verification.md`](./docs/agents/android-verification.md):
+установка, разрешения, `dumpsys`, экран блокировки и переустановка.
+
 ### Windows
 
 ```powershell
