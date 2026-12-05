@@ -1,6 +1,6 @@
 # Спецификация: MVP WorkRestTimeBalancer
 
-Status: done
+**Status:** done
 
 ## Problem Statement
 
