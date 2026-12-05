@@ -26,5 +26,5 @@ Triage roles say whether work can start, not whether it finished. This tracker t
 
 ## Merging
 
-Merging to `main` is a separate event and is not a condition for `done`. A ticket becomes `done` when all its checkboxes are closed and the work is verified; whether and when the merge happens is tracked on its own.
+Merging to `main` is a separate event: it is not a condition for `done` (see the definition above). Whether and when the merge happens is tracked on its own.
 

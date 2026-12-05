@@ -24,17 +24,29 @@ POSIX (`grep`). Фильтр по `com.cugap.work_rest_time_balancer` в них 
 Android 14; на более старых версиях поведение отличается, и это стоит учитывать
 при разборе.
 
-Сборка (из корня репозитория или из `app\`):
+Сборка одной командой — из корня репозитория:
 
 ```powershell
 .\build.ps1 -Target android -Mode debug
+```
 
-# либо вручную из app\
+Ручная сборка — из `app\`:
+
+```powershell
 cd app
+flutter pub get
+flutter build apk --debug
+```
+
+Если Gradle падает на инкрементальном кеше Kotlin (`Could not close incremental
+caches ... kotlin`), к ручной сборке добавляется документированный обход:
+
+```powershell
 flutter build apk --debug -P kotlin.incremental=false
 ```
 
-APK: `dist\android\work_rest_time_balancer-debug.apk` после `build.ps1` или
+`build.ps1` добавляет `-P kotlin.incremental=false` сам. APK:
+`dist\android\work_rest_time_balancer-debug.apk` после `build.ps1` или
 `app\build\app\outputs\flutter-apk\app-debug.apk` после ручной сборки.
 
 Установка с сохранением данных:
