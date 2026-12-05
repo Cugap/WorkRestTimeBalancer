@@ -11,6 +11,18 @@
 
 ## Разработка
 
+Единственная команда проверки — из корня репозитория:
+
+```powershell
+.\check.ps1
+```
+
+Скрипт ставит зависимости и запускает анализ и тесты обоих пакетов. При зелёном
+прогоне он печатает только `core: OK` и `app: OK`; при первом падении показывает
+пакет, упавшую команду и её вывод и завершается с ненулевым кодом.
+
+Отдельные шаги — если нужно разобраться в одном пакете:
+
 ```powershell
 # ядро: тесты и анализ
 cd core
@@ -127,7 +139,7 @@ adb devices
 adb install -r dist\android\work_rest_time_balancer-debug.apk
 
 # запуск установленного приложения
-adb shell monkey -p com.cugap.work_rest_time_balancer 1
+adb shell am start -n com.cugap.work_rest_time_balancer/.MainActivity
 ```
 
 **Эмулятор.**
@@ -175,6 +187,10 @@ flutter build appbundle --release                       # .aab для Google Pla
 сборка объявляет их в `app/android/app/src/main/AndroidManifest.xml`. Если
 разрешение на точные будильники не выдано, приложение честно работает с
 неточными и пишет об этом в настройках.
+
+Пошаговая проверка напоминаний на реальном устройстве — в
+[`docs/agents/android-verification.md`](./docs/agents/android-verification.md):
+установка, разрешения, `dumpsys`, экран блокировки и переустановка.
 
 ### Windows
 

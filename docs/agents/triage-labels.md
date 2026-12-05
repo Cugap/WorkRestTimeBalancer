@@ -20,7 +20,11 @@ Triage roles say whether work can start, not whether it finished. This tracker t
 
 | Label in our tracker | Meaning                                                                 |
 | -------------------- | ----------------------------------------------------------------------- |
-| `done`               | Every checkbox is resolved; the work is merged and verified.            |
+| `done`               | All checkboxes are closed and the work is verified.                     |
 
 `done` is not a triage role — a ticket leaves the triage queue and becomes `done`. Do not use `ready-for-agent` for finished work: it reads as "waiting to be picked up".
+
+## Merging
+
+Merging to `main` is a separate event: it is not a condition for `done` (see the definition above). Whether and when the merge happens is tracked on its own.
 
