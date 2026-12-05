@@ -1,3 +1,11 @@
+## Verification
+
+Run `.\check.ps1` from the repository root. It is the single verification
+command: it installs dependencies and runs analysis and tests for `core` and
+`app`. On success it prints only `core: OK` and `app: OK`; on the first failure
+it prints the package, the failed command and that step's output, then exits
+nonzero.
+
 ## Agent skills
 
 ### Issue tracker
