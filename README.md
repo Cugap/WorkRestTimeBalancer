@@ -192,6 +192,10 @@ flutter build appbundle --release                       # .aab для Google Pla
 [`docs/agents/android-verification.md`](./docs/agents/android-verification.md):
 установка, разрешения, `dumpsys`, экран блокировки и переустановка.
 
+Пошаговая проверка строгого режима на Windows и Android — в
+[`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md):
+удержание окна, заблокированный экран и ограничения платформ.
+
 ### Windows
 
 ```powershell
@@ -215,6 +219,10 @@ flutter run -d windows                   # запуск с горячей пер
 идентичностью в системе. Для ручной проверки напоминаний создайте ярлык
 `work_rest_time_balancer.exe` в меню «Пуск»: без ярлыка немедленные toast'ы
 появляются, а запланированные молча теряются (подробности — тикет 12).
+
+Проверка строгого режима на Windows — в
+[`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md):
+удержание окна из трея, все мониторы, «Закончить сейчас» и ограничения.
 
 ## Решение проблем
 
