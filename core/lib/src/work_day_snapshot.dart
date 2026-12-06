@@ -23,6 +23,7 @@ final class WorkDaySnapshot {
     this.restDuration,
     this.nextRestAt,
     this.untilNextRest,
+    this.untilAutoStart,
     this.remainingRest,
     this.lastRestFinished,
   }) : availableCommands = List.unmodifiable(availableCommands),
@@ -73,6 +74,12 @@ final class WorkDaySnapshot {
   /// замирает, у предложенного отдыха равен нулю. Null, если отдых не
   /// запланирован или уже идёт. Никогда не отрицательно.
   final Duration? untilNextRest;
+
+  /// Сколько осталось до автоматического начала предложенного отдыха.
+  /// Заполнено только видимым предложением при действующем строгом режиме;
+  /// на паузе и вне предложения — null. Никогда не отрицательно: экран
+  /// показывает по нему отсчёт, сам ничего не вычисляя.
+  final Duration? untilAutoStart;
 
   /// Сколько осталось от идущего отдыха; null, если отдых не идёт.
   /// Никогда не отрицательно.

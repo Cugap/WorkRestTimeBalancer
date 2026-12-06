@@ -20,6 +20,11 @@ import 'work_window.dart';
 /// Сколько ближайших точек отдыха ядро напоминает заранее по умолчанию.
 const int defaultReminderLimit = 8;
 
+/// Сколько времени человеку даётся на ответ предложением отдыха в действующем
+/// строгом режиме: по истечении отдых начинается сам. Длительность не
+/// настраивается.
+const Duration strictGrace = Duration(seconds: 15);
+
 /// Движок рабочего дня. Не читает системное время: каждый вызов получает момент
 /// от оболочки, поэтому поведение полностью воспроизводимо в тестах.
 ///
@@ -127,6 +132,11 @@ final class WorkDayEngine {
 
   bool _restOffered = false;
 
+  /// Момент, когда движок впервые увидел текущее предложение. Живёт только в
+  /// памяти: восстановление из документа начинает отсчёт заново, поэтому в
+  /// [WorkDayState] его нет.
+  DateTime? _restOfferedAt;
+
   /// Напоминание о показанном предложении — ровно то, что ушло в порт при
   /// предложении. Снимается, когда человек отвечает на отдых в приложении;
   /// хранится с длительностью и звуком на момент предложения, а не с новыми
@@ -199,6 +209,7 @@ final class WorkDayEngine {
       ..add(WorkDayEvent.dataImported(now));
     _lastRestFinished = _lastRestFinishedInJournal();
     _applySettingsToSchedule(now, previous);
+    _applyStrictModeTransition(now, previous);
     return const WorkDayCommandAccepted();
   }
 
@@ -243,10 +254,12 @@ final class WorkDayEngine {
     _offerKind = state.offerKind;
     _currentRestKind = state.currentRestKind;
     _restOffered = state.restOffered;
-    // Напоминание, которым запустили приложение, помнит адаптер: он снимет
-    // его, когда человек ответит. Ядру хранить показанное уведомление после
-    // перезапуска не нужно — предложение создаст догон.
+    // Показанное уведомление после перезапуска заново создаёт первая
+    // синхронизация: платформа опознаёт напоминание по моменту и виду.
     _openReminder = null;
+    // Момент предложения в документе не хранится: после восстановления
+    // отсчёт автостарта начинается с первого наблюдения.
+    _restOfferedAt = null;
     _restEndsAt = state.restEndsAt;
     _restStartedAt = state.restStartedAt;
     _restPlannedDuration = state.restPlannedDuration;
@@ -300,6 +313,7 @@ final class WorkDayEngine {
     _nextMealAt = _initialMealAt(now);
     _scheduleNextOffer();
     _restOffered = false;
+    _restOfferedAt = null;
     _currentRestKind = null;
     _openReminder = null;
     _restEndsAt = null;
@@ -355,8 +369,13 @@ final class WorkDayEngine {
   }
 
   /// Начать отдых [kind] с момента [now]: работа замирает, идёт таймер, а
-  /// упражнения выбираются один раз на весь отдых.
-  void _beginRest(DateTime now, RestKind kind) {
+  /// упражнения выбираются один раз на весь отдых. [cause] отличает начало
+  /// человеком от автостарта строгого режима.
+  void _beginRest(
+    DateTime now,
+    RestKind kind, {
+    RestStartCause cause = RestStartCause.manual,
+  }) {
     _worked += now.difference(_runningSince!);
     _runningSince = null;
     _phase = WorkDayPhase.resting;
@@ -366,6 +385,7 @@ final class WorkDayEngine {
     _restStartedAt = now;
     _restExercises = _exercisesFor(kind);
     _restOffered = false;
+    _restOfferedAt = null;
     _openReminder = null;
     _nextRestAt = null;
     _offerKind = null;
@@ -380,6 +400,7 @@ final class WorkDayEngine {
         now,
         kind,
         plannedDuration: _restPlannedDuration,
+        restStartCause: cause,
       ),
     );
   }
@@ -423,6 +444,7 @@ final class WorkDayEngine {
   void _skipAt(DateTime at, RestKind kind) {
     _dismissOfferedReminder();
     _restOffered = false;
+    _restOfferedAt = null;
     _currentRestKind = null;
     final counters = countersAfterSkip(
       counters: (
@@ -472,6 +494,7 @@ final class WorkDayEngine {
     _dismissOfferedReminder();
     _postponesUsed++;
     _restOffered = false;
+    _restOfferedAt = null;
     final kind = _currentRestKind!;
     _currentRestKind = null;
     _nextRestAt = now.add(postponeDuration);
@@ -551,6 +574,11 @@ final class WorkDayEngine {
     _pausedAt = null;
     _runningSince = now;
     _phase = WorkDayPhase.running;
+    if (_restOffered) {
+      // Возобновление при ожидающем предложении начинает отсчёт заново:
+      // на паузе автостарт не срабатывает, человек получает полные 15 секунд.
+      _restOfferedAt = now;
+    }
     _events.add(WorkDayEvent.resumed(now));
     return const WorkDayCommandAccepted();
   }
@@ -616,6 +644,7 @@ final class WorkDayEngine {
     final previous = _settings;
     _settings = candidate;
     _applySettingsToSchedule(now, previous);
+    _applyStrictModeTransition(now, previous);
     _events.add(WorkDayEvent.settingsChanged(now));
     return const WorkDayCommandAccepted();
   }
@@ -667,6 +696,23 @@ final class WorkDayEngine {
     Duration updated,
   ) => moment?.subtract(previous).add(updated);
 
+  /// Переход действующего строгого режима. Включение при ожидающем
+  /// предложении начинает отсчёт заново: человек получает полные 15 секунд с
+  /// момента включения. Выключение отменяет автостарт, но оставляет
+  /// предложение обычным.
+  void _applyStrictModeTransition(DateTime now, RhythmSettings previous) {
+    if (previous.strictModeActive == _settings.strictModeActive) {
+      return;
+    }
+    if (_settings.strictModeActive) {
+      if (_restOffered) {
+        _restOfferedAt = now;
+      }
+    } else {
+      _restOfferedAt = null;
+    }
+  }
+
   /// Текущее состояние на момент [now].
   WorkDaySnapshot snapshot(DateTime now) {
     now = _syncWithClock(now);
@@ -685,6 +731,7 @@ final class WorkDayEngine {
       restDuration: _restDuration,
       nextRestAt: _nextRestAtWithinWindow,
       untilNextRest: _untilNextRest(now),
+      untilAutoStart: _untilAutoStart(now),
       remainingRest: _remainingRest(now),
       remainingPostponements: maxPostponements - _postponesUsed,
       exercises: _restExercises,
@@ -898,6 +945,10 @@ final class WorkDayEngine {
         ? observed
         : now;
 
+    // Первая синхронизация после восстановления освобождает ожидающее
+    // предложение от штрафа за закрытое приложение.
+    final restored = _closedSince != null;
+    final offerPendingAtEntry = _restOffered;
     final closedSince = _closedSince;
     _closedSince = null;
     if (closedSince != null) {
@@ -907,8 +958,74 @@ final class WorkDayEngine {
     _completeRestIfDue(effective);
     _closeAtWorkWindowEndIfDue(effective);
     _offerRestIfDue(effective);
+
+    if (restored) {
+      if (_restOffered) {
+        _recreateOpenReminderIfNeeded();
+        _restOfferedAt = effective;
+      }
+    } else if (offerPendingAtEntry &&
+        _restOffered &&
+        observed != null &&
+        effective.difference(observed) > strictGrace) {
+      // Приложение не тикало дольше окна автостарта: отсчёт начинается
+      // заново, а не срабатывает мгновенно.
+      _restOfferedAt = effective;
+    }
+
+    _autoStartIfDue(effective);
+
     _lastObservedAt = effective;
     return effective;
+  }
+
+  /// Начать предложенный отдых автоматически, если действующий строгий режим
+  /// уже дал человеку [strictGrace] на ответ. Идёт тем же путём, что и
+  /// «Начать»: снимает показанное напоминание, выбирает упражнения и пишет
+  /// событие с причиной [RestStartCause.strict].
+  void _autoStartIfDue(DateTime now) {
+    if (!_settings.strictModeActive ||
+        !_restOffered ||
+        _phase != WorkDayPhase.running) {
+      return;
+    }
+    final offeredAt = _restOfferedAt;
+    if (offeredAt == null || now.isBefore(offeredAt.add(strictGrace))) {
+      return;
+    }
+    _dismissOfferedReminder();
+    _beginRest(now, _currentRestKind!, cause: RestStartCause.strict);
+  }
+
+  /// Заново создать объект показанного напоминания после восстановления:
+  /// автостарт и ручной ответ должны снять и уведомление, которым запустили
+  /// приложение. Платформа опознаёт напоминание по моменту и виду, поэтому
+  /// берём их из последнего события предложения, а если события нет — из
+  /// сохранённой точки. Звук в документе не хранится: берём текущую настройку.
+  void _recreateOpenReminderIfNeeded() {
+    if (_openReminder != null) {
+      return;
+    }
+    var at = _nextRestAt;
+    var kind = _currentRestKind;
+    Duration? duration;
+    for (final event in _events.reversed) {
+      if (event.type == WorkDayEventType.restOffered) {
+        at = event.at;
+        kind = event.restKind ?? kind;
+        duration = event.plannedDuration;
+        break;
+      }
+    }
+    if (at == null || kind == null) {
+      return;
+    }
+    _openReminder = RestReminder(
+      at: at,
+      kind: kind,
+      duration: duration ?? restDuration(kind, _settings),
+      playSound: _settings.soundEnabled,
+    );
   }
 
   /// Разобрать время, прошедшее при закрытом приложении, по порядку: идущий
@@ -984,6 +1101,7 @@ final class WorkDayEngine {
     }
     _restOffered = true;
     _currentRestKind = kind;
+    _restOfferedAt = now;
     _openReminder = RestReminder.planned(
       at: now,
       kind: kind,
@@ -1089,6 +1207,7 @@ final class WorkDayEngine {
     _nextRestAt = null;
     _offerKind = null;
     _restOffered = false;
+    _restOfferedAt = null;
     _openReminder = null;
   }
 
@@ -1130,6 +1249,9 @@ final class WorkDayEngine {
     }
     _restOffered = true;
     _currentRestKind = kind;
+    // Отсчёт автостарта привязан к наблюдению, а не к плановой точке: если
+    // тик опоздал, человек всё равно получает свои 15 секунд.
+    _restOfferedAt = now;
     _openReminder = RestReminder.planned(
       at: next,
       kind: kind,
@@ -1207,6 +1329,22 @@ final class WorkDayEngine {
     }
     final reference = _phase == WorkDayPhase.paused ? _pausedAt! : now;
     final remaining = next.difference(reference);
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
+
+  /// Остаток до автостарта: заполнен только видимым предложением при
+  /// действующем строгом режиме. На паузе отсчёт приостановлен, поэтому null.
+  /// Никогда не отрицателен.
+  Duration? _untilAutoStart(DateTime now) {
+    if (_visiblePhase != WorkDayPhase.restOffered ||
+        !_settings.strictModeActive) {
+      return null;
+    }
+    final offeredAt = _restOfferedAt;
+    if (offeredAt == null) {
+      return null;
+    }
+    final remaining = offeredAt.add(strictGrace).difference(now);
     return remaining.isNegative ? Duration.zero : remaining;
   }
 
