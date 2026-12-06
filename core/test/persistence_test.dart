@@ -234,6 +234,140 @@ void main() {
     });
   });
 
+  group('строгий режим и причина старта', () {
+    test('strictMode переживает запись и чтение', () {
+      final source = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(strictMode: true),
+        journal: const <WorkDayEvent>[],
+      );
+
+      final json = source.toJson();
+      final settingsJson = json['settings']! as Map<String, Object?>;
+      expect(settingsJson['strictMode'], isTrue);
+      expect(json['formatVersion'], 1);
+
+      final restored = PersistedDocument.fromJsonString(jsonEncode(json));
+
+      expect(restored.settings.strictMode, isTrue);
+      expect(restored.settings.strictModeActive, isTrue);
+      expect(restored.settings, source.settings);
+    });
+
+    test('выключенные напоминания не мешают хранить строгий режим', () {
+      final source = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(
+          strictMode: true,
+          notificationsEnabled: false,
+        ),
+        journal: const <WorkDayEvent>[],
+      );
+
+      final restored = PersistedDocument.fromJsonString(source.toJsonString());
+
+      expect(restored.settings.strictMode, isTrue);
+      expect(restored.settings.strictModeActive, isFalse);
+    });
+
+    test('документ без strictMode читается выключенным', () {
+      final json = _sampleDocument().toJson();
+      final settings = json['settings']! as Map<String, Object?>;
+      settings.remove('strictMode');
+
+      final restored = PersistedDocument.fromJsonString(jsonEncode(json));
+
+      expect(restored.settings.strictMode, isFalse);
+      expect(restored.settings.strictModeActive, isFalse);
+      expect(restored.settings.notificationsEnabled, isTrue);
+    });
+
+    test('причина старта отдыха переживает запись и чтение', () {
+      final strict = WorkDayEvent.restStarted(
+        _at(9, 25),
+        RestKind.short,
+        plannedDuration: const Duration(minutes: 3),
+        restStartCause: RestStartCause.strict,
+      );
+      final manual = WorkDayEvent.restStarted(
+        _at(9, 50),
+        RestKind.short,
+        plannedDuration: const Duration(minutes: 3),
+      );
+      final source = PersistedDocument(
+        settings: RhythmSettings.defaults,
+        journal: [strict, manual],
+      );
+
+      final restored = PersistedDocument.fromJsonString(source.toJsonString());
+
+      expect(restored.journal, [strict, manual]);
+      expect(restored.journal[0].restStartCause, RestStartCause.strict);
+      expect(restored.journal[1].restStartCause, RestStartCause.manual);
+    });
+
+    test('старый документ без причины старта читается как ручной', () {
+      final json = PersistedDocument(
+        settings: RhythmSettings.defaults,
+        journal: [
+          WorkDayEvent.restStarted(
+            _at(9, 25),
+            RestKind.short,
+            plannedDuration: const Duration(minutes: 3),
+          ),
+        ],
+      ).toJson();
+      final event =
+          (json['journal']! as List<Object?>).single as Map<String, Object?>;
+      event.remove('restStartCause');
+
+      final restored = PersistedDocument.fromJsonString(jsonEncode(json));
+
+      expect(restored.journal.single.restStartCause, RestStartCause.manual);
+      expect(
+        restored.journal.single,
+        WorkDayEvent.restStarted(
+          _at(9, 25),
+          RestKind.short,
+          plannedDuration: const Duration(minutes: 3),
+        ),
+      );
+    });
+
+    test('поле причины пишется только у события начала отдыха', () {
+      final json = PersistedDocument(
+        settings: RhythmSettings.defaults,
+        journal: [
+          WorkDayEvent.started(_at(9)),
+          WorkDayEvent.restOffered(
+            _at(9, 25),
+            RestKind.short,
+            plannedDuration: const Duration(minutes: 3),
+          ),
+          WorkDayEvent.restStarted(
+            _at(9, 25),
+            RestKind.short,
+            plannedDuration: const Duration(minutes: 3),
+            restStartCause: RestStartCause.strict,
+          ),
+          WorkDayEvent.restFinished(
+            _at(9, 28),
+            RestKind.short,
+            plannedDuration: const Duration(minutes: 3),
+            actualDuration: const Duration(minutes: 3),
+          ),
+        ],
+      ).toJson();
+
+      for (final item in json['journal']! as List<Object?>) {
+        final event = item as Map<String, Object?>;
+        if (event['type'] == WorkDayEventType.restStarted.name) {
+          expect(event['restStartCause'], RestStartCause.strict.name);
+        } else {
+          expect(event.containsKey('restStartCause'), isFalse);
+        }
+      }
+    });
+  });
+
   group('порт хранения', () {
     test('фейковый порт возвращает записанный документ', () async {
       final store = FakeStore();

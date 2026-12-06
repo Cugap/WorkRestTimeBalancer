@@ -318,4 +318,79 @@ void main() {
 
     expect(restored.journal, source.journal);
   });
+
+  test('экспорт и импорт переносят strictMode и причину старта', () async {
+    final strictStart = WorkDayEvent.restStarted(
+      _at(9),
+      RestKind.short,
+      plannedDuration: const Duration(minutes: 3),
+      restStartCause: RestStartCause.strict,
+    );
+    final imported = PersistedDocument(
+      settings: RhythmSettings.defaults.copyWith(strictMode: true),
+      journal: [strictStart],
+    );
+    final engine = WorkDayEngine();
+    final gateway = FakeGateway(picked: imported.toJsonString());
+    final transfer = DocumentTransfer(engine: engine, gateway: gateway);
+
+    final selection = await transfer.selectImport();
+    expect(selection, isA<ImportRead>());
+    transfer.applyImport(_at(9, 10), (selection as ImportRead).document);
+
+    final afterImport = engine.snapshot(_at(9, 10));
+    expect(afterImport.settings.strictMode, isTrue);
+    expect(afterImport.settings.strictModeActive, isTrue);
+    expect(afterImport.events, contains(strictStart));
+
+    final outcome = await transfer.export(_at(9, 11));
+    expect(outcome, isA<ExportSaved>());
+
+    final exported = PersistedDocument.fromJsonString(
+      gateway.saved.single.contents,
+    );
+    expect(exported.settings.strictMode, isTrue);
+    expect(
+      exported.journal
+          .singleWhere((event) => event.type == WorkDayEventType.restStarted)
+          .restStartCause,
+      RestStartCause.strict,
+    );
+  });
+
+  test('импорт старого документа без новых полей не меняет поведение', () async {
+    final oldJson = PersistedDocument(
+      settings: RhythmSettings.defaults,
+      journal: [
+        WorkDayEvent.restStarted(
+          _at(9),
+          RestKind.short,
+          plannedDuration: const Duration(minutes: 3),
+        ),
+      ],
+    ).toJson();
+    (oldJson['settings']! as Map<String, Object?>).remove('strictMode');
+    final oldEvent =
+        (oldJson['journal']! as List<Object?>).single as Map<String, Object?>;
+    oldEvent.remove('restStartCause');
+
+    final engine = WorkDayEngine();
+    final transfer = DocumentTransfer(
+      engine: engine,
+      gateway: FakeGateway(picked: jsonEncode(oldJson)),
+    );
+
+    final selection = await transfer.selectImport();
+    expect(selection, isA<ImportRead>());
+    transfer.applyImport(_at(8, 50), (selection as ImportRead).document);
+
+    final snapshot = engine.snapshot(_at(8, 50));
+    expect(snapshot.settings.strictMode, isFalse);
+    expect(snapshot.settings.strictModeActive, isFalse);
+    expect(snapshot.events.first.restStartCause, RestStartCause.manual);
+
+    // Поведение прежнее: обычный ритм 25/3 и предложение в 09:25.
+    engine.startWorkDay(_at(9));
+    expect(engine.snapshot(_at(9, 25)).phase, WorkDayPhase.restOffered);
+  });
 }

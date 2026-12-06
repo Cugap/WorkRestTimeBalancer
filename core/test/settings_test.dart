@@ -431,4 +431,61 @@ void main() {
       expect(engine.snapshot(_at(9, 20)).phase, WorkDayPhase.restOffered);
     });
   });
+
+  group('строгий режим', () {
+    test('по умолчанию выключен', () {
+      expect(RhythmSettings.defaults.strictMode, isFalse);
+      expect(WorkDayEngine().snapshot(_at(9)).settings.strictMode, isFalse);
+    });
+
+    test('strictModeActive требует включённых напоминаний', () {
+      expect(RhythmSettings.defaults.strictModeActive, isFalse);
+
+      const strict = RhythmSettings(strictMode: true);
+      expect(strict.strictModeActive, isTrue);
+
+      final strictWithoutNotifications = strict.copyWith(
+        notificationsEnabled: false,
+      );
+      expect(strictWithoutNotifications.strictMode, isTrue);
+      expect(strictWithoutNotifications.strictModeActive, isFalse);
+    });
+
+    test('strictMode участвует в copyWith, равенстве, hashCode и toString', () {
+      const defaults = RhythmSettings.defaults;
+      final strict = defaults.copyWith(strictMode: true);
+
+      expect(strict.strictMode, isTrue);
+      expect(strict.shortRestInterval, defaults.shortRestInterval);
+      expect(strict.notificationsEnabled, defaults.notificationsEnabled);
+      expect(strict, isNot(defaults));
+      expect(strict.hashCode, isNot(defaults.hashCode));
+      expect(strict.toString(), contains('strict true'));
+      expect(strict.copyWith(strictMode: false), defaults);
+    });
+
+    test('updateSettings сохраняет strictMode и отдаёт его в снимке', () {
+      final engine = WorkDayEngine();
+      final candidate = RhythmSettings.defaults.copyWith(strictMode: true);
+
+      final result = engine.updateSettings(_at(8), candidate);
+
+      expect(result, isA<WorkDayCommandAccepted>());
+      final settings = engine.snapshot(_at(8)).settings;
+      expect(settings.strictMode, isTrue);
+      expect(settings.strictModeActive, isTrue);
+    });
+
+    test('сброс выключает строгий режим', () {
+      final engine = WorkDayEngine();
+      engine.updateSettings(
+        _at(8),
+        RhythmSettings.defaults.copyWith(strictMode: true),
+      );
+
+      engine.resetSettings(_at(8, 1));
+
+      expect(engine.snapshot(_at(8, 1)).settings.strictMode, isFalse);
+    });
+  });
 }
