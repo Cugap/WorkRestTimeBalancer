@@ -104,6 +104,9 @@ class _WorkDayScreenState extends State<WorkDayScreen>
           engine: widget.engine,
           clock: widget.clock,
           onStateChanged: widget.onStateChanged,
+          // Удержание на строгом отдыхе появится в оболочке (тикет 06);
+          // экран уже принимает признак снаружи.
+          hold: false,
         ),
       ),
     );
@@ -167,6 +170,17 @@ class _WorkDayScreenState extends State<WorkDayScreen>
                     restKindLabel(snapshot.restKind!),
                     key: const ValueKey('rest-kind'),
                     style: theme.textTheme.titleMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+                if (snapshot.untilAutoStart != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    strictAutoStartText(snapshot.untilAutoStart!),
+                    key: const ValueKey('strict-countdown'),
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                 ],

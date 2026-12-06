@@ -207,6 +207,8 @@ class _WorkRestAppState extends State<WorkRestApp> {
                 engine: widget.session.engine,
                 clock: _clock,
                 onStateChanged: _onStateChanged,
+                // Удержание передаст координатор строгого режима (тикет 06).
+                hold: false,
               ),
             ),
           )

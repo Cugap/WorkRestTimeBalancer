@@ -26,6 +26,17 @@ String formatClock(Duration duration) {
   return hours == 0 ? minutesAndSeconds : '$hours:$minutesAndSeconds';
 }
 
+/// Секунды до автостарта предложения в строгом режиме. Округление вверх:
+/// первая секунда показывает полные 15, а не 14 из-за долей секунды между
+/// снимком и сборкой кадра; дальше счёт убывает по мере приближения дедлайна.
+int strictAutoStartSeconds(Duration remaining) =>
+    (remaining.inMilliseconds + Duration.millisecondsPerSecond - 1) ~/
+    Duration.millisecondsPerSecond;
+
+/// Строка отсчёта до автостарта: экран только подставляет число из снимка.
+String strictAutoStartText(Duration remaining) =>
+    'Отдых начнётся через ${strictAutoStartSeconds(remaining)} секунд';
+
 String phaseTitle(WorkDayPhase phase) => switch (phase) {
   WorkDayPhase.notStarted => 'Рабочий день не начат',
   WorkDayPhase.running => 'Рабочий день идёт',
