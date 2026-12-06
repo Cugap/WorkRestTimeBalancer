@@ -289,16 +289,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
         switch (widget.transfer.applyImport(widget.clock.now(), document)) {
           case WorkDayCommandAccepted():
             var settings = widget.engine.snapshot(widget.clock.now()).settings;
-            var desktopError = false;
-            final desktop = widget.desktop;
+            var traySatisfied = true;
             // Действующий строгий режим требует запущенного процесса: если
             // импорт его включил, сворачивание в трей применяется сразу.
-            if ((desktop?.isSupported ?? false) && settings.strictModeActive) {
-              final applied = await desktop!.setCloseToTray(true);
+            if (settings.strictModeActive) {
+              traySatisfied = await _ensureTrayForStrictMode(
+                settings,
+                failureText:
+                    'Система не разрешила свернуть окно в трей, '
+                    'поэтому строгий режим выключен после импорта',
+              );
               if (!mounted) {
                 return;
               }
-              if (applied && !settings.minimizeToTray) {
+              if (traySatisfied && !settings.minimizeToTray) {
                 // Ядро хранит настройку трея: без неё следующий запуск
                 // снова открыл бы окно без сворачивания.
                 final updated = widget.engine.updateSettings(
@@ -310,8 +314,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       .snapshot(widget.clock.now())
                       .settings;
                 }
-              } else if (!applied) {
-                desktopError = true;
+              } else if (!traySatisfied) {
+                // Импортированные настройки не должны молча нарушать
+                // требование трея: действующий строгий режим без
+                // сворачивания в трей не смог бы работать в фоне, поэтому
+                // выключаем его одним обновлением. Напоминания остаются
+                // такими, какими пришли в файле.
+                final updated = widget.engine.updateSettings(
+                  widget.clock.now(),
+                  settings.copyWith(strictMode: false),
+                );
+                if (updated is WorkDayCommandAccepted) {
+                  settings = widget.engine
+                      .snapshot(widget.clock.now())
+                      .settings;
+                }
               }
             }
             _fill(settings);
@@ -325,10 +342,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _strictMode = settings.strictMode;
               _minimizeToTray = settings.minimizeToTray;
               _launchAtStartup = settings.launchAtStartup;
-              _desktopError = desktopError
-                  ? 'Система не разрешила свернуть окно в трей, хотя '
-                        'строгий режим включён'
-                  : null;
+              // Отказ уже показан помощником трея; успешный импорт убирает
+              // прежнюю ошибку.
+              if (traySatisfied) {
+                _desktopError = null;
+              }
             });
             widget.onStateChanged?.call();
           case WorkDayCommandRejected(:final reason):
@@ -342,7 +360,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ///
   /// Строгий режим — усиленное напоминание, поэтому без напоминаний он не
   /// действует: выключение напоминаний выключает и его, одним обновлением.
-  void _setNotificationsEnabled(bool value) {
+  /// Обратное включение при уже сохранённом строгом режиме создаёт
+  /// действующий режим, а он на Windows требует свёрнутого в трей окна.
+  Future<void> _setNotificationsEnabled(bool value) async {
+    final needTray = widget.desktop?.isSupported ?? false;
+    final current = widget.engine.snapshot(widget.clock.now()).settings;
+    if (value && current.strictMode) {
+      final trayReady = await _ensureTrayForStrictMode(
+        current.copyWith(notificationsEnabled: true),
+        failureText:
+            'Система не разрешила свернуть окно в трей, поэтому напоминания '
+            'не включены и строгий режим не действует',
+      );
+      if (!trayReady) {
+        // Отказ уже показан на экране: ядро и локальные зеркала не меняются.
+        return;
+      }
+      // Напоминания и трей включаются одним обновлением, чтобы строгий режим
+      // не оказался действующим без требуемого сворачивания.
+      _applyImmediately(
+        (settings) => needTray
+            ? settings.copyWith(
+                notificationsEnabled: true,
+                minimizeToTray: true,
+              )
+            : settings.copyWith(notificationsEnabled: true),
+        () {
+          _notificationsEnabled = true;
+          if (needTray) {
+            _minimizeToTray = true;
+          }
+          _desktopError = null;
+        },
+      );
+      return;
+    }
     _applyImmediately(
       (settings) => value
           ? settings.copyWith(notificationsEnabled: true)
@@ -354,6 +406,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
       },
     );
+  }
+
+  /// Требование трея для действующего строгого режима.
+  ///
+  /// Пока действует строгий режим, процесс должен пережить закрытие окна,
+  /// поэтому окно сворачивается в трей. Правило живёт в одном месте: включение
+  /// режима, включение напоминаний при сохранённом режиме и импорт проверяют
+  /// его одинаково. Возвращает, выполнено ли требование; отказ показывается
+  /// на экране.
+  Future<bool> _ensureTrayForStrictMode(
+    RhythmSettings settings, {
+    required String failureText,
+  }) async {
+    if (!settings.strictModeActive) {
+      return true;
+    }
+    final desktop = widget.desktop;
+    if (!(desktop?.isSupported ?? false)) {
+      return true;
+    }
+    final applied = await desktop!.setCloseToTray(true);
+    if (!mounted) {
+      return false;
+    }
+    if (!applied) {
+      setState(() => _desktopError = failureText);
+      return false;
+    }
+    return true;
   }
 
   void _setSoundEnabled(bool value) {
@@ -376,21 +457,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    final desktop = widget.desktop;
-    final needTray = desktop?.isSupported ?? false;
-    if (needTray) {
-      final applied = await desktop!.setCloseToTray(true);
-      if (!mounted) {
-        return;
-      }
-      if (!applied) {
-        setState(
-          () => _desktopError =
-              'Система не разрешила свернуть окно в трей, '
-              'поэтому строгий режим не включён',
-        );
-        return;
-      }
+    final needTray = widget.desktop?.isSupported ?? false;
+    // Включение режима включает и напоминания, поэтому требование трея
+    // проверяется по настройкам, которые вот-вот станут действующими.
+    final trayReady = await _ensureTrayForStrictMode(
+      widget.engine
+          .snapshot(widget.clock.now())
+          .settings
+          .copyWith(strictMode: true, notificationsEnabled: true),
+      failureText:
+          'Система не разрешила свернуть окно в трей, '
+          'поэтому строгий режим не включён',
+    );
+    if (!trayReady) {
+      return;
     }
 
     _applyImmediately(
@@ -628,23 +708,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ],
-      if (status.fullScreenIntent != null) ...[
+      if (status.fullScreenIntent != FullScreenIntentPermission.unknown) ...[
         const SizedBox(height: 4),
         Text(
-          status.fullScreenIntent!
+          status.fullScreenIntent == FullScreenIntentPermission.granted
               ? 'Строгий режим сможет разбудить заблокированный экран: '
                     'разрешение на полноэкранные уведомления выдано'
               : 'Строгий режим не сможет разбудить заблокированный экран: '
                     'нет разрешения на полноэкранные уведомления',
           key: const ValueKey('settings-full-screen-intent'),
-          style: status.fullScreenIntent!
+          style:
+              status.fullScreenIntent == FullScreenIntentPermission.granted
               ? theme.textTheme.bodyMedium
               : theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.error,
                 ),
         ),
       ],
-      if (status.fullScreenIntent == false) ...[
+      if (status.fullScreenIntent == FullScreenIntentPermission.denied) ...[
         const SizedBox(height: 4),
         Align(
           alignment: Alignment.centerLeft,
