@@ -121,6 +121,42 @@ void main() {
     });
   }
 
+  testWidgets('первый кадр во время строгого предложения включает удержание', (
+    tester,
+  ) async {
+    final engine = strictEngine();
+    engine.startWorkDay(clock.now());
+    clock.advance(const Duration(minutes: 25));
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
+
+    await pumpApp(tester, engine);
+
+    // Приложение запустилось из full-screen intent уже во время предложения.
+    expect(port.calls, <bool>[true]);
+  });
+
+  testWidgets('возврат в приложение пересчитывает удержание', (tester) async {
+    final engine = strictEngine();
+    await pumpApp(tester, engine);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 2));
+    // В фоне тикеры экрана стоят: предложение ещё не создано, флаг снят.
+    expect(port.enabled, isFalse);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
+    expect(port.enabled, isTrue);
+  });
+
   testWidgets('ошибка платформы не срывает отдых и не бросает', (tester) async {
     port.failure = PlatformException(code: 'unavailable');
     final engine = strictEngine();

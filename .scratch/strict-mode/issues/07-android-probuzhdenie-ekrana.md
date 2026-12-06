@@ -44,7 +44,7 @@
 отдыхе, снятие после конца/пропуска/завершения дня, недействующий режим,
 идемпотентность, ошибка порта, release); `keep_screen_on_widget_test.dart` —
 оболочка с `FakeClock` и фейковым портом. `flutter analyze` — без замечаний;
-`flutter test --reporter failures-only` — 136 тестов проходят (после слияния
+`flutter test --reporter failures-only` — 138 тестов проходят (после слияния
 тикета 05). `flutter build apk --debug` компилирует Kotlin и собирает APK;
 на этой машине понадобился `--android-project-arg=kotlin.incremental=false`:
 без него сборка падает на инкрементальном кэше сторонних плагинов из-за
