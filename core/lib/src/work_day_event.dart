@@ -35,12 +35,22 @@ enum RestFinishReason {
   workDayEnded,
 }
 
+/// Причина начала отдыха.
+enum RestStartCause {
+  /// Отдых начал человек: кнопкой в предложении или ручным обедом.
+  manual,
+
+  /// Отдых начался сам по правилу строгого режима.
+  strict,
+}
+
 final class WorkDayEvent {
   const WorkDayEvent.started(this.at)
     : type = WorkDayEventType.workDayStarted,
       finishReason = null,
       restKind = null,
       restFinishReason = null,
+      restStartCause = null,
       plannedDuration = null,
       actualDuration = null;
 
@@ -49,6 +59,7 @@ final class WorkDayEvent {
       finishReason = null,
       restKind = null,
       restFinishReason = null,
+      restStartCause = null,
       plannedDuration = null,
       actualDuration = null;
 
@@ -57,6 +68,7 @@ final class WorkDayEvent {
       finishReason = null,
       restKind = null,
       restFinishReason = null,
+      restStartCause = null,
       plannedDuration = null,
       actualDuration = null;
 
@@ -64,6 +76,7 @@ final class WorkDayEvent {
     : type = WorkDayEventType.workDayFinished,
       restKind = null,
       restFinishReason = null,
+      restStartCause = null,
       plannedDuration = null,
       actualDuration = null;
 
@@ -74,12 +87,14 @@ final class WorkDayEvent {
   }) : type = WorkDayEventType.restOffered,
        finishReason = null,
        restFinishReason = null,
+       restStartCause = null,
        actualDuration = null;
 
   const WorkDayEvent.restStarted(
     this.at,
     RestKind this.restKind, {
     this.plannedDuration,
+    this.restStartCause = RestStartCause.manual,
   }) : type = WorkDayEventType.restStarted,
        finishReason = null,
        restFinishReason = null,
@@ -92,6 +107,7 @@ final class WorkDayEvent {
   }) : type = WorkDayEventType.restSkipped,
        finishReason = null,
        restFinishReason = null,
+       restStartCause = null,
        actualDuration = null;
 
   const WorkDayEvent.restPostponed(
@@ -101,6 +117,7 @@ final class WorkDayEvent {
   }) : type = WorkDayEventType.restPostponed,
        finishReason = null,
        restFinishReason = null,
+       restStartCause = null,
        actualDuration = null;
 
   const WorkDayEvent.restFinished(
@@ -110,13 +127,15 @@ final class WorkDayEvent {
     this.plannedDuration,
     this.actualDuration,
   }) : type = WorkDayEventType.restFinished,
-       finishReason = null;
+       finishReason = null,
+       restStartCause = null;
 
   const WorkDayEvent.settingsChanged(this.at)
     : type = WorkDayEventType.settingsChanged,
       finishReason = null,
       restKind = null,
       restFinishReason = null,
+      restStartCause = null,
       plannedDuration = null,
       actualDuration = null;
 
@@ -125,6 +144,7 @@ final class WorkDayEvent {
       finishReason = null,
       restKind = null,
       restFinishReason = null,
+      restStartCause = null,
       plannedDuration = null,
       actualDuration = null;
 
@@ -133,6 +153,7 @@ final class WorkDayEvent {
       finishReason = null,
       restKind = null,
       restFinishReason = null,
+      restStartCause = null,
       plannedDuration = null,
       actualDuration = null;
 
@@ -145,6 +166,9 @@ final class WorkDayEvent {
 
   /// Причина завершения отдыха; null для событий, которые отдых не завершают.
   final RestFinishReason? restFinishReason;
+
+  /// Причина начала отдыха; null для событий, которые отдых не начинают.
+  final RestStartCause? restStartCause;
 
   /// Запланированная длительность отдыха; null для событий без длительности.
   final Duration? plannedDuration;
@@ -160,6 +184,7 @@ final class WorkDayEvent {
       other.finishReason == finishReason &&
       other.restKind == restKind &&
       other.restFinishReason == restFinishReason &&
+      other.restStartCause == restStartCause &&
       other.plannedDuration == plannedDuration &&
       other.actualDuration == actualDuration;
 
@@ -170,6 +195,7 @@ final class WorkDayEvent {
     finishReason,
     restKind,
     restFinishReason,
+    restStartCause,
     plannedDuration,
     actualDuration,
   );
@@ -180,6 +206,7 @@ final class WorkDayEvent {
       '${finishReason == null ? '' : ', $finishReason'}'
       '${restKind == null ? '' : ', $restKind'}'
       '${restFinishReason == null ? '' : ', $restFinishReason'}'
+      '${restStartCause == null ? '' : ', $restStartCause'}'
       '${plannedDuration == null ? '' : ', plan $plannedDuration'}'
       '${actualDuration == null ? '' : ', actual $actualDuration'})';
 }

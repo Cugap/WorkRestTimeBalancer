@@ -367,6 +367,7 @@ Map<String, Object?> _settingsToJson(RhythmSettings settings) => {
   'mealDurationMs': settings.mealDuration.inMilliseconds,
   'notificationsEnabled': settings.notificationsEnabled,
   'soundEnabled': settings.soundEnabled,
+  'strictMode': settings.strictMode,
   'minimizeToTray': settings.minimizeToTray,
   'launchAtStartup': settings.launchAtStartup,
 };
@@ -382,6 +383,8 @@ RhythmSettings _settingsFromJson(Map<String, Object?> json) => RhythmSettings(
   mealDuration: _duration(json, 'mealDurationMs'),
   notificationsEnabled: _bool(json, 'notificationsEnabled'),
   soundEnabled: _bool(json, 'soundEnabled'),
+  strictMode:
+      _boolOrNull(json, 'strictMode') ?? RhythmSettings.defaults.strictMode,
   minimizeToTray:
       _boolOrNull(json, 'minimizeToTray') ??
       RhythmSettings.defaults.minimizeToTray,
@@ -395,6 +398,9 @@ Map<String, Object?> _eventToJson(WorkDayEvent event) => {
   'at': event.at.toIso8601String(),
   if (event.finishReason != null) 'finishReason': event.finishReason!.name,
   if (event.restKind != null) 'restKind': event.restKind!.name,
+  // Причина пишется только у начала отдыха: остальные события её не несут.
+  if (event.type == WorkDayEventType.restStarted)
+    'restStartCause': event.restStartCause!.name,
   if (event.restFinishReason != null)
     'restFinishReason': event.restFinishReason!.name,
   if (event.plannedDuration != null)
@@ -428,6 +434,7 @@ WorkDayEvent _eventFromJson(Map<String, Object?> json) {
       at,
       _restKind(json, 'restKind'),
       plannedDuration: plannedDuration,
+      restStartCause: _restStartCauseOrDefault(json),
     ),
     WorkDayEventType.restSkipped => WorkDayEvent.restSkipped(
       at,
@@ -588,6 +595,15 @@ RestKind _restKind(Map<String, Object?> json, String field) {
     _malformed('поле «$field» обязательно');
   }
   return kind;
+}
+
+/// Причина начала отдыха из документа. Отсутствие поля означает ручной старт:
+/// так читаются документы, записанные до появления строгого режима.
+RestStartCause _restStartCauseOrDefault(Map<String, Object?> json) {
+  final value = json['restStartCause'];
+  return value == null
+      ? RestStartCause.manual
+      : _enumByName(RestStartCause.values, value, 'restStartCause');
 }
 
 RestKind? _restKindOrNull(Map<String, Object?> json, String field) {
