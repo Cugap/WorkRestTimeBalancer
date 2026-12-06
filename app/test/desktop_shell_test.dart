@@ -133,6 +133,7 @@ void main() {
     final desktop = FakeDesktop();
     await pumpWith(tester, desktop);
 
+    await tester.ensureVisible(key('settings-launch-at-startup'));
     await tester.tap(key('settings-launch-at-startup'));
     await tester.pump();
 
@@ -146,6 +147,7 @@ void main() {
     final desktop = FakeDesktop();
     await pumpWith(tester, desktop);
 
+    await tester.ensureVisible(key('settings-launch-at-startup'));
     await tester.tap(key('settings-launch-at-startup'));
     await tester.pump();
     await tester.enterText(field('short-rest-interval'), '30');
@@ -169,6 +171,7 @@ void main() {
     final desktop = FakeDesktop()..accepts = false;
     await pumpWith(tester, desktop);
 
+    await tester.ensureVisible(key('settings-launch-at-startup'));
     await tester.tap(key('settings-launch-at-startup'));
     await tester.pump();
 

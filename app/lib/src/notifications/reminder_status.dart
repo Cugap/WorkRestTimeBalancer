@@ -7,6 +7,7 @@ final class ReminderStatus {
   const ReminderStatus({
     required this.exactAlarms,
     required this.notificationsAllowed,
+    this.fullScreenIntent,
   });
 
   /// Разрешены точные будильники: напоминание приходит в назначенную минуту.
@@ -15,18 +16,26 @@ final class ReminderStatus {
   /// Система разрешает показывать уведомления приложения.
   final bool notificationsAllowed;
 
+  /// Система разрешает полноэкранные уведомления: на Android 14+ без этого
+  /// строгий режим не разбудит заблокированный экран. Null — платформа не
+  /// знает такого разрешения (например, Windows) или его не удалось прочитать.
+  final bool? fullScreenIntent;
+
   @override
   bool operator ==(Object other) =>
       other is ReminderStatus &&
       other.exactAlarms == exactAlarms &&
-      other.notificationsAllowed == notificationsAllowed;
+      other.notificationsAllowed == notificationsAllowed &&
+      other.fullScreenIntent == fullScreenIntent;
 
   @override
-  int get hashCode => Object.hash(exactAlarms, notificationsAllowed);
+  int get hashCode =>
+      Object.hash(exactAlarms, notificationsAllowed, fullScreenIntent);
 
   @override
   String toString() =>
-      'ReminderStatus(exact: $exactAlarms, allowed: $notificationsAllowed)';
+      'ReminderStatus(exact: $exactAlarms, allowed: $notificationsAllowed, '
+      'fullScreenIntent: $fullScreenIntent)';
 }
 
 /// Источник состояния разрешений напоминаний. Экран настроек читает его и
@@ -37,4 +46,8 @@ abstract interface class ReminderStatusSource {
 
   /// Попросить разрешение на точные будильники, открыв системный экран.
   Future<ReminderStatus> requestExactAlarms();
+
+  /// Попросить разрешение на полноэкранные уведомления: на Android без него
+  /// строгий режим не разбудит заблокированный экран.
+  Future<ReminderStatus> requestFullScreenIntent();
 }

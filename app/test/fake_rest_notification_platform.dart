@@ -35,6 +35,7 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   );
   int permissionRequests = 0;
   int exactAlarmRequests = 0;
+  int fullScreenIntentRequests = 0;
   int cancelAllCalls = 0;
   int? lastKeepId;
   int? launchedId = 5650;
@@ -80,6 +81,18 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   @override
   Future<ReminderStatus> requestExactAlarms() async {
     exactAlarmRequests++;
+    return readStatus();
+  }
+
+  @override
+  Future<ReminderStatus> requestFullScreenIntent() async {
+    fullScreenIntentRequests++;
+    // Фейк моделирует согласие человека в системном диалоге.
+    status = ReminderStatus(
+      exactAlarms: status.exactAlarms,
+      notificationsAllowed: status.notificationsAllowed,
+      fullScreenIntent: true,
+    );
     return readStatus();
   }
 

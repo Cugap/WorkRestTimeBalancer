@@ -69,6 +69,10 @@ abstract interface class RestNotificationPlatform {
 
   Future<ReminderStatus> requestExactAlarms();
 
+  /// Попросить разрешение на полноэкранные уведомления и вернуть обновлённое
+  /// состояние. На платформах без такого разрешения ничего не меняет.
+  Future<ReminderStatus> requestFullScreenIntent();
+
   /// Отменить все ещё не показанные напоминания. Показанные остаются, пока
   /// человек на них не ответит; снять одно показанное — [cancel].
   Future<void> cancelAll();
@@ -100,6 +104,13 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   final FlutterLocalNotificationsPlugin _plugin;
+
+  /// Канал Android-раннера: плагин уведомлений умеет только просить
+  /// full-screen intent, но не читать его состояние. Чтение делают нативные
+  /// методы Activity.
+  static const MethodChannel _androidChannel = MethodChannel(
+    'work_rest/android',
+  );
 
   /// Плагин инициализирован и готов планировать. На Windows `initialize`
   /// возвращает `false`, если не удалось зарегистрировать AUMID: без этого
@@ -239,9 +250,26 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
       return ReminderStatus(
         exactAlarms: await android.canScheduleExactNotifications() ?? false,
         notificationsAllowed: await android.areNotificationsEnabled() ?? true,
+        fullScreenIntent: await _canUseFullScreenIntent(),
       );
     }
+    // На других платформах понятия полноэкранных уведомлений нет: null
+    // означает «состояние неизвестно», а не «разрешено».
     return const ReminderStatus(exactAlarms: true, notificationsAllowed: true);
+  }
+
+  /// Прочитать разрешение на полноэкранные уведомления. Плагин не отдаёт
+  /// геттер, читаем через канал раннера; ниже Android 14 раннер отвечает true.
+  Future<bool?> _canUseFullScreenIntent() async {
+    try {
+      return await _androidChannel.invokeMethod<bool>('canUseFullScreenIntent');
+    } on MissingPluginException catch (error) {
+      debugPrint('rest reminders: android channel unavailable: $error');
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('rest reminders: android channel failed: $error');
+      return null;
+    }
   }
 
   @override
@@ -263,6 +291,15 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
   @override
   Future<ReminderStatus> requestExactAlarms() async {
     await _android?.requestExactAlarmsPermission();
+    return readStatus();
+  }
+
+  /// Плагин открывает системный экран разрешения; фактическое состояние
+  /// после запроса читается заново, потому что ответ плагина — не источник
+  /// истины на всех версиях Android.
+  @override
+  Future<ReminderStatus> requestFullScreenIntent() async {
+    await _android?.requestFullScreenIntentPermission();
     return readStatus();
   }
 

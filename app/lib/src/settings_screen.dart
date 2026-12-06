@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
@@ -77,6 +77,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   RejectionReason? _currentViolation;
   bool _notificationsEnabled = true;
   bool _soundEnabled = true;
+  bool _strictMode = false;
   bool _minimizeToTray = false;
   bool _launchAtStartup = false;
   String? _desktopError;
@@ -90,10 +91,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _currentViolation = settingsViolation(settings);
     _notificationsEnabled = settings.notificationsEnabled;
     _soundEnabled = settings.soundEnabled;
+    _strictMode = settings.strictMode;
     _minimizeToTray = settings.minimizeToTray;
     _launchAtStartup = settings.launchAtStartup;
     unawaited(_refreshReminderStatus());
   }
+
+  /// Действующий строгий режим: без напоминаний он не действует, поэтому
+  /// экран показывает не только сохранённый флаг, но и связку с ними.
+  bool get _strictModeActive => _strictMode && _notificationsEnabled;
 
   @override
   void dispose() {
@@ -204,6 +210,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (!mounted) {
           return;
         }
+        // Умолчания могли отличаться от текущих переключателей: экран не
+        // должен показывать прежние значения, если пользователь вернётся.
+        setState(() {
+          _notificationsEnabled = settings.notificationsEnabled;
+          _soundEnabled = settings.soundEnabled;
+          _strictMode = settings.strictMode;
+          _minimizeToTray = settings.minimizeToTray;
+          _launchAtStartup = settings.launchAtStartup;
+          _desktopError = null;
+        });
         widget.onStateChanged?.call();
         Navigator.of(context).pop();
       case WorkDayCommandRejected(:final reason):
@@ -272,13 +288,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
         switch (widget.transfer.applyImport(widget.clock.now(), document)) {
           case WorkDayCommandAccepted():
-            final settings = widget.engine
-                .snapshot(widget.clock.now())
-                .settings;
+            var settings = widget.engine.snapshot(widget.clock.now()).settings;
+            var desktopError = false;
+            final desktop = widget.desktop;
+            // Действующий строгий режим требует запущенного процесса: если
+            // импорт его включил, сворачивание в трей применяется сразу.
+            if ((desktop?.isSupported ?? false) && settings.strictModeActive) {
+              final applied = await desktop!.setCloseToTray(true);
+              if (!mounted) {
+                return;
+              }
+              if (applied && !settings.minimizeToTray) {
+                // Ядро хранит настройку трея: без неё следующий запуск
+                // снова открыл бы окно без сворачивания.
+                final updated = widget.engine.updateSettings(
+                  widget.clock.now(),
+                  settings.copyWith(minimizeToTray: true),
+                );
+                if (updated is WorkDayCommandAccepted) {
+                  settings = widget.engine
+                      .snapshot(widget.clock.now())
+                      .settings;
+                }
+              } else if (!applied) {
+                desktopError = true;
+              }
+            }
             _fill(settings);
             setState(() {
               _currentViolation = settingsViolation(settings);
               _transferError = null;
+              // Импорт заменяет все настройки: локальные зеркала переключателей
+              // должны показывать то же, что ядро.
+              _notificationsEnabled = settings.notificationsEnabled;
+              _soundEnabled = settings.soundEnabled;
+              _strictMode = settings.strictMode;
+              _minimizeToTray = settings.minimizeToTray;
+              _launchAtStartup = settings.launchAtStartup;
+              _desktopError = desktopError
+                  ? 'Система не разрешила свернуть окно в трей, хотя '
+                        'строгий режим включён'
+                  : null;
             });
             widget.onStateChanged?.call();
           case WorkDayCommandRejected(:final reason):
@@ -289,10 +339,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Переключатели напоминаний действуют сразу, не дожидаясь «Сохранить»:
   /// ядро перепланирует напоминания в тот же момент.
+  ///
+  /// Строгий режим — усиленное напоминание, поэтому без напоминаний он не
+  /// действует: выключение напоминаний выключает и его, одним обновлением.
   void _setNotificationsEnabled(bool value) {
     _applyImmediately(
-      (settings) => settings.copyWith(notificationsEnabled: value),
-      () => _notificationsEnabled = value,
+      (settings) => value
+          ? settings.copyWith(notificationsEnabled: true)
+          : settings.copyWith(notificationsEnabled: false, strictMode: false),
+      () {
+        _notificationsEnabled = value;
+        if (!value) {
+          _strictMode = false;
+        }
+      },
     );
   }
 
@@ -300,6 +360,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _applyImmediately(
       (settings) => settings.copyWith(soundEnabled: value),
       () => _soundEnabled = value,
+    );
+  }
+
+  /// Строгий режим: включение одним обновлением включает напоминания, а на
+  /// Windows ещё и сворачивание в трей. Сворачивание сначала применяется к
+  /// системе: если она отказала, режим молча не включится — экран покажет
+  /// ошибку. Выключение напоминаний и звук на этот переключатель не влияют.
+  Future<void> _setStrictMode(bool value) async {
+    if (!value) {
+      _applyImmediately(
+        (settings) => settings.copyWith(strictMode: false),
+        () => _strictMode = false,
+      );
+      return;
+    }
+
+    final desktop = widget.desktop;
+    final needTray = desktop?.isSupported ?? false;
+    if (needTray) {
+      final applied = await desktop!.setCloseToTray(true);
+      if (!mounted) {
+        return;
+      }
+      if (!applied) {
+        setState(
+          () => _desktopError =
+              'Система не разрешила свернуть окно в трей, '
+              'поэтому строгий режим не включён',
+        );
+        return;
+      }
+    }
+
+    _applyImmediately(
+      (settings) => needTray
+          ? settings.copyWith(
+              strictMode: true,
+              notificationsEnabled: true,
+              minimizeToTray: true,
+            )
+          : settings.copyWith(strictMode: true, notificationsEnabled: true),
+      () {
+        _strictMode = true;
+        _notificationsEnabled = true;
+        if (needTray) {
+          _minimizeToTray = true;
+        }
+        _desktopError = null;
+      },
     );
   }
 
@@ -382,6 +491,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final status = await source.requestExactAlarms();
+    if (!mounted) {
+      return;
+    }
+    setState(() => _reminderStatus = status);
+  }
+
+  Future<void> _requestFullScreenIntent() async {
+    final source = widget.reminderStatus;
+    if (source == null) {
+      return;
+    }
+    final status = await source.requestFullScreenIntent();
     if (!mounted) {
       return;
     }
@@ -507,6 +628,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ],
+      if (status.fullScreenIntent != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          status.fullScreenIntent!
+              ? 'Строгий режим сможет разбудить заблокированный экран: '
+                    'разрешение на полноэкранные уведомления выдано'
+              : 'Строгий режим не сможет разбудить заблокированный экран: '
+                    'нет разрешения на полноэкранные уведомления',
+          key: const ValueKey('settings-full-screen-intent'),
+          style: status.fullScreenIntent!
+              ? theme.textTheme.bodyMedium
+              : theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+        ),
+      ],
+      if (status.fullScreenIntent == false) ...[
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const ValueKey('settings-request-full-screen-intent'),
+            onPressed: _requestFullScreenIntent,
+            child: const Text('Разрешить полноэкранные уведомления'),
+          ),
+        ),
+      ],
       if (!status.exactAlarms) ...[
         const SizedBox(height: 4),
         Align(
@@ -564,6 +712,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: _soundEnabled,
                   onChanged: _setSoundEnabled,
                 ),
+                SwitchListTile(
+                  key: const ValueKey('settings-strict-mode'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Строгий режим'),
+                  subtitle: const Text(
+                    'Через 15 секунд предложенный отдых начнётся сам: '
+                    'приложение выйдет на передний план и удержит внимание '
+                    'на отдыхе в пределах возможностей системы',
+                  ),
+                  value: _strictMode,
+                  onChanged: _setStrictMode,
+                ),
                 ..._reminderStatusChildren(theme),
                 if (widget.desktop?.isSupported ?? false) ...[
                   const Divider(),
@@ -571,22 +731,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     key: const ValueKey('settings-minimize-to-tray'),
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Сворачивать в трей'),
-                    subtitle: const Text(
-                      'Выключено: крестик закрывает приложение. Включено: '
-                      'свёрнутое или закрытое окно прячется в трей, ритм и '
-                      'напоминания продолжаются, а значок живёт в области '
-                      'уведомлений — если его не видно, откройте «Показать '
-                      'скрытые значки» на панели задач',
+                    subtitle: Text(
+                      _strictModeActive
+                          ? 'Строгому режиму нужен запущенный процесс, '
+                                'поэтому окно сворачивается в трей. Чтобы '
+                                'изменить, выключите строгий режим'
+                          : 'Выключено: крестик закрывает приложение. '
+                                'Включено: свёрнутое или закрытое окно '
+                                'прячется в трей, ритм и напоминания '
+                                'продолжаются, а значок живёт в области '
+                                'уведомлений — если его не видно, откройте '
+                                '«Показать скрытые значки» на панели задач',
                     ),
-                    value: _minimizeToTray,
-                    onChanged: _setMinimizeToTray,
+                    value: _strictModeActive || _minimizeToTray,
+                    onChanged: _strictModeActive ? null : _setMinimizeToTray,
                   ),
                   SwitchListTile(
                     key: const ValueKey('settings-launch-at-startup'),
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Запускать вместе с системой'),
                     subtitle: const Text(
-                      'Приложение стартует автоматически при входе в Windows',
+                      'Приложение стартует автоматически при входе в Windows. '
+                      'Без автозапуска после перезагрузки строгий режим не '
+                      'работает, пока приложение не запустят вручную',
                     ),
                     value: _launchAtStartup,
                     onChanged: _setLaunchAtStartup,
