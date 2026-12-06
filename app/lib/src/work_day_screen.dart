@@ -19,6 +19,7 @@ class WorkDayScreen extends StatefulWidget {
     required this.clock,
     required this.transfer,
     this.onStateChanged,
+    this.onRestScreenClosed,
     this.reminderStatus,
     this.desktop,
   });
@@ -32,6 +33,11 @@ class WorkDayScreen extends StatefulWidget {
   /// Вызывается после каждого принятого изменения состояния: оболочка
   /// сохраняет документ ядра. Экран о хранилище ничего не знает.
   final VoidCallback? onStateChanged;
+
+  /// Вызывается после закрытия экрана отдыха, открытого с этого экрана:
+  /// оболочка сверяет удержание экрана с новой фазой, даже если отдых
+  /// закончился сам и команд не было.
+  final VoidCallback? onRestScreenClosed;
 
   /// Источник состояния разрешений напоминаний: экран настроек показывает его
   /// как есть. Null — платформа без напоминаний.
@@ -113,6 +119,7 @@ class _WorkDayScreenState extends State<WorkDayScreen>
     if (mounted) {
       refresh();
     }
+    widget.onRestScreenClosed?.call();
   }
 
   Future<void> _openSettingsScreen() async {
