@@ -178,6 +178,13 @@ Win32Window::MessageHandler(HWND hwnd,
                             UINT const message,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
+  // Удержание строгого отдыха важнее настроек трея: пока оно включено, окно
+  // нельзя закрыть или свернуть.
+  LRESULT strict_result = 0;
+  if (HandleStrictHoldMessage(hwnd, message, wparam, lparam, &strict_result)) {
+    return strict_result;
+  }
+
   switch (message) {
     case WM_CLOSE:
       // Настройка трея: окно прячется, а приложение продолжает вести ритм.
@@ -279,6 +286,141 @@ void Win32Window::SetQuitOnClose(bool quit_on_close) {
 
 void Win32Window::SetCloseToTray(bool close_to_tray) {
   close_to_tray_ = close_to_tray;
+}
+
+bool Win32Window::HandleStrictHoldMessage(HWND window,
+                                          UINT const message,
+                                          WPARAM const wparam,
+                                          LPARAM const lparam,
+                                          LRESULT* result) noexcept {
+  (void)lparam;
+  if (!strict_hold_ || window == nullptr) {
+    return false;
+  }
+
+  switch (message) {
+    case WM_CLOSE:
+      // Крестик, Alt+F4 и системное «Закрыть» не закрывают окно отдыха.
+      *result = 0;
+      return true;
+
+    case WM_SYSCOMMAND:
+      // Кнопка сворачивания и системное меню не сворачивают окно.
+      if ((wparam & 0xFFF0) == static_cast<WPARAM>(SC_MINIMIZE)) {
+        *result = 0;
+        return true;
+      }
+      break;
+
+    case WM_SIZE:
+      if (wparam == SIZE_MINIMIZED) {
+        // Вторая линия защиты: если окно всё же свернули программно,
+        // возвращаем его на экран.
+        ::ShowWindow(window, SW_RESTORE);
+        *result = 0;
+        return true;
+      }
+      break;
+
+    case WM_ACTIVATEAPP:
+      if (wparam == 0) {
+        // Человек переключился на другое приложение: возвращаем окно наверх.
+        RaiseStrictHoldWindow(window);
+        *result = 0;
+        return true;
+      }
+      break;
+  }
+
+  return false;
+}
+
+void Win32Window::SetStrictHold(bool strict_hold) {
+  if (strict_hold_ == strict_hold || window_handle_ == nullptr) {
+    return;
+  }
+  // Состояние меняется до операций с окном: сообщения, пришедшие во время
+  // ShowWindow/SetWindowPos, уже должны видеть новый режим.
+  strict_hold_ = strict_hold;
+  if (strict_hold_) {
+    EnterStrictHold(window_handle_);
+  } else {
+    ExitStrictHold(window_handle_);
+  }
+}
+
+void Win32Window::EnterStrictHold(HWND window) {
+  // Сохраняем прежнее состояние, чтобы вернуть окно после отдыха.
+  saved_placement_ = {};
+  saved_placement_.length = static_cast<UINT>(sizeof(saved_placement_));
+  saved_placement_valid_ =
+      ::GetWindowPlacement(window, &saved_placement_) != FALSE;
+  saved_style_ = ::GetWindowLongPtr(window, GWL_STYLE);
+  saved_ex_style_ = ::GetWindowLongPtr(window, GWL_EXSTYLE);
+  saved_visible_ = ::IsWindowVisible(window) != FALSE;
+
+  // Окно могло быть скрыто в трее: показываем его до смены стиля.
+  ::ShowWindow(window, SW_SHOWNORMAL);
+
+  // Безрамочное окно на весь виртуальный рабочий стол (все мониторы) поверх
+  // всех остальных окон.
+  ::SetWindowLongPtr(window, GWL_STYLE,
+                     static_cast<LONG_PTR>(WS_POPUP | WS_VISIBLE));
+  ::SetWindowLongPtr(window, GWL_EXSTYLE,
+                     saved_ex_style_ | static_cast<LONG_PTR>(WS_EX_TOPMOST));
+
+  const int x = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const int y = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const int width = ::GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  const int height = ::GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  ::SetWindowPos(window, HWND_TOPMOST, x, y, width, height,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+  // Фокус не гарантирован: Windows вправе отказать. Видимым сигналом остаётся
+  // само окно поверх всех, поэтому отказ не считается ошибкой.
+  ::SetForegroundWindow(window);
+  ResizeChildToClient(window);
+}
+
+void Win32Window::ExitStrictHold(HWND window) {
+  // Возвращаем прежний стиль, размещение и z-порядок.
+  ::SetWindowLongPtr(window, GWL_EXSTYLE, saved_ex_style_);
+  ::SetWindowLongPtr(window, GWL_STYLE, saved_style_);
+  if (saved_placement_valid_) {
+    ::SetWindowPlacement(window, &saved_placement_);
+  }
+  ::SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                     SWP_FRAMECHANGED);
+
+  if (!saved_visible_) {
+    // До удержания окно было скрыто в трее — снова прячем его.
+    ::ShowWindow(window, SW_HIDE);
+    return;
+  }
+  // Иначе возвращаемся на обычный экран рабочего дня.
+  ::ShowWindow(window, SW_SHOWNORMAL);
+  ResizeChildToClient(window);
+}
+
+void Win32Window::RaiseStrictHoldWindow(HWND window) {
+  ::SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  if (!::SetForegroundWindow(window)) {
+    // Перехват фокуса не гарантирован — это ограничение ОС, записанное в
+    // ADR-0008. Окно всё равно остаётся поверх остальных.
+    ::OutputDebugStringW(
+        L"strict hold: SetForegroundWindow was refused by Windows\n");
+  }
+}
+
+void Win32Window::ResizeChildToClient(HWND window) {
+  if (child_content_ == nullptr) {
+    return;
+  }
+  RECT rect = {};
+  ::GetClientRect(window, &rect);
+  ::MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
+               rect.bottom - rect.top, TRUE);
 }
 
 bool Win32Window::OnCreate() {

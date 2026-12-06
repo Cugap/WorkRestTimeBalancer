@@ -20,6 +20,7 @@ import 'package:work_rest_core/work_rest_core.dart';
 
 import '../clock.dart';
 import '../window_activation.dart';
+import 'strict_hold.dart';
 
 /// Автозапуск вместе с системой. Ядро хранит только настройку, а запись в
 /// систему делает этот порт: правила ритма и экраны о реестре не знают.
@@ -113,7 +114,7 @@ abstract interface class TrayMenuRefresher {
 /// платформы логируются: интеграции не должны срывать работу приложения.
 final class DesktopShell
     with TrayListener
-    implements DesktopPreferences, TrayMenuRefresher {
+    implements DesktopPreferences, TrayMenuRefresher, StrictHoldPort {
   DesktopShell({
     required this.engine,
     required this.clock,
@@ -273,6 +274,23 @@ final class DesktopShell
       return false;
     }
     return autostart.setEnabled(enabled);
+  }
+
+  /// Удержать окно на время строгого отдыха. Решение принимает раннер:
+  /// полноэкранный topmost-режим, перехват закрытия и сворачивания.
+  /// Вне Windows удержания нет, а ошибка канала не должна срывать отдых.
+  @override
+  Future<void> setHold(bool hold) async {
+    if (!isSupported) {
+      return;
+    }
+    try {
+      await _windowChannel.invokeMethod<void>('setStrictHold', hold);
+    } on MissingPluginException catch (error) {
+      debugPrint('desktop: window channel unavailable: $error');
+    } on PlatformException catch (error) {
+      debugPrint('desktop: window channel failed: $error');
+    }
   }
 
   /// Пункт меню трея.
