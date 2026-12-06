@@ -10,6 +10,7 @@ import 'package:work_rest_time_balancer/src/rest_screen.dart';
 
 import 'fake_clock.dart';
 import 'fake_document_store.dart';
+import 'fake_keep_screen_on_port.dart';
 import 'fake_rest_notification_platform.dart';
 
 /// Меню трея, которое только считает обновления: живой значок тесту не нужен.
@@ -193,6 +194,41 @@ void main() {
       findsNothing,
       reason: 'без удержания окно отдыха не переоткрывается',
     );
+  });
+
+  testWidgets('в скрытом окне тикер ведёт и удержание экрана: предложение, '
+      'отдых, конец отдыха', (tester) async {
+    final engine = WorkDayEngine(
+      settings: const RhythmSettings(strictMode: true),
+    );
+    final screenOn = FakeKeepScreenOnPort();
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, keepScreenOn: screenOn),
+    );
+    await tester.tap(key('command-start'));
+    await tester.pump();
+    hideApp(tester);
+    await tester.pump();
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    expect(screenOn.enabled, isTrue, reason: 'экран нужен в предложении');
+
+    clock.advance(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      engine.document().journal.last.type,
+      WorkDayEventType.restStarted,
+    );
+    expect(screenOn.enabled, isTrue, reason: 'экран нужен во время отдыха');
+
+    clock.advance(const Duration(minutes: 3));
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      engine.document().journal.last.type,
+      WorkDayEventType.restFinished,
+    );
+    expect(screenOn.enabled, isFalse, reason: 'отдых кончился');
   });
 
   testWidgets('возврат приложения к жизни пересчитывает тикер после смены фазы '

@@ -19,11 +19,11 @@ class WorkDayScreen extends StatefulWidget {
     required this.clock,
     required this.transfer,
     this.onStateChanged,
+    this.onRestScreenOpened,
+    this.onRestScreenClosed,
     this.reminderStatus,
     this.desktop,
     this.strictHoldSupported = false,
-    this.onRestScreenOpened,
-    this.onRestScreenClosed,
   });
 
   final WorkDayEngine engine;
@@ -36,6 +36,15 @@ class WorkDayScreen extends StatefulWidget {
   /// сохраняет документ ядра. Экран о хранилище ничего не знает.
   final VoidCallback? onStateChanged;
 
+  /// Экран отдыха открыт этим маршрутом: оболочка перестаёт считать, что его
+  /// нужно открыть тикером, и не переоткрывает его после закрытия.
+  final VoidCallback? onRestScreenOpened;
+
+  /// Маршрут экрана отдыха закрыт. Оболочка снова считает экран закрытым и
+  /// сверяет удержание экрана с новой фазой, даже если отдых закончился сам
+  /// и команд не было.
+  final VoidCallback? onRestScreenClosed;
+
   /// Источник состояния разрешений напоминаний: экран настроек показывает его
   /// как есть. Null — платформа без напоминаний.
   final ReminderStatusSource? reminderStatus;
@@ -46,13 +55,6 @@ class WorkDayScreen extends StatefulWidget {
   /// Платформа удерживает окно на строгом отдыхе (Windows). Тогда экран,
   /// открытый в строгой сессии, блокирует закрытие, пока идёт отдых.
   final bool strictHoldSupported;
-
-  /// Экран отдыха открыт этим маршрутом: оболочка перестаёт считать, что его
-  /// нужно открыть тикером, и не переоткрывает его после закрытия.
-  final VoidCallback? onRestScreenOpened;
-
-  /// Маршрут экрана отдыха закрыт.
-  final VoidCallback? onRestScreenClosed;
 
   @override
   State<WorkDayScreen> createState() => _WorkDayScreenState();
@@ -130,10 +132,10 @@ class _WorkDayScreenState extends State<WorkDayScreen>
         ),
       ),
     );
-    widget.onRestScreenClosed?.call();
     if (mounted) {
       refresh();
     }
+    widget.onRestScreenClosed?.call();
   }
 
   Future<void> _openSettingsScreen() async {

@@ -26,6 +26,7 @@ final class StrictModeTicker {
     bool Function()? isRestScreenOpen,
     StrictHoldPort? holdPort,
     this.holdsWindow = false,
+    this.onSnapshot,
   }) : isRestScreenOpen = isRestScreenOpen ?? _noRestScreen,
        _hold = holdPort == null ? null : StrictHoldController(holdPort),
        _seenEvents = engine.document().journal.length;
@@ -53,6 +54,11 @@ final class StrictModeTicker {
   /// Удержание окна; null — удержания на платформе нет.
   final StrictHoldController? _hold;
 
+  /// Каждый снимок тика, который нужен оболочке помимо удержания: например,
+  /// Android-флаг «экран включён» из тикета 07. Контроллер сам решает, менять
+  /// ли платформу, поэтому повторные вызовы ничего не переставляют.
+  final void Function(WorkDaySnapshot snapshot)? onSnapshot;
+
   Timer? _timer;
 
   /// Сколько событий журнала уже видел тикер. Первое наблюдение не считается
@@ -74,6 +80,7 @@ final class StrictModeTicker {
   void recompute() {
     final snapshot = engine.snapshot(clock.now());
     _observe(snapshot);
+    onSnapshot?.call(snapshot);
     _syncHold(snapshot);
     _syncTimer(snapshot);
   }
@@ -111,6 +118,7 @@ final class StrictModeTicker {
   void _tick() {
     final snapshot = engine.snapshot(clock.now());
     _observe(snapshot);
+    onSnapshot?.call(snapshot);
     _openOfferScreenIfNeeded(snapshot);
     _syncHold(snapshot);
     _syncTimer(snapshot);

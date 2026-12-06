@@ -13,6 +13,7 @@ import 'src/notifications/rest_notifications.dart';
 import 'src/persistence.dart';
 import 'src/preferences_document_store.dart';
 import 'src/rest_screen.dart';
+import 'src/strict/keep_screen_on.dart';
 import 'src/strict_mode_ticker.dart';
 import 'src/window_activation.dart';
 import 'src/work_day_screen.dart';
@@ -45,6 +46,9 @@ Future<void> main() async {
       clock: clock,
       notifications: notifications,
       desktop: desktop,
+      // Удержание экрана включённым во время строгого предложения и отдыха.
+      // На других платформах адаптер ничего не делает.
+      keepScreenOn: const AndroidKeepScreenOn(),
     ),
   );
 }
@@ -61,6 +65,7 @@ class WorkRestApp extends StatefulWidget {
     this.desktop,
     this.desktopPreferences,
     this.strictHold,
+    this.keepScreenOn,
     TrayMenuRefresher? trayMenu,
   }) : session = session ?? WorkDaySession.inMemory(engine),
        // Меню трея — это тот же объект, что и трей: если вывести его из
@@ -96,6 +101,10 @@ class WorkRestApp extends StatefulWidget {
   /// иначе пункт «Завершить рабочий день» остаётся с прежней подписью.
   final TrayMenuRefresher? trayMenu;
 
+  /// Удержание экрана включённым на Android; null — платформа без удержания
+  /// (тесты, Windows). `main()` передаёт настоящий адаптер канала.
+  final KeepScreenOnPort? keepScreenOn;
+
   @override
   State<WorkRestApp> createState() => _WorkRestAppState();
 }
@@ -106,6 +115,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
   late final AppLifecycleListener _lifecycle;
   late final DocumentTransfer _transfer;
   late final StrictModeTicker _strictTicker;
+  late final KeepScreenOnController _keepScreenOn;
   bool _restScreenOpen = false;
 
   /// Экран отдыха, открытый кнопкой главного экрана. У тикера свой счётчик
@@ -124,6 +134,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
   @override
   void initState() {
     super.initState();
+    _keepScreenOn = KeepScreenOnController(
+      port: widget.keepScreenOn ?? const NoopKeepScreenOn(),
+    );
     _transfer = DocumentTransfer(
       engine: widget.session.engine,
       gateway: widget.fileGateway ?? const FilePickerDocumentGateway(),
@@ -138,6 +151,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
       isRestScreenOpen: () => _restScreenOpen || _workDayRestScreenOpen,
       holdPort: _windowHoldSupported ? _holdPort : null,
       holdsWindow: _windowHoldSupported,
+      // Тикет 07: флаг «экран включён» следует за теми же переходами
+      // предложения и отдыха, в том числе когда тикает только оболочка.
+      onSnapshot: (snapshot) => _syncKeepScreenOn(snapshot),
     );
 
     // Уход в фон — последняя точка, где состояние ещё можно записать, а
@@ -154,14 +170,20 @@ class _WorkRestAppState extends State<WorkRestApp> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _askPermissions());
     }
     widget.desktop?.onOpenRequested = _openRestScreen;
-    // Тикер пересчитывается сразу: приложение могло стартовать с уже идущим
-    // днём и действующим строгим режимом.
+    // Первый кадр: приложение могло запуститься уже во время предложения или
+    // отдыха (например, из full-screen intent на заблокированном экране).
+    // Тикер пересчитывается сразу: день мог уже идти при действующем строгом
+    // режиме, и тогда тик нужен с первой секунды.
+    _syncKeepScreenOn();
     _strictTicker.recompute();
   }
 
   @override
   void dispose() {
     _strictTicker.dispose();
+    // Экран мог остаться удержанным, если оболочку уничтожают во время
+    // строгого отдыха: снимаем флаг, пока Activity ещё жива.
+    unawaited(_keepScreenOn.release());
     _lifecycle.dispose();
     widget.notifications?.onOpenRequested = null;
     widget.desktop?.onOpenRequested = null;
@@ -169,6 +191,14 @@ class _WorkRestAppState extends State<WorkRestApp> {
   }
 
   void _save() => unawaited(widget.session.save());
+
+  /// Привести удержание экрана к текущей фазе. Отдельного тикера нет: флаг
+  /// меняется в тех же точках, где оболочка и так видит новое состояние, а
+  /// фоновый тикер строгого режима появится отдельно (тикет 06).
+  void _syncKeepScreenOn([WorkDaySnapshot? snapshot]) {
+    final current = snapshot ?? widget.session.engine.snapshot(_clock.now());
+    unawaited(_keepScreenOn.sync(current));
+  }
 
   /// Смена состояния: сохранить документ и пересобрать меню трея, чтобы оно
   /// показывало, что можно сделать сейчас.
@@ -178,6 +208,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
     if (trayMenu != null) {
       unawaited(trayMenu.refresh());
     }
+    _syncKeepScreenOn();
     // Включили или выключили строгий режим — тикер должен появиться или
     // остановиться, не дожидаясь следующей смены фазы.
     _strictTicker.recompute();
@@ -194,8 +225,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
   /// напоминания: пока приложение было свёрнуто, точки отдыха могли сдвинуться,
   /// а разрешение на точные будильники — появиться.
   void _replanReminders() {
-    widget.session.engine.snapshot(_clock.now());
+    final snapshot = widget.session.engine.snapshot(_clock.now());
     unawaited(_replanIfPrecisionChanged());
+    // Возврат мог застать конец предложения или отдыха: флаг следует за ним.
+    _syncKeepScreenOn(snapshot);
   }
 
   /// Переписать раскладку, если разрешение на точные будильники изменилось:
@@ -263,7 +296,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
               ),
             ),
           )
-          .whenComplete(() => _restScreenOpen = false),
+          .whenComplete(() {
+            _restScreenOpen = false;
+            _syncKeepScreenOn();
+          }),
     );
   }
 
@@ -289,11 +325,16 @@ class _WorkRestAppState extends State<WorkRestApp> {
         clock: _clock,
         transfer: _transfer,
         onStateChanged: _onStateChanged,
-        reminderStatus: widget.reminderStatus ?? widget.notifications,
-        desktop: widget.desktopPreferences ?? widget.desktop,
         strictHoldSupported: _windowHoldSupported,
         onRestScreenOpened: _workDayRestScreenOpened,
-        onRestScreenClosed: _workDayRestScreenClosed,
+        onRestScreenClosed: () {
+          _workDayRestScreenClosed();
+          // Отдых мог закончиться сам, пока экран был открыт: сверяем
+          // удержание экрана с новой фазой.
+          _syncKeepScreenOn();
+        },
+        reminderStatus: widget.reminderStatus ?? widget.notifications,
+        desktop: widget.desktopPreferences ?? widget.desktop,
       ),
     );
   }
