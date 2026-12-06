@@ -1,3 +1,11 @@
+/// Разрешение на полноэкранные уведомления. На Android 14+ без него строгий
+/// режим не разбудит заблокированный экран.
+///
+/// [unknown] — платформа не знает такого разрешения (например, Windows) или
+/// прочитать его не удалось: экран настроек не показывает строку и ничего не
+/// обещает.
+enum FullScreenIntentPermission { unknown, granted, denied }
+
 /// Разрешения, от которых зависят напоминания.
 ///
 /// Ядро решает, когда напоминать, а платформа — можно ли это делать точно и
@@ -7,7 +15,7 @@ final class ReminderStatus {
   const ReminderStatus({
     required this.exactAlarms,
     required this.notificationsAllowed,
-    this.fullScreenIntent,
+    this.fullScreenIntent = FullScreenIntentPermission.unknown,
   });
 
   /// Разрешены точные будильники: напоминание приходит в назначенную минуту.
@@ -17,9 +25,8 @@ final class ReminderStatus {
   final bool notificationsAllowed;
 
   /// Система разрешает полноэкранные уведомления: на Android 14+ без этого
-  /// строгий режим не разбудит заблокированный экран. Null — платформа не
-  /// знает такого разрешения (например, Windows) или его не удалось прочитать.
-  final bool? fullScreenIntent;
+  /// строгий режим не разбудит заблокированный экран.
+  final FullScreenIntentPermission fullScreenIntent;
 
   @override
   bool operator ==(Object other) =>

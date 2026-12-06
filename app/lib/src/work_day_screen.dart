@@ -53,7 +53,8 @@ class WorkDayScreen extends StatefulWidget {
   final DesktopPreferences? desktop;
 
   /// Платформа удерживает окно на строгом отдыхе (Windows). Тогда экран,
-  /// открытый в строгой сессии, блокирует закрытие, пока идёт отдых.
+  /// открытый при действующем строгом режиме, блокирует закрытие, пока идёт
+  /// отдых.
   final bool strictHoldSupported;
 
   @override
@@ -115,9 +116,9 @@ class _WorkDayScreenState extends State<WorkDayScreen>
 
   Future<void> _openRestScreen() async {
     // Свежий снимок: настройка могла включиться, пока экран показывал старые
-    // данные. Признак удержания относится ко всей строгой сессии, а не только
-    // к идущему отдыху: экран, открытый в предложении, станет удержанным,
-    // когда автостарт начнёт отдых.
+    // данные. Признак удержания относится ко всему строгому предложению и
+    // отдыху, а не только к идущему отдыху: экран, открытый в предложении,
+    // станет удержанным, когда автостарт начнёт отдых.
     final snapshot = widget.engine.snapshot(widget.clock.now());
     widget.onRestScreenOpened?.call();
     await Navigator.of(context).push(

@@ -250,25 +250,32 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
       return ReminderStatus(
         exactAlarms: await android.canScheduleExactNotifications() ?? false,
         notificationsAllowed: await android.areNotificationsEnabled() ?? true,
-        fullScreenIntent: await _canUseFullScreenIntent(),
+        fullScreenIntent: await _readFullScreenIntent(),
       );
     }
-    // На других платформах понятия полноэкранных уведомлений нет: null
+    // На других платформах понятия полноэкранных уведомлений нет: unknown
     // означает «состояние неизвестно», а не «разрешено».
     return const ReminderStatus(exactAlarms: true, notificationsAllowed: true);
   }
 
   /// Прочитать разрешение на полноэкранные уведомления. Плагин не отдаёт
   /// геттер, читаем через канал раннера; ниже Android 14 раннер отвечает true.
-  Future<bool?> _canUseFullScreenIntent() async {
+  Future<FullScreenIntentPermission> _readFullScreenIntent() async {
     try {
-      return await _androidChannel.invokeMethod<bool>('canUseFullScreenIntent');
+      final allowed = await _androidChannel.invokeMethod<bool>(
+        'canUseFullScreenIntent',
+      );
+      return switch (allowed) {
+        true => FullScreenIntentPermission.granted,
+        false => FullScreenIntentPermission.denied,
+        null => FullScreenIntentPermission.unknown,
+      };
     } on MissingPluginException catch (error) {
       debugPrint('rest reminders: android channel unavailable: $error');
-      return null;
+      return FullScreenIntentPermission.unknown;
     } on PlatformException catch (error) {
       debugPrint('rest reminders: android channel failed: $error');
-      return null;
+      return FullScreenIntentPermission.unknown;
     }
   }
 

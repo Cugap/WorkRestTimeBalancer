@@ -6,23 +6,7 @@ import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
 import 'package:work_rest_time_balancer/src/desktop/strict_hold.dart';
 
 import 'fake_clock.dart';
-
-/// Порт удержания, который запоминает запросы и умеет «отказать».
-final class RecordingHoldPort implements StrictHoldPort {
-  final List<bool> calls = <bool>[];
-
-  /// Ошибка, которую порт бросит на следующем вызове; null — вызов проходит.
-  Object? failure;
-
-  @override
-  Future<void> setHold(bool hold) async {
-    calls.add(hold);
-    final error = failure;
-    if (error != null) {
-      throw error;
-    }
-  }
-}
+import 'fake_strict_hold_port.dart';
 
 /// Автозапуск, который ничего не пишет в реестр.
 final class _NoopAutostart implements AutostartPort {
@@ -39,13 +23,13 @@ void main() {
 
   late FakeClock clock;
   late WorkDayEngine engine;
-  late RecordingHoldPort port;
+  late FakeStrictHoldPort port;
   late StrictHoldController controller;
 
   setUp(() {
     clock = FakeClock(DateTime(2026, 3, 4, 9));
     engine = WorkDayEngine(settings: const RhythmSettings(strictMode: true));
-    port = RecordingHoldPort();
+    port = FakeStrictHoldPort();
     controller = StrictHoldController(port);
   });
 

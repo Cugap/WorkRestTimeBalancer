@@ -206,23 +206,26 @@ void main() {
       platform.status = const ReminderStatus(
         exactAlarms: true,
         notificationsAllowed: true,
-        fullScreenIntent: false,
+        fullScreenIntent: FullScreenIntentPermission.denied,
       );
 
-      expect((await notifications.read()).fullScreenIntent, isFalse);
+      expect(
+        (await notifications.read()).fullScreenIntent,
+        FullScreenIntentPermission.denied,
+      );
     });
 
     test('разрешение full-screen intent просится через платформу', () async {
       platform.status = const ReminderStatus(
         exactAlarms: true,
         notificationsAllowed: true,
-        fullScreenIntent: false,
+        fullScreenIntent: FullScreenIntentPermission.denied,
       );
 
       final status = await notifications.requestFullScreenIntent();
 
       expect(platform.fullScreenIntentRequests, 1);
-      expect(status.fullScreenIntent, isTrue);
+      expect(status.fullScreenIntent, FullScreenIntentPermission.granted);
     });
   });
 }

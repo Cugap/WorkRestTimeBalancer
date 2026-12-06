@@ -192,9 +192,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
 
   void _save() => unawaited(widget.session.save());
 
-  /// Привести удержание экрана к текущей фазе. Отдельного тикера нет: флаг
-  /// меняется в тех же точках, где оболочка и так видит новое состояние, а
-  /// фоновый тикер строгого режима появится отдельно (тикет 06).
+  /// Привести удержание экрана к текущей фазе. Состояние меняется в явных
+  /// точках оболочки (старт, возврат из фона, закрытие экрана отдыха), а на
+  /// тиках — через [StrictModeTicker.onSnapshot]: тикер строгого режима
+  /// передаёт каждый снимок, поэтому фоновые переходы не теряются.
   void _syncKeepScreenOn([WorkDaySnapshot? snapshot]) {
     final current = snapshot ?? widget.session.engine.snapshot(_clock.now());
     unawaited(_keepScreenOn.sync(current));
@@ -208,9 +209,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
     if (trayMenu != null) {
       unawaited(trayMenu.refresh());
     }
-    _syncKeepScreenOn();
     // Включили или выключили строгий режим — тикер должен появиться или
-    // остановиться, не дожидаясь следующей смены фазы.
+    // остановиться, не дожидаясь следующей смены фазы. Его onSnapshot —
+    // единственная точка синхронизации удержания экрана при смене состояния.
     _strictTicker.recompute();
   }
 
@@ -225,10 +226,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
   /// напоминания: пока приложение было свёрнуто, точки отдыха могли сдвинуться,
   /// а разрешение на точные будильники — появиться.
   void _replanReminders() {
-    final snapshot = widget.session.engine.snapshot(_clock.now());
     unawaited(_replanIfPrecisionChanged());
-    // Возврат мог застать конец предложения или отдыха: флаг следует за ним.
-    _syncKeepScreenOn(snapshot);
+    // Снимок удержания экрана на возврате передаёт onSnapshot тикера:
+    // _resume сразу пересчитывает его, поэтому отдельная синхронизация здесь
+    // не нужна.
   }
 
   /// Переписать раскладку, если разрешение на точные будильники изменилось:
@@ -288,9 +289,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
                 engine: widget.session.engine,
                 clock: _clock,
                 onStateChanged: _onStateChanged,
-                // Удержание действует на всю строгую сессию: экран,
-                // открытый в предложении, станет удержанным, когда автостарт
-                // переведёт день в отдых. Сам экран блокирует только отдых.
+                // Удержание действует на всё строгое предложение и отдых:
+                // экран, открытый в предложении, станет удержанным, когда
+                // автостарт переведёт день в отдых. Сам экран блокирует
+                // только отдых.
                 hold:
                     _windowHoldSupported && snapshot.settings.strictModeActive,
               ),

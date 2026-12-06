@@ -91,7 +91,7 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
     status = ReminderStatus(
       exactAlarms: status.exactAlarms,
       notificationsAllowed: status.notificationsAllowed,
-      fullScreenIntent: true,
+      fullScreenIntent: FullScreenIntentPermission.granted,
     );
     return readStatus();
   }
