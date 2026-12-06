@@ -41,6 +41,12 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        if (call.method_name() == "setStrictHold") {
+          const auto* value = std::get_if<bool>(call.arguments());
+          SetStrictHold(value != nullptr && *value);
+          result->Success();
+          return;
+        }
         result->NotImplemented();
       });
 
@@ -68,6 +74,17 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Удержание строгого отдыха перехватывает сообщения до Flutter: встроенный
+  // обработчик Flutter забирает WM_CLOSE как «закрыть приложение», и окно
+  // отдыха завершилось бы по крестику или Alt+F4.
+  if (strict_hold()) {
+    LRESULT strict_result = 0;
+    if (HandleStrictHoldMessage(hwnd, message, wparam, lparam,
+                                &strict_result)) {
+      return strict_result;
+    }
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
