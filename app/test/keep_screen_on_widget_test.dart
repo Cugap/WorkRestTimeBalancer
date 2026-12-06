@@ -37,11 +37,30 @@ void main() {
     await tester.pump();
   }
 
+  /// Команда на экране отдыха: в строгом режиме (тикет 06) оболочка открывает
+  /// его сама, и кнопки главного экрана под маршрутом уже недоступны.
+  Future<void> tapRestCommand(
+    WidgetTester tester,
+    WorkDayCommand value,
+  ) async {
+    final finder = find.byKey(ValueKey('rest-command-${value.name}'));
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
+    await tester.pump();
+  }
+
+  /// Дождаться маршрута, который строгий тикер открыл на предложении.
+  Future<void> settleRestScreen(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
   /// Начать день и дождаться предложения отдыха через 25 минут работы.
   Future<void> offerRest(WidgetTester tester) async {
     await tapCommand(tester, WorkDayCommand.start);
     clock.advance(const Duration(minutes: 25));
     await tester.pump(const Duration(seconds: 1));
+    await settleRestScreen(tester);
   }
 
   testWidgets('удержание включается в строгом предложении и отдыхе и '
@@ -81,7 +100,7 @@ void main() {
     await offerRest(tester);
     expect(port.enabled, isTrue);
 
-    await tapCommand(tester, WorkDayCommand.skipRest);
+    await tapRestCommand(tester, WorkDayCommand.skipRest);
 
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.running);
     expect(port.calls.last, isFalse);
@@ -95,6 +114,12 @@ void main() {
     await offerRest(tester);
     expect(port.enabled, isTrue);
 
+    // Экран предложения открыт тикером; завершение дня доступно с главного
+    // экрана, поэтому закрываем предложение (удержание ещё не началось).
+    await tester.tap(find.byKey(const ValueKey('rest-screen-close')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
     await tapCommand(tester, WorkDayCommand.finish);
 
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.finished);
@@ -145,8 +170,11 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     clock.advance(const Duration(minutes: 25));
     await tester.pump(const Duration(seconds: 2));
-    // В фоне тикеры экрана стоят: предложение ещё не создано, флаг снят.
-    expect(port.enabled, isFalse);
+    // Тикет 06: в фоне тикает оболочка, поэтому предложение уже создано и
+    // удержание включено без участия экранных тикеров.
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
+    expect(port.enabled, isTrue);
+    final callsBeforeResume = port.calls.length;
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -155,6 +183,11 @@ void main() {
 
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
     expect(port.enabled, isTrue);
+    expect(
+      port.calls,
+      hasLength(callsBeforeResume),
+      reason: 'возврат не переставляет уже включённое удержание',
+    );
   });
 
   testWidgets('ошибка платформы не срывает отдых и не бросает', (tester) async {
@@ -166,10 +199,10 @@ void main() {
     expect(port.enabled, isTrue);
     expect(tester.takeException(), isNull);
 
-    await tapCommand(tester, WorkDayCommand.startRest);
+    await tapRestCommand(tester, WorkDayCommand.startRest);
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.resting);
 
-    await tapCommand(tester, WorkDayCommand.finishRest);
+    await tapRestCommand(tester, WorkDayCommand.finishRest);
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.running);
     expect(tester.takeException(), isNull);
   });

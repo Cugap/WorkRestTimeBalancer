@@ -19,9 +19,11 @@ class WorkDayScreen extends StatefulWidget {
     required this.clock,
     required this.transfer,
     this.onStateChanged,
+    this.onRestScreenOpened,
     this.onRestScreenClosed,
     this.reminderStatus,
     this.desktop,
+    this.strictHoldSupported = false,
   });
 
   final WorkDayEngine engine;
@@ -34,9 +36,13 @@ class WorkDayScreen extends StatefulWidget {
   /// сохраняет документ ядра. Экран о хранилище ничего не знает.
   final VoidCallback? onStateChanged;
 
-  /// Вызывается после закрытия экрана отдыха, открытого с этого экрана:
-  /// оболочка сверяет удержание экрана с новой фазой, даже если отдых
-  /// закончился сам и команд не было.
+  /// Экран отдыха открыт этим маршрутом: оболочка перестаёт считать, что его
+  /// нужно открыть тикером, и не переоткрывает его после закрытия.
+  final VoidCallback? onRestScreenOpened;
+
+  /// Маршрут экрана отдыха закрыт. Оболочка снова считает экран закрытым и
+  /// сверяет удержание экрана с новой фазой, даже если отдых закончился сам
+  /// и команд не было.
   final VoidCallback? onRestScreenClosed;
 
   /// Источник состояния разрешений напоминаний: экран настроек показывает его
@@ -45,6 +51,10 @@ class WorkDayScreen extends StatefulWidget {
 
   /// Возможности Windows: трей и автозапуск. Null — платформа без них.
   final DesktopPreferences? desktop;
+
+  /// Платформа удерживает окно на строгом отдыхе (Windows). Тогда экран,
+  /// открытый в строгой сессии, блокирует закрытие, пока идёт отдых.
+  final bool strictHoldSupported;
 
   @override
   State<WorkDayScreen> createState() => _WorkDayScreenState();
@@ -104,15 +114,21 @@ class _WorkDayScreenState extends State<WorkDayScreen>
   }
 
   Future<void> _openRestScreen() async {
+    // Свежий снимок: настройка могла включиться, пока экран показывал старые
+    // данные. Признак удержания относится ко всей строгой сессии, а не только
+    // к идущему отдыху: экран, открытый в предложении, станет удержанным,
+    // когда автостарт начнёт отдых.
+    final snapshot = widget.engine.snapshot(widget.clock.now());
+    widget.onRestScreenOpened?.call();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => RestScreen(
           engine: widget.engine,
           clock: widget.clock,
           onStateChanged: widget.onStateChanged,
-          // Удержание на строгом отдыхе появится в оболочке (тикет 06);
-          // экран уже принимает признак снаружи.
-          hold: false,
+          hold:
+              widget.strictHoldSupported &&
+              snapshot.settings.strictModeActive,
         ),
       ),
     );
