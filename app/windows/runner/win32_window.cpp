@@ -397,8 +397,16 @@ void Win32Window::ExitStrictHold(HWND window) {
     ::ShowWindow(window, SW_HIDE);
     return;
   }
-  // Иначе возвращаемся на обычный экран рабочего дня.
-  ::ShowWindow(window, SW_SHOWNORMAL);
+  // Возвращаем окно в то состояние, в котором человек его оставил:
+  // развёрнутое окно снова разворачиваем. Свёрнутое состояние не
+  // восстанавливаем — по спецификации после отдыха окно остаётся на экране
+  // рабочего дня, а не прячется в панель задач.
+  if (saved_placement_valid_ &&
+      saved_placement_.showCmd == SW_SHOWMAXIMIZED) {
+    ::ShowWindow(window, SW_SHOWMAXIMIZED);
+  } else {
+    ::ShowWindow(window, SW_SHOWNORMAL);
+  }
   ResizeChildToClient(window);
 }
 
