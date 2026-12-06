@@ -1,11 +1,13 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
+import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
 import 'package:work_rest_time_balancer/src/notifications/reminder_status.dart';
 import 'package:work_rest_time_balancer/src/settings_screen.dart';
 
 import 'fake_clock.dart';
+import 'fake_file_gateway.dart';
 
 void main() {
   late FakeClock clock;
@@ -265,6 +267,362 @@ void main() {
     expect(key('settings-notifications-blocked'), findsOneWidget);
     expect(key('settings-request-exact-alarms'), findsNothing);
   });
+
+  testWidgets('строгий режим стоит после звука и применяется сразу', (
+    tester,
+  ) async {
+    final desktop = FakeDesktopPreferences();
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+    );
+    await openSettings(tester);
+
+    final keys = tester
+        .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+        .map((tile) => tile.key)
+        .toList();
+    expect(
+      keys.indexOf(const ValueKey('settings-strict-mode')),
+      keys.indexOf(const ValueKey('settings-sound')) + 1,
+    );
+    expect(find.textContaining('15 секунд'), findsOneWidget);
+
+    final eventsBefore = engine.snapshot(clock.now()).events.length;
+    await tap(tester, key('settings-strict-mode'));
+
+    final saved = settings();
+    expect(saved.strictMode, isTrue);
+    expect(saved.notificationsEnabled, isTrue);
+    expect(saved.minimizeToTray, isTrue);
+    expect(desktop.closeToTray, isTrue);
+    expect(
+      engine.snapshot(clock.now()).events.length,
+      eventsBefore + 1,
+      reason: 'включение строгого режима — одно обновление настроек',
+    );
+  });
+
+  testWidgets(
+    'включение строгого режима включает напоминания одним обновлением',
+    (tester) async {
+      engine = WorkDayEngine(
+        settings: RhythmSettings.defaults.copyWith(notificationsEnabled: false),
+      );
+      await pumpApp(tester);
+      await openSettings(tester);
+
+      final eventsBefore = engine.snapshot(clock.now()).events.length;
+      await tap(tester, key('settings-strict-mode'));
+
+      expect(settings().strictMode, isTrue);
+      expect(settings().notificationsEnabled, isTrue);
+      expect(engine.snapshot(clock.now()).events.length, eventsBefore + 1);
+    },
+  );
+
+  testWidgets(
+    'выключение напоминаний выключает строгий режим одним обновлением',
+    (tester) async {
+      await pumpApp(tester);
+      await openSettings(tester);
+      // Сначала включаем строгий режим: напоминания при этом уже включены.
+      await tap(tester, key('settings-strict-mode'));
+      expect(settings().strictMode, isTrue);
+
+      final eventsBefore = engine.snapshot(clock.now()).events.length;
+      await tap(tester, key('settings-notifications'));
+
+      expect(settings().notificationsEnabled, isFalse);
+      expect(settings().strictMode, isFalse);
+      expect(engine.snapshot(clock.now()).events.length, eventsBefore + 1);
+    },
+  );
+
+  testWidgets('выключение строгого режима не трогает напоминания', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await openSettings(tester);
+
+    await tap(tester, key('settings-strict-mode'));
+    await tap(tester, key('settings-strict-mode'));
+
+    expect(settings().strictMode, isFalse);
+    expect(settings().notificationsEnabled, isTrue);
+  });
+
+  testWidgets('выключение звука не влияет на строгий режим', (tester) async {
+    await pumpApp(tester);
+    await openSettings(tester);
+
+    await tap(tester, key('settings-strict-mode'));
+    await tap(tester, key('settings-sound'));
+
+    expect(settings().soundEnabled, isFalse);
+    expect(settings().strictMode, isTrue);
+    expect(settings().notificationsEnabled, isTrue);
+  });
+
+  testWidgets('без разрешения full-screen intent настройки предупреждают и '
+      'предлагают запрос', (tester) async {
+    final status = FakeReminderStatus(
+      const ReminderStatus(
+        exactAlarms: true,
+        notificationsAllowed: true,
+        fullScreenIntent: false,
+      ),
+    );
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, reminderStatus: status),
+    );
+    await openSettings(tester);
+
+    expect(key('settings-full-screen-intent'), findsOneWidget);
+    expect(find.textContaining('не сможет разбудить'), findsOneWidget);
+    expect(find.textContaining('заблокированный экран'), findsOneWidget);
+
+    await tap(tester, key('settings-request-full-screen-intent'));
+
+    expect(status.fullScreenIntentRequests, 1);
+    expect(key('settings-request-full-screen-intent'), findsNothing);
+    expect(find.textContaining('не сможет разбудить'), findsNothing);
+    expect(find.textContaining('сможет разбудить'), findsOneWidget);
+  });
+
+  testWidgets('пока строгий режим действует, трей включён и недоступен', (
+    tester,
+  ) async {
+    final desktop = FakeDesktopPreferences();
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+    );
+    await openSettings(tester);
+
+    await tap(tester, key('settings-strict-mode'));
+
+    final tray = tester.widget<SwitchListTile>(
+      key('settings-minimize-to-tray'),
+    );
+    expect(tray.value, isTrue);
+    expect(
+      tray.onChanged,
+      isNull,
+      reason:
+          'строгому режиму нужен запущенный процесс, окно не должно '
+          'закрываться совсем',
+    );
+    expect(find.textContaining('нужен запущенный процесс'), findsOneWidget);
+    expect(
+      find.textContaining('после перезагрузки'),
+      findsOneWidget,
+      reason:
+          'автозапуск остаётся отдельным выбором, но подпись честно '
+          'предупреждает о перезагрузке',
+    );
+
+    await tap(tester, key('settings-strict-mode'));
+
+    final released = tester.widget<SwitchListTile>(
+      key('settings-minimize-to-tray'),
+    );
+    expect(released.onChanged, isNotNull);
+    expect(
+      released.value,
+      isTrue,
+      reason: 'выключение строгого режима не сбрасывает выбор трея',
+    );
+  });
+
+  testWidgets(
+    'если система не дала свернуть в трей, строгий режим не включается',
+    (tester) async {
+      final desktop = FakeDesktopPreferences(accepts: false);
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-strict-mode'));
+
+      expect(settings().strictMode, isFalse);
+      expect(settings().notificationsEnabled, isTrue);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-strict-mode')).value,
+        isFalse,
+      );
+      expect(key('settings-desktop-error'), findsOneWidget);
+      expect(find.textContaining('не включён'), findsOneWidget);
+    },
+  );
+
+  testWidgets('«По умолчанию» выключает строгий режим и возвращает умолчания', (
+    tester,
+  ) async {
+    engine = WorkDayEngine(
+      settings: RhythmSettings.defaults.copyWith(
+        strictMode: true,
+        minimizeToTray: true,
+        launchAtStartup: true,
+      ),
+    );
+    final desktop = FakeDesktopPreferences();
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+    );
+    await openSettings(tester);
+
+    await tap(tester, key('settings-defaults'));
+
+    expect(settings(), RhythmSettings.defaults);
+    expect(desktop.closeToTray, isFalse);
+    expect(desktop.launchAtStartup, isFalse);
+    expect(find.byType(SettingsScreen), findsNothing);
+  });
+
+  testWidgets('импорт с действующим строгим режимом включает трей и обновляет '
+      'переключатели', (tester) async {
+    final imported = PersistedDocument(
+      settings: RhythmSettings.defaults.copyWith(
+        soundEnabled: false,
+        strictMode: true,
+        minimizeToTray: false,
+        launchAtStartup: true,
+      ),
+      journal: const <WorkDayEvent>[],
+    );
+    final gateway = FakeFileGateway(picked: imported.toJsonString());
+    final desktop = FakeDesktopPreferences();
+    await tester.pumpWidget(
+      WorkRestApp(
+        engine: engine,
+        clock: clock,
+        fileGateway: gateway,
+        desktopPreferences: desktop,
+      ),
+    );
+    await openSettings(tester);
+
+    await tap(tester, key('settings-import'));
+    await tap(tester, key('import-confirm'));
+
+    final saved = settings();
+    expect(saved.strictMode, isTrue);
+    expect(saved.notificationsEnabled, isTrue);
+    expect(saved.soundEnabled, isFalse);
+    expect(saved.launchAtStartup, isTrue);
+    expect(
+      saved.minimizeToTray,
+      isTrue,
+      reason: 'действующему строгому режиму нужен запущенный процесс',
+    );
+    expect(desktop.closeToTray, isTrue);
+
+    // Локальные зеркала экрана обновлены импортированными значениями, а не
+    // остались от прежних настроек.
+    expect(
+      tester.widget<SwitchListTile>(key('settings-notifications')).value,
+      isTrue,
+    );
+    expect(tester.widget<SwitchListTile>(key('settings-sound')).value, isFalse);
+    expect(
+      tester.widget<SwitchListTile>(key('settings-strict-mode')).value,
+      isTrue,
+    );
+    expect(
+      tester.widget<SwitchListTile>(key('settings-launch-at-startup')).value,
+      isTrue,
+    );
+    final tray = tester.widget<SwitchListTile>(
+      key('settings-minimize-to-tray'),
+    );
+    expect(tray.value, isTrue);
+    expect(tray.onChanged, isNull);
+  });
+
+  testWidgets('импорт пары «строгий включён, напоминания выключены» не ломает '
+      'экран', (tester) async {
+    final imported = PersistedDocument(
+      settings: RhythmSettings.defaults.copyWith(
+        notificationsEnabled: false,
+        strictMode: true,
+      ),
+      journal: const <WorkDayEvent>[],
+    );
+    final gateway = FakeFileGateway(picked: imported.toJsonString());
+    final desktop = FakeDesktopPreferences();
+    await tester.pumpWidget(
+      WorkRestApp(
+        engine: engine,
+        clock: clock,
+        fileGateway: gateway,
+        desktopPreferences: desktop,
+      ),
+    );
+    await openSettings(tester);
+
+    await tap(tester, key('settings-import'));
+    await tap(tester, key('import-confirm'));
+
+    final saved = settings();
+    expect(saved.strictMode, isTrue);
+    expect(saved.notificationsEnabled, isFalse);
+    expect(saved.strictModeActive, isFalse);
+    expect(
+      desktop.closeToTray,
+      isNull,
+      reason: 'недействующий строгий режим не требует сворачивания в трей',
+    );
+    expect(key('settings-desktop-error'), findsNothing);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(
+      tester.widget<SwitchListTile>(key('settings-notifications')).value,
+      isFalse,
+    );
+    expect(
+      tester.widget<SwitchListTile>(key('settings-strict-mode')).value,
+      isTrue,
+    );
+    final tray = tester.widget<SwitchListTile>(
+      key('settings-minimize-to-tray'),
+    );
+    expect(tray.value, isFalse);
+    expect(
+      tray.onChanged,
+      isNotNull,
+      reason: 'пока режим не действует, трей остаётся обычным выбором',
+    );
+  });
+}
+
+/// Windows-интеграции, которые тест может включать и «отклонять».
+final class FakeDesktopPreferences implements DesktopPreferences {
+  FakeDesktopPreferences({this.supported = true, this.accepts = true});
+
+  final bool supported;
+  bool accepts;
+  bool? closeToTray;
+  bool? launchAtStartup;
+
+  @override
+  bool get isSupported => supported;
+
+  @override
+  Future<bool> setCloseToTray(bool enabled) async {
+    if (!accepts) {
+      return false;
+    }
+    closeToTray = enabled;
+    return true;
+  }
+
+  @override
+  Future<bool> setLaunchAtStartup(bool enabled) async {
+    if (!accepts) {
+      return false;
+    }
+    launchAtStartup = enabled;
+    return true;
+  }
 }
 
 /// Порт напоминаний, который запоминает последнюю раскладку.
@@ -288,6 +646,7 @@ final class FakeReminderStatus implements ReminderStatusSource {
 
   ReminderStatus _status;
   int exactAlarmRequests = 0;
+  int fullScreenIntentRequests = 0;
 
   @override
   Future<ReminderStatus> read() async => _status;
@@ -295,9 +654,22 @@ final class FakeReminderStatus implements ReminderStatusSource {
   @override
   Future<ReminderStatus> requestExactAlarms() async {
     exactAlarmRequests++;
-    _status = const ReminderStatus(
+    _status = ReminderStatus(
       exactAlarms: true,
-      notificationsAllowed: true,
+      notificationsAllowed: _status.notificationsAllowed,
+      fullScreenIntent: _status.fullScreenIntent,
+    );
+    return _status;
+  }
+
+  @override
+  Future<ReminderStatus> requestFullScreenIntent() async {
+    fullScreenIntentRequests++;
+    // Фейк моделирует согласие человека в системном диалоге.
+    _status = ReminderStatus(
+      exactAlarms: _status.exactAlarms,
+      notificationsAllowed: _status.notificationsAllowed,
+      fullScreenIntent: true,
     );
     return _status;
   }

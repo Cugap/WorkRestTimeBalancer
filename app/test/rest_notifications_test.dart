@@ -87,7 +87,10 @@ void main() {
       // из вида и длительности отдыха, а не конкретную формулировку.
       expect(sent.title, isNotEmpty);
       expect(sent.body, contains(restKindLabel(RestKind.short)));
-      expect(sent.body, contains(formatHoursMinutes(const Duration(minutes: 3))));
+      expect(
+        sent.body,
+        contains(formatHoursMinutes(const Duration(minutes: 3))),
+      );
       expect(sent.payload, restReminderPayload);
       expect(sent.at, _at(9, 25));
     });
@@ -140,16 +143,19 @@ void main() {
       expect(platform.scheduled, isEmpty);
     });
 
-    test('снятие отменяет напоминание по номеру и не трогает соседние', () async {
-      await notifications.schedule(_short(_at(9, 25)));
-      await notifications.schedule(_short(_at(9, 53)));
-      final dismissedId = platform.scheduled.first.id;
+    test(
+      'снятие отменяет напоминание по номеру и не трогает соседние',
+      () async {
+        await notifications.schedule(_short(_at(9, 25)));
+        await notifications.schedule(_short(_at(9, 53)));
+        final dismissedId = platform.scheduled.first.id;
 
-      await notifications.dismiss(_short(_at(9, 25)));
+        await notifications.dismiss(_short(_at(9, 25)));
 
-      expect(platform.cancelled, [dismissedId]);
-      expect(platform.scheduled.single.at, _at(9, 53));
-    });
+        expect(platform.cancelled, [dismissedId]);
+        expect(platform.scheduled.single.at, _at(9, 53));
+      },
+    );
 
     test('смена разрешения видна по фактически записанной раскладке', () async {
       platform.status = const ReminderStatus(
@@ -194,6 +200,29 @@ void main() {
       await notifications.requestExactAlarms();
 
       expect(platform.exactAlarmRequests, 1);
+    });
+
+    test('состояние full-screen intent приходит из платформы', () async {
+      platform.status = const ReminderStatus(
+        exactAlarms: true,
+        notificationsAllowed: true,
+        fullScreenIntent: false,
+      );
+
+      expect((await notifications.read()).fullScreenIntent, isFalse);
+    });
+
+    test('разрешение full-screen intent просится через платформу', () async {
+      platform.status = const ReminderStatus(
+        exactAlarms: true,
+        notificationsAllowed: true,
+        fullScreenIntent: false,
+      );
+
+      final status = await notifications.requestFullScreenIntent();
+
+      expect(platform.fullScreenIntentRequests, 1);
+      expect(status.fullScreenIntent, isTrue);
     });
   });
 }

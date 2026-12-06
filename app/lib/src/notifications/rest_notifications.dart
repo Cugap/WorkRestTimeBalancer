@@ -83,6 +83,10 @@ final class RestNotifications
       _guarded(_platform.requestExactAlarms, fallback: _unknownStatus);
 
   @override
+  Future<ReminderStatus> requestFullScreenIntent() =>
+      _guarded(_platform.requestFullScreenIntent, fallback: _unknownStatus);
+
+  @override
   Future<void> schedule(RestReminder reminder) async {
     final exact = await _guarded<bool?>(
       () => _platform.schedule(
