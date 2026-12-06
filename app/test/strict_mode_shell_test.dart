@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
-import 'package:work_rest_time_balancer/src/desktop/strict_hold.dart';
 import 'package:work_rest_time_balancer/src/notifications/rest_notifications.dart';
 import 'package:work_rest_time_balancer/src/persistence.dart';
 import 'package:work_rest_time_balancer/src/rest_screen.dart';
@@ -12,6 +11,7 @@ import 'fake_clock.dart';
 import 'fake_document_store.dart';
 import 'fake_keep_screen_on_port.dart';
 import 'fake_rest_notification_platform.dart';
+import 'fake_strict_hold_port.dart';
 
 /// Меню трея, которое только считает обновления: живой значок тесту не нужен.
 final class _FakeTrayMenu implements TrayMenuRefresher {
@@ -19,14 +19,6 @@ final class _FakeTrayMenu implements TrayMenuRefresher {
 
   @override
   Future<void> refresh() async => refreshes++;
-}
-
-/// Порт удержания окна, запоминающий запросы вместо платформы.
-final class _RecordingHoldPort implements StrictHoldPort {
-  final List<bool> calls = <bool>[];
-
-  @override
-  Future<void> setHold(bool hold) async => calls.add(hold);
 }
 
 void main() {
@@ -268,7 +260,7 @@ void main() {
     final engine = WorkDayEngine(
       settings: const RhythmSettings(strictMode: true),
     );
-    final port = _RecordingHoldPort();
+    final port = FakeStrictHoldPort();
     await tester.pumpWidget(
       WorkRestApp(engine: engine, clock: clock, strictHold: port),
     );
@@ -306,7 +298,7 @@ void main() {
     final engine = WorkDayEngine(
       settings: const RhythmSettings(strictMode: true),
     );
-    final port = _RecordingHoldPort();
+    final port = FakeStrictHoldPort();
     await tester.pumpWidget(
       WorkRestApp(engine: engine, clock: clock, strictHold: port),
     );

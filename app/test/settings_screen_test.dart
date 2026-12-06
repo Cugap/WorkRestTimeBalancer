@@ -369,7 +369,7 @@ void main() {
       const ReminderStatus(
         exactAlarms: true,
         notificationsAllowed: true,
-        fullScreenIntent: false,
+        fullScreenIntent: FullScreenIntentPermission.denied,
       ),
     );
     await tester.pumpWidget(
@@ -539,6 +539,152 @@ void main() {
     expect(tray.onChanged, isNull);
   });
 
+  testWidgets(
+    'включение напоминаний при сохранённом строгом режиме включает трей тем же '
+    'обновлением',
+    (tester) async {
+      // Импорт принёс рассогласованную пару: строгий режим сохранён, но не
+      // действует без напоминаний. Включение напоминаний создаёт действующий
+      // режим, а он требует свёрнутого в трей окна.
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(
+          notificationsEnabled: false,
+          strictMode: true,
+        ),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = FakeDesktopPreferences();
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+      expect(settings().strictModeActive, isFalse);
+
+      final eventsBefore = engine.snapshot(clock.now()).events.length;
+      await tap(tester, key('settings-notifications'));
+
+      final saved = settings();
+      expect(saved.notificationsEnabled, isTrue);
+      expect(saved.strictMode, isTrue);
+      expect(saved.strictModeActive, isTrue);
+      expect(
+        saved.minimizeToTray,
+        isTrue,
+        reason: 'действующему строгому режиму нужен запущенный процесс',
+      );
+      expect(desktop.closeToTray, isTrue);
+      expect(
+        engine.snapshot(clock.now()).events.length,
+        eventsBefore + 1,
+        reason:
+            'напоминания и трей включаются одним обновлением настроек',
+      );
+      expect(key('settings-desktop-error'), findsNothing);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-notifications')).value,
+        isTrue,
+      );
+      final tray = tester.widget<SwitchListTile>(
+        key('settings-minimize-to-tray'),
+      );
+      expect(tray.value, isTrue);
+      expect(tray.onChanged, isNull);
+    },
+  );
+
+  testWidgets(
+    'если система не дала трей, включение напоминаний не включает строгий '
+    'режим',
+    (tester) async {
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(
+          notificationsEnabled: false,
+          strictMode: true,
+        ),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = FakeDesktopPreferences(accepts: false);
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+      await tap(tester, key('settings-notifications'));
+
+      final saved = settings();
+      expect(saved.notificationsEnabled, isFalse);
+      expect(saved.strictMode, isTrue);
+      expect(saved.strictModeActive, isFalse);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-notifications')).value,
+        isFalse,
+        reason: 'локальное зеркало переключателя не должно врать',
+      );
+      expect(key('settings-desktop-error'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'импорт действующего строгого режима без трея выключает строгий режим',
+    (tester) async {
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(strictMode: true),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = FakeDesktopPreferences(accepts: false);
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(
+        saved.strictMode,
+        isFalse,
+        reason:
+            'импортированные настройки не должны молча оставлять строгий '
+            'режим без трея',
+      );
+      expect(saved.strictModeActive, isFalse);
+      expect(
+        saved.notificationsEnabled,
+        isTrue,
+        reason: 'напоминания остаются такими, какими пришли в файле',
+      );
+      expect(key('settings-desktop-error'), findsOneWidget);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-strict-mode')).value,
+        isFalse,
+      );
+    },
+  );
+
   testWidgets('импорт пары «строгий включён, напоминания выключены» не ломает '
       'экран', (tester) async {
     final imported = PersistedDocument(
@@ -669,7 +815,7 @@ final class FakeReminderStatus implements ReminderStatusSource {
     _status = ReminderStatus(
       exactAlarms: _status.exactAlarms,
       notificationsAllowed: _status.notificationsAllowed,
-      fullScreenIntent: true,
+      fullScreenIntent: FullScreenIntentPermission.granted,
     );
     return _status;
   }

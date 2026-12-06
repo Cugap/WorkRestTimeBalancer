@@ -5,14 +5,7 @@ import 'package:work_rest_time_balancer/src/desktop/strict_hold.dart';
 import 'package:work_rest_time_balancer/src/strict_mode_ticker.dart';
 
 import 'fake_clock.dart';
-
-/// Порт удержания, запоминающий запросы вместо окна.
-final class _RecordingHoldPort implements StrictHoldPort {
-  final List<bool> calls = <bool>[];
-
-  @override
-  Future<void> setHold(bool hold) async => calls.add(hold);
-}
+import 'fake_strict_hold_port.dart';
 
 void main() {
   late FakeClock clock;
@@ -175,7 +168,7 @@ void main() {
 
   testWidgets('удержание включается на строгом отдыхе и снимается при его '
       'завершении', (tester) async {
-    final port = _RecordingHoldPort();
+    final port = FakeStrictHoldPort();
     var screenOpen = false;
     final ticker = buildTicker(
       holdPort: port,
@@ -211,7 +204,7 @@ void main() {
 
   testWidgets('на платформе с удержанием закрытый экран предложения '
       'открывается заново с началом отдыха', (tester) async {
-    final port = _RecordingHoldPort();
+    final port = FakeStrictHoldPort();
     var opens = 0;
     var screenOpen = false;
     final ticker = buildTicker(
@@ -251,7 +244,7 @@ void main() {
 
   testWidgets('выключение строгого режима во время отдыха снимает удержание и '
       'останавливает тикер', (tester) async {
-    final port = _RecordingHoldPort();
+    final port = FakeStrictHoldPort();
     var screenOpen = false;
     final ticker = buildTicker(
       holdPort: port,
@@ -280,7 +273,7 @@ void main() {
 
   testWidgets('завершение рабочего дня во время отдыха снимает удержание и '
       'останавливает тикер', (tester) async {
-    final port = _RecordingHoldPort();
+    final port = FakeStrictHoldPort();
     var screenOpen = false;
     final ticker = buildTicker(
       holdPort: port,
@@ -310,7 +303,7 @@ void main() {
     tester,
   ) async {
     engine = WorkDayEngine();
-    final port = _RecordingHoldPort();
+    final port = FakeStrictHoldPort();
     var screenOpen = false;
     final ticker = buildTicker(
       holdPort: port,
