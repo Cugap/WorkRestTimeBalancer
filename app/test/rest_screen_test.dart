@@ -40,8 +40,18 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  Future<void> openRestScreen(WidgetTester tester) =>
-      tap(tester, key('open-rest-screen'));
+  Future<void> openRestScreen(WidgetTester tester) async {
+    // Строгий режим (тикет 06) открывает экран отдыха сам, как только отдых
+    // предложен. Маршрут строится следующим кадром; если он уже есть, кнопку
+    // на главном экране под ним нажимать нельзя.
+    await tester.pump();
+    if (find.byType(RestScreen).evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 1));
+      return;
+    }
+    await tap(tester, key('open-rest-screen'));
+  }
 
   /// Довести движок до идущего отдыха: предложение через 25 минут и ручной
   /// старт.

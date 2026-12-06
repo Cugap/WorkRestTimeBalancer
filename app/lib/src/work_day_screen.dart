@@ -21,6 +21,9 @@ class WorkDayScreen extends StatefulWidget {
     this.onStateChanged,
     this.reminderStatus,
     this.desktop,
+    this.strictHoldSupported = false,
+    this.onRestScreenOpened,
+    this.onRestScreenClosed,
   });
 
   final WorkDayEngine engine;
@@ -39,6 +42,17 @@ class WorkDayScreen extends StatefulWidget {
 
   /// Возможности Windows: трей и автозапуск. Null — платформа без них.
   final DesktopPreferences? desktop;
+
+  /// Платформа удерживает окно на строгом отдыхе (Windows). Тогда экран,
+  /// открытый в строгой сессии, блокирует закрытие, пока идёт отдых.
+  final bool strictHoldSupported;
+
+  /// Экран отдыха открыт этим маршрутом: оболочка перестаёт считать, что его
+  /// нужно открыть тикером, и не переоткрывает его после закрытия.
+  final VoidCallback? onRestScreenOpened;
+
+  /// Маршрут экрана отдыха закрыт.
+  final VoidCallback? onRestScreenClosed;
 
   @override
   State<WorkDayScreen> createState() => _WorkDayScreenState();
@@ -98,18 +112,25 @@ class _WorkDayScreenState extends State<WorkDayScreen>
   }
 
   Future<void> _openRestScreen() async {
+    // Свежий снимок: настройка могла включиться, пока экран показывал старые
+    // данные. Признак удержания относится ко всей строгой сессии, а не только
+    // к идущему отдыху: экран, открытый в предложении, станет удержанным,
+    // когда автостарт начнёт отдых.
+    final snapshot = widget.engine.snapshot(widget.clock.now());
+    widget.onRestScreenOpened?.call();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => RestScreen(
           engine: widget.engine,
           clock: widget.clock,
           onStateChanged: widget.onStateChanged,
-          // Удержание на строгом отдыхе появится в оболочке (тикет 06);
-          // экран уже принимает признак снаружи.
-          hold: false,
+          hold:
+              widget.strictHoldSupported &&
+              snapshot.settings.strictModeActive,
         ),
       ),
     );
+    widget.onRestScreenClosed?.call();
     if (mounted) {
       refresh();
     }

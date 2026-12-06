@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
 import 'package:work_rest_time_balancer/src/notifications/rest_notifications.dart';
+import 'package:work_rest_time_balancer/src/rest_screen.dart';
 
 import 'fake_clock.dart';
 import 'fake_rest_notification_platform.dart';
@@ -289,6 +290,18 @@ void main() {
 
     clock.advance(const Duration(minutes: 25));
     await tester.pump(const Duration(seconds: 1));
+    // Маршрут, открытый тикером, строится следующим кадром.
+    await tester.pump();
+
+    // Строгий режим (тикет 06) сразу открывает экран отдыха. Закрываем его,
+    // чтобы проверить отсчёт на главном экране: закрытый в предложении экран
+    // тикер не переоткрывает.
+    if (find.byType(RestScreen).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('rest-screen-close')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 1));
+    }
 
     expect(phase(WorkDayPhase.restOffered), findsOneWidget);
     expect(strictCountdown, findsOneWidget);
