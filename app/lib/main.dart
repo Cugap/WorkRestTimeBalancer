@@ -12,6 +12,7 @@ import 'src/notifications/rest_notifications.dart';
 import 'src/persistence.dart';
 import 'src/preferences_document_store.dart';
 import 'src/rest_screen.dart';
+import 'src/strict/keep_screen_on.dart';
 import 'src/window_activation.dart';
 import 'src/work_day_screen.dart';
 
@@ -43,6 +44,9 @@ Future<void> main() async {
       clock: clock,
       notifications: notifications,
       desktop: desktop,
+      // Удержание экрана включённым во время строгого предложения и отдыха.
+      // На других платформах адаптер ничего не делает.
+      keepScreenOn: const AndroidKeepScreenOn(),
     ),
   );
 }
@@ -58,6 +62,7 @@ class WorkRestApp extends StatefulWidget {
     this.reminderStatus,
     this.desktop,
     this.desktopPreferences,
+    this.keepScreenOn,
     TrayMenuRefresher? trayMenu,
   }) : session = session ?? WorkDaySession.inMemory(engine),
        // Меню трея — это тот же объект, что и трей: если вывести его из
@@ -89,6 +94,10 @@ class WorkRestApp extends StatefulWidget {
   /// иначе пункт «Завершить рабочий день» остаётся с прежней подписью.
   final TrayMenuRefresher? trayMenu;
 
+  /// Удержание экрана включённым на Android; null — платформа без удержания
+  /// (тесты, Windows). `main()` передаёт настоящий адаптер канала.
+  final KeepScreenOnPort? keepScreenOn;
+
   @override
   State<WorkRestApp> createState() => _WorkRestAppState();
 }
@@ -98,6 +107,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
   final GlobalKey<NavigatorState> _navigator = GlobalKey<NavigatorState>();
   late final AppLifecycleListener _lifecycle;
   late final DocumentTransfer _transfer;
+  late final KeepScreenOnController _keepScreenOn;
   bool _restScreenOpen = false;
 
   Clock get _clock => widget.clock ?? _fallbackClock;
@@ -105,6 +115,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
   @override
   void initState() {
     super.initState();
+    _keepScreenOn = KeepScreenOnController(
+      port: widget.keepScreenOn ?? const NoopKeepScreenOn(),
+    );
     _transfer = DocumentTransfer(
       engine: widget.session.engine,
       gateway: widget.fileGateway ?? const FilePickerDocumentGateway(),
@@ -123,10 +136,16 @@ class _WorkRestAppState extends State<WorkRestApp> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _askPermissions());
     }
     widget.desktop?.onOpenRequested = _openRestScreen;
+    // Первый кадр: приложение могло запуститься уже во время предложения или
+    // отдыха (например, из full-screen intent на заблокированном экране).
+    _syncKeepScreenOn();
   }
 
   @override
   void dispose() {
+    // Экран мог остаться удержанным, если оболочку уничтожают во время
+    // строгого отдыха: снимаем флаг, пока Activity ещё жива.
+    unawaited(_keepScreenOn.release());
     _lifecycle.dispose();
     widget.notifications?.onOpenRequested = null;
     widget.desktop?.onOpenRequested = null;
@@ -134,6 +153,14 @@ class _WorkRestAppState extends State<WorkRestApp> {
   }
 
   void _save() => unawaited(widget.session.save());
+
+  /// Привести удержание экрана к текущей фазе. Отдельного тикера нет: флаг
+  /// меняется в тех же точках, где оболочка и так видит новое состояние, а
+  /// фоновый тикер строгого режима появится отдельно (тикет 06).
+  void _syncKeepScreenOn([WorkDaySnapshot? snapshot]) {
+    final current = snapshot ?? widget.session.engine.snapshot(_clock.now());
+    unawaited(_keepScreenOn.sync(current));
+  }
 
   /// Смена состояния: сохранить документ и пересобрать меню трея, чтобы оно
   /// показывало, что можно сделать сейчас.
@@ -143,14 +170,17 @@ class _WorkRestAppState extends State<WorkRestApp> {
     if (trayMenu != null) {
       unawaited(trayMenu.refresh());
     }
+    _syncKeepScreenOn();
   }
 
   /// Снимок догоняет время, прошедшее в фоне, и заодно перепланирует
   /// напоминания: пока приложение было свёрнуто, точки отдыха могли сдвинуться,
   /// а разрешение на точные будильники — появиться.
   void _replanReminders() {
-    widget.session.engine.snapshot(_clock.now());
+    final snapshot = widget.session.engine.snapshot(_clock.now());
     unawaited(_replanIfPrecisionChanged());
+    // Возврат мог застать конец предложения или отдыха: флаг следует за ним.
+    _syncKeepScreenOn(snapshot);
   }
 
   /// Переписать раскладку, если разрешение на точные будильники изменилось:
@@ -212,7 +242,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
               ),
             ),
           )
-          .whenComplete(() => _restScreenOpen = false),
+          .whenComplete(() {
+            _restScreenOpen = false;
+            _syncKeepScreenOn();
+          }),
     );
   }
 
@@ -227,6 +260,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
         clock: _clock,
         transfer: _transfer,
         onStateChanged: _onStateChanged,
+        onRestScreenClosed: () => _syncKeepScreenOn(),
         reminderStatus: widget.reminderStatus ?? widget.notifications,
         desktop: widget.desktopPreferences ?? widget.desktop,
       ),
