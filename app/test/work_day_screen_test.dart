@@ -277,4 +277,43 @@ void main() {
 
     expect(phase(WorkDayPhase.restOffered), findsOneWidget);
   });
+
+  testWidgets('в предложении строгого режима главный экран показывает отсчёт '
+      'до автостарта', (tester) async {
+    engine = WorkDayEngine(settings: const RhythmSettings(strictMode: true));
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    final strictCountdown = find.byKey(const ValueKey('strict-countdown'));
+    expect(strictCountdown, findsNothing);
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(strictCountdown, findsOneWidget);
+    expect(find.text('Отдых начнётся через 15 секунд'), findsOneWidget);
+
+    clock.advance(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Отдых начнётся через 14 секунд'), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.startRest);
+
+    expect(phase(WorkDayPhase.resting), findsOneWidget);
+    expect(strictCountdown, findsNothing);
+  });
+
+  testWidgets('без строгого режима главный экран отсчёт автостарта не '
+      'показывает', (tester) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(find.byKey(const ValueKey('strict-countdown')), findsNothing);
+  });
 }
