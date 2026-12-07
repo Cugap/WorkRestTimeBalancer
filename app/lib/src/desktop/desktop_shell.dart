@@ -5,6 +5,7 @@
 // они возникают.
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -249,9 +250,22 @@ final class DesktopShell
     }
   }
 
-  Future<void> _showWindow() async {
+  void _showWindow() {
     activateAppWindow();
+    // Человек открыл окно сам: после следующего строгого отдыха оно останется
+    // на экране, а не вернётся в трей, как было до предложения.
+    unawaited(markUserOpened());
     onOpenRequested?.call();
+  }
+
+  /// Отметить, что человек сам открыл приложение из трея. Признак живёт в
+  /// раннере вместе с видимостью окна: программный подъём предложения его не
+  /// сбрасывает.
+  Future<void> markUserOpened() async {
+    if (!isSupported) {
+      return;
+    }
+    await _invokeWindowMethod<void>('markUserOpened');
   }
 
   @override

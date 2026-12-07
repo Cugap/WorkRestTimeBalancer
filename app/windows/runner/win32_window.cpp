@@ -189,6 +189,7 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_CLOSE:
       // Настройка трея: окно прячется, а приложение продолжает вести ритм.
       if (close_to_tray_) {
+        tray_hidden_ = true;
         ShowWindow(hwnd, SW_HIDE);
         return 0;
       }
@@ -216,6 +217,7 @@ Win32Window::MessageHandler(HWND hwnd,
       // Настройка «сворачивать в трей»: свёрнутое окно прячется целиком, а не
       // остаётся кнопкой на панели задач. Вернуть его можно из значка трея.
       if (wparam == SIZE_MINIMIZED && close_to_tray_) {
+        tray_hidden_ = true;
         ShowWindow(hwnd, SW_HIDE);
         return 0;
       }
@@ -286,6 +288,10 @@ void Win32Window::SetQuitOnClose(bool quit_on_close) {
 
 void Win32Window::SetCloseToTray(bool close_to_tray) {
   close_to_tray_ = close_to_tray;
+}
+
+void Win32Window::MarkUserOpened() {
+  tray_hidden_ = false;
 }
 
 bool Win32Window::HandleStrictHoldMessage(HWND window,
@@ -392,8 +398,10 @@ void Win32Window::ExitStrictHold(HWND window) {
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
                      SWP_FRAMECHANGED);
 
-  if (!saved_visible_) {
-    // До удержания окно было скрыто в трее — снова прячем его.
+  if (tray_hidden_ || !saved_visible_) {
+    // До строгого предложения окно было скрыто в трее (предложение могло его
+    // уже показать) — возвращаем его туда. Если человек сам открыл приложение
+    // во время предложения или отдыха, признак снят и окно остаётся на экране.
     ::ShowWindow(window, SW_HIDE);
     return;
   }

@@ -166,7 +166,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
 
     final notifications = widget.notifications;
     if (notifications != null) {
-      notifications.onOpenRequested = _openRestScreen;
+      // Нажатие на напоминание — действие человека: окно нужно поднять и после
+      // строгого отдыха оставить на экране, а не вернуть в трей.
+      notifications.onOpenRequested = () =>
+          _openRestScreen(userInitiated: true);
       WidgetsBinding.instance.addPostFrameCallback((_) => _askPermissions());
     }
     widget.desktop?.onOpenRequested = _openRestScreen;
@@ -265,9 +268,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
 
   /// Нажатие на напоминание открывает экран отдыха — предложения или идущего
   /// отдыха. Если показывать нечего (отдых уже пропущен), экран не открывается.
-  void _openRestScreen() {
+  void _openRestScreen({bool userInitiated = false}) {
     final navigator = _navigator.currentState;
-    if (navigator == null || _restScreenOpen) {
+    if (navigator == null) {
       return;
     }
     final snapshot = widget.session.engine.snapshot(_clock.now());
@@ -275,11 +278,26 @@ class _WorkRestAppState extends State<WorkRestApp> {
         snapshot.phase != WorkDayPhase.resting) {
       return;
     }
+    // Нажатие на уведомление — действие человека: окно поднимается, даже если
+    // экран отдыха уже открыт тикером. Программный тик открывает экран один
+    // раз, поэтому поднимает окно только вместе с новым маршрутом.
+    if (userInitiated) {
+      final desktop = widget.desktop;
+      if (desktop != null) {
+        unawaited(desktop.markUserOpened());
+      }
+      activateAppWindow();
+    }
+    if (_restScreenOpen) {
+      return;
+    }
     // Уведомление могло открыть экран раньше тикера: это предложение уже
     // показано, и повторно его открывать нельзя.
     _strictTicker.markOfferHandled(snapshot);
     // Окно могло быть свёрнуто: тогда экран отдыха остался бы невидимым.
-    activateAppWindow();
+    if (!userInitiated) {
+      activateAppWindow();
+    }
     _restScreenOpen = true;
     unawaited(
       navigator
