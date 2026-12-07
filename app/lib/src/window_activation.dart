@@ -12,6 +12,18 @@ const String _windowClass = 'FLUTTER_RUNNER_WIN32_WINDOW';
 /// `SW_RESTORE`: развернуть свёрнутое окно, не меняя его размеров.
 const int _swRestore = 9;
 
+/// `HWND_TOP`: поставить окно выше остальных обычных, но не topmost окон.
+const int _hwndTop = 0;
+
+/// `SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW`: поднять окно, не меняя рамку.
+const int _raiseWithoutResize = 0x0001 | 0x0002 | 0x0040;
+
+/// `FLASHW_ALL`: мигать заголовком и кнопкой на панели задач.
+const int _flashAll = 0x00000003;
+
+/// Сколько раз мигнуть, если Windows отказала в активации окна.
+const int _flashCount = 5;
+
 typedef _EnumWindowsNative = Int32 Function(
   Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>> callback,
   IntPtr extra,
@@ -44,13 +56,55 @@ typedef _ShowWindowNative = Int32 Function(IntPtr window, Int32 command);
 typedef _ShowWindowDart = int Function(int window, int command);
 typedef _SetForegroundWindowNative = Int32 Function(IntPtr window);
 typedef _SetForegroundWindowDart = int Function(int window);
+typedef _SetWindowPosNative = Int32 Function(
+  IntPtr window,
+  IntPtr insertAfter,
+  Int32 x,
+  Int32 y,
+  Int32 width,
+  Int32 height,
+  Uint32 flags,
+);
+typedef _SetWindowPosDart = int Function(
+  int window,
+  int insertAfter,
+  int x,
+  int y,
+  int width,
+  int height,
+  int flags,
+);
+typedef _FlashWindowExNative = Int32 Function(Pointer<_FlashWindowInfo> info);
+typedef _FlashWindowExDart = int Function(Pointer<_FlashWindowInfo> info);
+
+/// `FLASHWINFO` из `winuser.h`: параметры `FlashWindowEx`.
+final class _FlashWindowInfo extends Struct {
+  @Uint32()
+  external int size;
+
+  external Pointer<Void> window;
+
+  @Uint32()
+  external int flags;
+
+  @Uint32()
+  external int count;
+
+  @Uint32()
+  external int timeout;
+}
 
 /// Показать окно приложения и поднять его на передний план.
 ///
 /// Нажатие на toast приходит в уже запущенный процесс (COM-активатор плагина),
 /// но Windows не восстанавливает свёрнутое окно сама, и экран отдыха открылся
-/// бы невидимым. Ошибки платформы не должны срывать ритм, поэтому любые сбои
-/// только логируются.
+/// бы невидимым. Скрытое в трее окно теряет и место в z-порядке, поэтому после
+/// показа оно ставится поверх остальных обычных, но не topmost окон: даже если
+/// Windows откажет `SetForegroundWindow`, предложение видно поверх активного
+/// приложения, а отказ дополнительно отмечается миганием на панели задач.
+///
+/// Ошибки платформы не должны срывать ритм, поэтому любые сбои только
+/// логируются.
 void activateAppWindow() {
   if (!Platform.isWindows) {
     return;
@@ -65,13 +119,44 @@ void activateAppWindow() {
     user32
         .lookupFunction<_ShowWindowNative, _ShowWindowDart>('ShowWindow')
         .call(window, _swRestore);
-    user32
+    final raised = user32
+        .lookupFunction<_SetWindowPosNative, _SetWindowPosDart>('SetWindowPos')
+        .call(window, _hwndTop, 0, 0, 0, 0, _raiseWithoutResize);
+    if (raised == 0) {
+      debugPrint('rest reminders: Windows refused to raise the window');
+    }
+    final foreground = user32
         .lookupFunction<_SetForegroundWindowNative, _SetForegroundWindowDart>(
           'SetForegroundWindow',
         )
         .call(window);
+    if (foreground == 0) {
+      debugPrint('rest reminders: Windows refused foreground activation');
+      _flashWindow(user32, window);
+    }
   } catch (error) {
     debugPrint('rest reminders: cannot raise window: $error');
+  }
+}
+
+/// Отметить окно миганием, когда Windows не пустила его на передний план:
+/// кнопка на панели задач привлечёт внимание вместо забранного фокуса.
+void _flashWindow(DynamicLibrary user32, int window) {
+  final flashWindowEx = user32
+      .lookupFunction<_FlashWindowExNative, _FlashWindowExDart>(
+        'FlashWindowEx',
+      );
+  final info = calloc<_FlashWindowInfo>();
+  try {
+    info.ref
+      ..size = sizeOf<_FlashWindowInfo>()
+      ..window = Pointer<Void>.fromAddress(window)
+      ..flags = _flashAll
+      ..count = _flashCount
+      ..timeout = 0;
+    flashWindowEx(info);
+  } finally {
+    calloc.free(info);
   }
 }
 
