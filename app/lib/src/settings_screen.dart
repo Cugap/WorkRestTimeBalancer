@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
@@ -745,6 +746,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: _requestExactAlarms,
             child: const Text('Разрешить точные напоминания'),
           ),
+        ),
+      ],
+      if (status.batteryOptimizationsIgnored != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          status.batteryOptimizationsIgnored!
+              ? 'Оптимизация батареи отключена: система не замораживает '
+                    'приложение в фоне'
+              : 'Оптимизация батареи включена: система может заморозить '
+                    'приложение в фоне, и отдых не начнётся сам. Настройки → '
+                    'Батарея → Без ограничений',
+          key: const ValueKey('settings-battery-optimization'),
+          style: status.batteryOptimizationsIgnored!
+              ? theme.textTheme.bodyMedium
+              : theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+        ),
+      ],
+      if (defaultTargetPlatform == TargetPlatform.android) ...[
+        const SizedBox(height: 4),
+        Text(
+          'На realme, Xiaomi и других прошивках отдельно разрешите автозапуск, '
+          'фоновую активность и показ уведомлений на экране блокировки.',
+          key: const ValueKey('settings-oem-background-hint'),
+          style: theme.textTheme.bodyMedium,
         ),
       ],
     ];

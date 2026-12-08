@@ -251,6 +251,25 @@ void main() {
     expect(find.textContaining('точные'), findsOneWidget);
   });
 
+  testWidgets('включённая оптимизация батареи видна в настройках', (
+    tester,
+  ) async {
+    final status = FakeReminderStatus(
+      const ReminderStatus(
+        exactAlarms: true,
+        notificationsAllowed: true,
+        batteryOptimizationsIgnored: false,
+      ),
+    );
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, reminderStatus: status),
+    );
+    await openSettings(tester);
+
+    expect(key('settings-battery-optimization'), findsOneWidget);
+    expect(find.textContaining('может заморозить'), findsOneWidget);
+  });
+
   testWidgets('запрет уведомлений в системе виден в настройках', (
     tester,
   ) async {
@@ -804,6 +823,7 @@ final class FakeReminderStatus implements ReminderStatusSource {
       exactAlarms: true,
       notificationsAllowed: _status.notificationsAllowed,
       fullScreenIntent: _status.fullScreenIntent,
+      batteryOptimizationsIgnored: _status.batteryOptimizationsIgnored,
     );
     return _status;
   }
@@ -816,6 +836,7 @@ final class FakeReminderStatus implements ReminderStatusSource {
       exactAlarms: _status.exactAlarms,
       notificationsAllowed: _status.notificationsAllowed,
       fullScreenIntent: FullScreenIntentPermission.granted,
+      batteryOptimizationsIgnored: _status.batteryOptimizationsIgnored,
     );
     return _status;
   }

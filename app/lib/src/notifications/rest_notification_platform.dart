@@ -270,6 +270,7 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
         exactAlarms: await android.canScheduleExactNotifications() ?? false,
         notificationsAllowed: await android.areNotificationsEnabled() ?? true,
         fullScreenIntent: await _readFullScreenIntent(),
+        batteryOptimizationsIgnored: await _readBatteryOptimizationsIgnored(),
       );
     }
     // На других платформах понятия полноэкранных уведомлений нет: unknown
@@ -295,6 +296,22 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     } on PlatformException catch (error) {
       debugPrint('rest reminders: android channel failed: $error');
       return FullScreenIntentPermission.unknown;
+    }
+  }
+
+  /// Прочитать, отключена ли оптимизация батареи. Плагин уведомлений этого не
+  /// умеет, поэтому спрашиваем раннер; null — прочитать не удалось.
+  Future<bool?> _readBatteryOptimizationsIgnored() async {
+    try {
+      return await _androidChannel.invokeMethod<bool>(
+        'isIgnoringBatteryOptimizations',
+      );
+    } on MissingPluginException catch (error) {
+      debugPrint('rest reminders: android channel unavailable: $error');
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('rest reminders: android channel failed: $error');
+      return null;
     }
   }
 
