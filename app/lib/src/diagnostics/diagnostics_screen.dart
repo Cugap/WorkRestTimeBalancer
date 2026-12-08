@@ -44,8 +44,10 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     });
   }
 
-  Future<void> _scheduleTest() async {
-    final scheduled = await widget.controller.scheduleTestNotification();
+  Future<void> _scheduleTest(Duration delay) async {
+    final scheduled = await widget.controller.scheduleTestNotification(
+      delay: delay,
+    );
     if (!mounted) {
       return;
     }
@@ -54,10 +56,13 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     if (!mounted || !scheduled) {
       return;
     }
+    final label = delay.inMinutes >= 1
+        ? '${delay.inMinutes} мин'
+        : '${delay.inSeconds} с';
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Уведомление через 10 секунд. Заблокируйте телефон и ждите.',
+          'Уведомление через $label. Заблокируйте телефон и ждите.',
         ),
       ),
     );
@@ -198,16 +203,30 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     const Text(
                       'Нажмите кнопку, заблокируйте телефон и дождитесь '
                       'уведомления. Экран должен загореться и показать '
-                      'приложение поверх блокировки — так же, как на отдыхе.',
+                      'приложение поверх блокировки — так же, как на отдыхе. '
+                      'Тест через 2 минуты проверяет случай, когда приложение '
+                      'уже давно в фоне: оставьте строгий режим включённым.',
                     ),
                     const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton(
-                        key: const ValueKey('diagnostics-test-notification'),
-                        onPressed: _scheduleTest,
-                        child: const Text('Уведомление через 10 секунд'),
-                      ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton(
+                          key: const ValueKey('diagnostics-test-notification'),
+                          onPressed: () =>
+                              _scheduleTest(const Duration(seconds: 10)),
+                          child: const Text('Через 10 секунд'),
+                        ),
+                        OutlinedButton(
+                          key: const ValueKey(
+                            'diagnostics-test-notification-long',
+                          ),
+                          onPressed: () =>
+                              _scheduleTest(const Duration(minutes: 2)),
+                          child: const Text('Через 2 минуты'),
+                        ),
+                      ],
                     ),
                     if (_testScheduled) ...[
                       const SizedBox(height: 8),

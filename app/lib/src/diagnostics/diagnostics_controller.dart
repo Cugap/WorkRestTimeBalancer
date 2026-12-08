@@ -72,14 +72,17 @@ final class DiagnosticsController {
     );
   }
 
-  /// Запланировать тестовое уведомление через 10 секунд. Возвращает false,
-  /// если напоминаний в приложении нет.
-  Future<bool> scheduleTestNotification() async {
+  /// Запланировать тестовое уведомление. Возвращает false, если напоминаний в
+  /// приложении нет. Долгая задержка проверяет случай, когда приложение уже
+  /// давно в фоне, — именно там полноэкранное намерение может не сработать.
+  Future<bool> scheduleTestNotification({
+    Duration delay = const Duration(seconds: 10),
+  }) async {
     final notifications = this.notifications;
     if (notifications == null) {
       return false;
     }
-    await notifications.scheduleTestNotification();
+    await notifications.scheduleTestNotification(delay: delay);
     return true;
   }
 
