@@ -131,9 +131,25 @@ void main() {
         await notifications.cancelAll();
 
         expect(platform.cancelAllCalls, 1);
+        expect(platform.lastCancelAllKeepId, isNull);
         expect(platform.scheduled, isEmpty);
       },
     );
+
+    test('раскладка оставляет напоминание о предложенном отдыхе', () async {
+      await notifications.schedule(_short(_at(9, 25)));
+      await notifications.schedule(_short(_at(9, 53)));
+      final offered = platform.scheduled.first;
+
+      // Раскладка пустеет в момент предложения, но будильник этого
+      // напоминания — триггер уведомления, поэтому он должен остаться.
+      await notifications.cancelAll(keep: _short(_at(9, 25)));
+
+      expect(platform.lastCancelAllKeepId, offered.id);
+      expect(platform.scheduled.map((notification) => notification.id), [
+        offered.id,
+      ]);
+    });
 
     test('сбой платформы при планировании не срывает ритм', () async {
       platform.scheduleFailure = PlatformException(code: 'unavailable');

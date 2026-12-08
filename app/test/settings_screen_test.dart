@@ -776,7 +776,7 @@ final class RecordingReminders implements RestReminderPort {
   final List<RestReminder> planned = <RestReminder>[];
 
   @override
-  Future<void> cancelAll() async => planned.clear();
+  Future<void> cancelAll({RestReminder? keep}) async => planned.clear();
 
   @override
   Future<void> dismiss(RestReminder reminder) async => planned.remove(reminder);

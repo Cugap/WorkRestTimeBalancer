@@ -760,6 +760,12 @@ final class WorkDayEngine {
   /// секунду.
   List<RestReminder> _pushedReminders = const <RestReminder>[];
 
+  /// Напоминание, которое последняя запись раскладки попросила сохранить.
+  /// Решение зависит от действующего строгого режима, а не только от списка:
+  /// выключение напоминаний при пустой раскладке всё равно должно снять
+  /// будильник предложения.
+  RestReminder? _pushedKeep;
+
   /// Раскладки уходят в порт строго по очереди: поздняя не обгоняет раннюю.
   Future<void> _reminderWrites = Future<void>.value();
 
@@ -798,18 +804,27 @@ final class WorkDayEngine {
       return;
     }
     final plan = _reminderPlan();
-    if (!force && _sameReminders(plan, _pushedReminders)) {
+    // В действующем строгом режиме показанное предложение остаётся
+    // запланированным: фоновый тик мог заметить отдых, когда приложение не
+    // показывает его, и уведомление — единственный триггер. В обычном режиме
+    // предложение при видимом приложении уже на экране, и напоминание
+    // по-прежнему снимается, чтобы не дублировать его.
+    final keep = _settings.strictModeActive ? _openReminder : null;
+    if (!force &&
+        _sameReminders(plan, _pushedReminders) &&
+        keep == _pushedKeep) {
       return;
     }
     _reminderWrites = _reminderWrites
         .then((_) async {
-          await port.cancelAll();
+          await port.cancelAll(keep: keep);
           for (final reminder in plan) {
             await port.schedule(reminder);
           }
           // Раскладка считается переданной только после успешной записи:
           // иначе сбой платформы навсегда скрыл бы повторную попытку.
           _pushedReminders = plan;
+          _pushedKeep = keep;
         })
         .catchError((Object _) {
           // Сбой платформенных напоминаний не должен ломать ритм: следующая

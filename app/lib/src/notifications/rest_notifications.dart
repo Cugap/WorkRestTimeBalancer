@@ -107,11 +107,12 @@ final class RestNotifications
   }
 
   @override
-  Future<void> cancelAll() async {
+  Future<void> cancelAll({RestReminder? keep}) async {
     // Новая раскладка ещё не записана: её точность станет известна из ответа
     // платформы на schedule.
     _plannedExactAlarms = null;
-    await _ignoreFailures(_platform.cancelAll);
+    final keepId = keep == null ? null : _reminderId(keep);
+    await _ignoreFailures(() => _platform.cancelAll(keepId: keepId));
   }
 
   /// Снять напоминание, на которое человек ответил в приложении: платформа

@@ -73,9 +73,18 @@ abstract interface class RestNotificationPlatform {
   /// состояние. На платформах без такого разрешения ничего не меняет.
   Future<ReminderStatus> requestFullScreenIntent();
 
-  /// Отменить все ещё не показанные напоминания. Показанные остаются, пока
-  /// человек на них не ответит; снять одно показанное — [cancel].
-  Future<void> cancelAll();
+  /// Отменить все ещё не показанные напоминания, кроме [keepId].
+  ///
+  /// Без [keepId] снимаются только ещё не показанные напоминания: доставленное
+  /// остаётся, пока человек на него не ответит. С [keepId] известные точки
+  /// раскладки отменяются по номерам, а [keepId] остаётся; показанные
+  /// уведомления остальных точек не трогаются — их снимает только ответ
+  /// человека или перезапуск приложения.
+  ///
+  /// [keepId] — напоминание о предложенном отдыхе: его будильник может
+  /// сработать в тот же миг, когда ядро заменяет раскладку пустой, и отменять
+  /// его нельзя — иначе уведомление о предложении теряется.
+  Future<void> cancelAll({int? keepId});
 
   /// Снять одно напоминание по номеру: показанное и ещё запланированное.
   Future<void> cancel({required int id});
@@ -187,24 +196,34 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
   }
 
   Future<void> _cancelShownExcept(int keepId) async {
-    List<ActiveNotification> shown;
-    try {
-      shown = await _plugin.getActiveNotifications();
-    } on PlatformException catch (error) {
-      debugPrint('rest reminders: platform error: $error');
-      return;
-    } on MissingPluginException catch (error) {
-      debugPrint('rest reminders: plugin missing: $error');
-      return;
-    } on UnimplementedError catch (error) {
-      debugPrint('rest reminders: not implemented: $error');
+    final shown = await _shownIds();
+    if (shown == null) {
       return;
     }
-    for (final notification in shown) {
-      final id = notification.id;
-      if (id != null && id != keepId) {
+    for (final id in shown) {
+      if (id != keepId) {
         await _cancelOne(id);
       }
+    }
+  }
+
+  /// Номера показанных уведомлений; null — прочитать не удалось.
+  Future<Set<int>?> _shownIds() async {
+    try {
+      final shown = await _plugin.getActiveNotifications();
+      return {
+        for (final notification in shown)
+          if (notification.id != null) notification.id!,
+      };
+    } on PlatformException catch (error) {
+      debugPrint('rest reminders: platform error: $error');
+      return null;
+    } on MissingPluginException catch (error) {
+      debugPrint('rest reminders: plugin missing: $error');
+      return null;
+    } on UnimplementedError catch (error) {
+      debugPrint('rest reminders: not implemented: $error');
+      return null;
     }
   }
 
@@ -311,14 +330,36 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
   }
 
   @override
-  Future<void> cancelAll() async {
+  Future<void> cancelAll({int? keepId}) async {
     if (!_ready) {
       return;
     }
     final scheduled = Map<int, DateTime>.of(_scheduled);
     _scheduled.clear();
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      await _cancelWindows(scheduled);
+      // Windows доставляет toast в свою секунду, а раскладка пустеет ровно в
+      // момент доставки. Toast с наступившим сроком не отменяется: система
+      // покажет его и оставит в центре уведомлений.
+      await _cancelScheduledExcept(
+        scheduled,
+        keepId: keepId,
+        keepDueAt: DateTime.now().add(_dueWindow),
+      );
+      return;
+    }
+    if (keepId != null) {
+      // Раскладка заменяется ровно в момент, когда напоминание о предложении
+      // вот-вот сработает (в строгом режиме — в ту же секунду). Отменяем
+      // только остальные известные точки по номерам: общий
+      // cancelAllPendingNotifications снял бы и этот будильник, и уведомление
+      // о предложении потерялось бы. Показанные уведомления не трогаем: их
+      // снимает только ответ человека или перезапуск.
+      final shown = await _shownIds() ?? const <int>{};
+      await _cancelScheduledExcept(
+        scheduled,
+        keepId: keepId,
+        skipIds: shown,
+      );
       return;
     }
     // Отменяются только ещё не показанные напоминания: доставленное
@@ -337,9 +378,7 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     }
   }
 
-  /// Снять одно напоминание по номеру.
-  ///
-  /// В отличие от [cancelAll], снимает и уже показанное уведомление: человек
+  /// Снять одно напоминание по номеру, включая уже показанное: человек
   /// ответил на отдых в приложении, и напоминание о нём больше не актуально.
   @override
   Future<void> cancel({required int id}) async {
@@ -362,18 +401,24 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     }
   }
 
-  /// Windows: отменить свои напоминания по одному.
+  /// Снять запланированные точки по номерам, кроме [keepId] и [skipIds].
   ///
-  /// `cancelAll` на Windows снимает и запланированные, и уже доставленные
-  /// toast'ы, а раскладка пустеет в тот же миг, когда отдых предлагается, то
-  /// есть ровно в момент доставки. Общий `cancelAll` успевал снять toast из
-  /// расписания до того, как система его покажет, и напоминание не видел никто.
-  /// Поэтому toast с наступившим сроком не отменяется: система покажет его и
-  /// оставит в центре уведомлений.
-  Future<void> _cancelWindows(Map<int, DateTime> scheduled) async {
-    final now = DateTime.now();
+  /// [keepDueAt] — не трогать точки, срок которых не позже этого момента:
+  /// Windows доставляет toast в свою секунду, а раскладка пустеет ровно в
+  /// момент доставки. Общий `cancelAll` успевал снять toast из расписания до
+  /// того, как система его покажет, и напоминание не видел никто. [skipIds] —
+  /// показанные уведомления: их снимает только ответ человека или перезапуск.
+  Future<void> _cancelScheduledExcept(
+    Map<int, DateTime> scheduled, {
+    int? keepId,
+    DateTime? keepDueAt,
+    Set<int> skipIds = const <int>{},
+  }) async {
     for (final entry in scheduled.entries) {
-      if (!entry.value.isAfter(now.add(_dueWindow))) {
+      if (entry.key == keepId || skipIds.contains(entry.key)) {
+        continue;
+      }
+      if (keepDueAt != null && !entry.value.isAfter(keepDueAt)) {
         continue;
       }
       await _cancelOne(entry.key);

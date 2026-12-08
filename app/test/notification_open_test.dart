@@ -94,6 +94,31 @@ void main() {
     expect(find.byType(RestScreen), findsNothing);
   });
 
+  testWidgets('строгий режим оставляет будильник предложения в раскладке', (
+    tester,
+  ) async {
+    engine = WorkDayEngine(
+      settings: const RhythmSettings(strictMode: true),
+      reminders: notifications,
+    );
+    await pumpApp(tester);
+    await tester.tap(key('command-start'));
+    await tester.pump();
+    final offered = platform.scheduled.firstWhere(
+      (notification) => notification.at == DateTime(2026, 3, 4, 9, 25),
+    );
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
+    // Уведомление о предложении вот-вот сработает: заменяя раскладку пустой,
+    // приложение обязано оставить именно его будильник и снять остальные.
+    expect(platform.lastCancelAllKeepId, offered.id);
+    expect(platform.scheduled.map((notification) => notification.id), [
+      offered.id,
+    ]);
+  });
+
   testWidgets('ответ на отдых в приложении снимает показанное напоминание', (
     tester,
   ) async {

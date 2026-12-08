@@ -38,11 +38,15 @@ Future<void> _planApplied() => Future<void>.delayed(Duration.zero);
 final class RecordingReminderPort implements RestReminderPort {
   final List<RestReminder> planned = <RestReminder>[];
   final List<RestReminder> dismissed = <RestReminder>[];
+
+  /// Напоминание, которое последняя отмена попросила сохранить.
+  RestReminder? lastKept;
   int cancelAllCalls = 0;
 
   @override
-  Future<void> cancelAll() async {
+  Future<void> cancelAll({RestReminder? keep}) async {
     cancelAllCalls++;
+    lastKept = keep;
     planned.clear();
   }
 
@@ -696,6 +700,9 @@ void main() {
         await _planApplied();
 
         expect(port.dismissed, isEmpty);
+        // Действующий строгий режим не отменяет будильник предложения: тик
+        // мог заметить его, когда приложение не показывает экран.
+        expect(port.lastKept, _short(_at(9, 25)));
 
         final started = engine.snapshot(_at(9, 25, 15));
         await _planApplied();
@@ -703,6 +710,9 @@ void main() {
         expect(started.phase, WorkDayPhase.resting);
         expect(started.events.last.restStartCause, RestStartCause.strict);
         expect(port.dismissed, [_short(_at(9, 25))]);
+        // Автостарт снимает напоминание, как ручной ответ: после него
+        // сохранять в раскладке больше нечего.
+        expect(port.lastKept, isNull);
         // Раскладка идущего отдыха начинается от его конца, а не от старой
         // точки предложения.
         expect(port.planned.first, _short(_at(9, 53, 15)));

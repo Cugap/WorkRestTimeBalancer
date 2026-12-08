@@ -38,6 +38,7 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   int fullScreenIntentRequests = 0;
   int cancelAllCalls = 0;
   int? lastKeepId;
+  int? lastCancelAllKeepId;
   int? launchedId = 5650;
   final List<int> cancelled = <int>[];
   final List<SentNotification> scheduled = <SentNotification>[];
@@ -97,9 +98,10 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   }
 
   @override
-  Future<void> cancelAll() async {
+  Future<void> cancelAll({int? keepId}) async {
     cancelAllCalls++;
-    scheduled.clear();
+    lastCancelAllKeepId = keepId;
+    scheduled.removeWhere((notification) => notification.id != keepId);
   }
 
   @override
