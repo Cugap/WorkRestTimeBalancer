@@ -1,6 +1,7 @@
 package com.cugap.work_rest_time_balancer
 
 import android.app.NotificationManager
+import android.content.Intent
 import android.os.Build
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -8,6 +9,40 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    /**
+     * Показать Activity поверх замка и разбудить экран при каждом возврате.
+     *
+     * Флаги `turnScreenOn`/`showWhenLocked` разовые: система гасит их после
+     * первого пробуждения, а полноэкранное уведомление может привести уже
+     * существующую Activity на передний план, не создавая её заново, — тогда
+     * `onCreate` не вызывается. Без повторной установки будит только первое
+     * предложение после запуска приложения, а следующие остаются за замком.
+     */
+    override fun onResume() {
+        super.onResume()
+        showOverLockScreen()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showOverLockScreen()
+    }
+
+    private fun showOverLockScreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        // Прямые флаги окна нужны ниже API 27; на новых версиях они
+        // дополнительно страхуют прошивки, которые не перечитывают флаг
+        // Activity при повторном намерении.
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+        )
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Плагин уведомлений умеет просить разрешение на full-screen intent, но
