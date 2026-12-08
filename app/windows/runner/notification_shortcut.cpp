@@ -11,11 +11,10 @@
 
 #include <string>
 
+#include "app_user_model_id.h"
+
 namespace {
 
-// Должен совпадать с WindowsInitializationSettings.appUserModelId в
-// app/lib/src/notifications/rest_notifications.dart.
-constexpr wchar_t kAppUserModelId[] = L"Com.Cugap.WorkRestTimeBalancer";
 constexpr wchar_t kShortcutName[] = L"WorkRestTimeBalancer.lnk";
 
 std::wstring StartMenuShortcutPath() {
