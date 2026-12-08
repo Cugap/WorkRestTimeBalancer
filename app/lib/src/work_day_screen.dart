@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
 import 'clock.dart';
+import 'diagnostics/diagnostics_controller.dart';
 import 'labels.dart';
 import 'desktop/desktop_shell.dart';
 import 'notifications/reminder_status.dart';
@@ -25,6 +26,7 @@ class WorkDayScreen extends StatefulWidget {
     this.reminderStatus,
     this.desktop,
     this.strictHoldSupported = false,
+    this.diagnostics,
   });
 
   final WorkDayEngine engine;
@@ -57,6 +59,9 @@ class WorkDayScreen extends StatefulWidget {
   /// открытый при действующем строгом режиме, блокирует закрытие, пока идёт
   /// отдых.
   final bool strictHoldSupported;
+
+  /// Встроенная диагностика напоминаний; null — экран настроек без неё.
+  final DiagnosticsController? diagnostics;
 
   @override
   State<WorkDayScreen> createState() => _WorkDayScreenState();
@@ -184,6 +189,7 @@ class _WorkDayScreenState extends State<WorkDayScreen>
           onStateChanged: widget.onStateChanged,
           reminderStatus: widget.reminderStatus,
           desktop: widget.desktop,
+          diagnostics: widget.diagnostics,
         ),
       ),
     );

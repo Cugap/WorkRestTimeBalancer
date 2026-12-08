@@ -45,6 +45,14 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   Object? scheduleFailure;
   Object? statusFailure;
 
+  @override
+  bool get isReady => true;
+
+  @override
+  Map<int, DateTime> get scheduledReminders => {
+    for (final notification in scheduled) notification.id: notification.at,
+  };
+
   /// Нажатие на уведомление так, как его вызывает система.
   void tap() => onOpen?.call();
 

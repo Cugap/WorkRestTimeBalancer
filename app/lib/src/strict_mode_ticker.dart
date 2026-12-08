@@ -27,6 +27,7 @@ final class StrictModeTicker {
     StrictHoldPort? holdPort,
     this.holdsWindow = false,
     this.onSnapshot,
+    this.onDiagnostic,
   }) : isRestScreenOpen = isRestScreenOpen ?? _noRestScreen,
        _hold = holdPort == null ? null : StrictHoldController(holdPort),
        _seenEvents = engine.document().journal.length;
@@ -61,7 +62,17 @@ final class StrictModeTicker {
   /// вызовы ничего не переставляют.
   final void Function(WorkDaySnapshot snapshot)? onSnapshot;
 
+  /// Диагностика: паузы тикера и события журнала. Null — журнал не ведётся.
+  final void Function(String message)? onDiagnostic;
+
   Timer? _timer;
+
+  /// Момент последнего тика или пересчёта: по разрыву видно, замораживала ли
+  /// система приложение.
+  DateTime? _lastTickAt;
+
+  /// Последний момент, когда тикер просыпался. Нужен экрану диагностики.
+  DateTime? get lastTickAt => _lastTickAt;
 
   /// Сколько событий журнала уже видел тикер. Первое наблюдение не считается
   /// изменением: приложение только что прочитало документ, и сохранять его
@@ -73,14 +84,22 @@ final class StrictModeTicker {
   /// событие журнала и должно открыть экран снова.
   ({int index, WorkDayEvent event})? _handledOffer;
 
+  /// Идёт ли сейчас секундный тик. Нужен диагностике: по нему видно, работает
+  /// ли строгий режим в фоне.
+  bool get isRunning => _timer != null;
+
   /// Идёт ли сейчас секундный тик. Нужен тестам: тикер запускается и
   /// останавливается по настройке и фазе дня.
   @visibleForTesting
-  bool get isTicking => _timer != null;
+  bool get isTicking => isRunning;
 
   /// Пересчитать необходимость тика по текущему снимку ядра. Вызывается при
   /// старте приложения, смене настроек и возврате из фона.
   void recompute() {
+    // Разрыв имеет смысл только если тикер уже шёл: иначе пауза ожидаема.
+    if (_timer != null) {
+      _noteTickGap(clock.now());
+    }
     final snapshot = engine.snapshot(clock.now());
     _observe(snapshot);
     onSnapshot?.call(snapshot);
@@ -119,6 +138,7 @@ final class StrictModeTicker {
       };
 
   void _tick() {
+    _noteTickGap(clock.now());
     final snapshot = engine.snapshot(clock.now());
     _observe(snapshot);
     onSnapshot?.call(snapshot);
@@ -143,7 +163,27 @@ final class StrictModeTicker {
       return;
     }
     _seenEvents = snapshot.events.length;
+    final last = snapshot.events.last;
+    onDiagnostic?.call(
+      'событие: ${last.type.name} в ${last.at.toIso8601String()}',
+    );
     onStateChanged();
+  }
+
+  /// Заметить, что тикер не просыпался дольше пары секунд. В строгом режиме
+  /// это значит, что система заморозила процесс: автостарт мог не сработать.
+  void _noteTickGap(DateTime now) {
+    final last = _lastTickAt;
+    if (last != null) {
+      final gap = now.difference(last);
+      if (gap > const Duration(seconds: 2)) {
+        final value = gap.inMinutes >= 1
+            ? '${gap.inMinutes} мин'
+            : '${gap.inSeconds} с';
+        onDiagnostic?.call('тикер не тикал $value');
+      }
+    }
+    _lastTickAt = now;
   }
 
   /// Открыть экран отдыха на новом предложении. Предложение опознаётся по
@@ -165,6 +205,7 @@ final class StrictModeTicker {
       if (isRestScreenOpen()) {
         return;
       }
+      onDiagnostic?.call('открыт экран предложения');
       onOpenRestScreen();
       return;
     }

@@ -22,6 +22,7 @@ void main() {
     bool Function()? isRestScreenOpen,
     StrictHoldPort? holdPort,
     bool holdsWindow = false,
+    void Function(String message)? onDiagnostic,
   }) {
     return StrictModeTicker(
       engine: engine,
@@ -31,6 +32,7 @@ void main() {
       isRestScreenOpen: isRestScreenOpen,
       holdPort: holdPort,
       holdsWindow: holdsWindow,
+      onDiagnostic: onDiagnostic,
     );
   }
 
@@ -324,6 +326,21 @@ void main() {
 
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
     expect(port.calls, isEmpty);
+    ticker.dispose();
+  });
+
+  testWidgets('диагностика видит разрыв между тиками', (tester) async {
+    final messages = <String>[];
+    final ticker = buildTicker(onDiagnostic: messages.add);
+    await tester.pumpWidget(const SizedBox());
+
+    engine.startWorkDay(clock.now());
+    ticker.recompute();
+    await tester.pump(const Duration(seconds: 1));
+    clock.advance(const Duration(minutes: 5));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(messages, contains('тикер не тикал 5 мин'));
     ticker.dispose();
   });
 

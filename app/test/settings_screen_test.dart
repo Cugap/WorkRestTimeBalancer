@@ -3,10 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
+import 'package:work_rest_time_balancer/src/diagnostics/diagnostics_log.dart';
+import 'package:work_rest_time_balancer/src/diagnostics/diagnostics_screen.dart';
 import 'package:work_rest_time_balancer/src/notifications/reminder_status.dart';
 import 'package:work_rest_time_balancer/src/settings_screen.dart';
 
 import 'fake_clock.dart';
+import 'fake_diagnostics_store.dart';
 import 'fake_file_gateway.dart';
 
 void main() {
@@ -406,6 +409,18 @@ void main() {
     expect(key('settings-request-full-screen-intent'), findsNothing);
     expect(find.textContaining('не сможет разбудить'), findsNothing);
     expect(find.textContaining('сможет разбудить'), findsOneWidget);
+  });
+
+  testWidgets('из настроек открывается встроенная диагностика', (tester) async {
+    final log = DiagnosticsLog(store: FakeDiagnosticsStore());
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, diagnosticsLog: log),
+    );
+    await openSettings(tester);
+
+    await tap(tester, key('settings-diagnostics'));
+
+    expect(find.byType(DiagnosticsScreen), findsOneWidget);
   });
 
   testWidgets('пока строгий режим действует, трей включён и недоступен', (

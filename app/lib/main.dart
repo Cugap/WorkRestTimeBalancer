@@ -7,6 +7,8 @@ import 'package:work_rest_core/work_rest_core.dart';
 import 'src/clock.dart';
 import 'src/desktop/desktop_shell.dart';
 import 'src/desktop/strict_hold.dart';
+import 'src/diagnostics/diagnostics_controller.dart';
+import 'src/diagnostics/diagnostics_log.dart';
 import 'src/file_picker_document_gateway.dart';
 import 'src/notifications/reminder_status.dart';
 import 'src/notifications/rest_notifications.dart';
@@ -20,9 +22,14 @@ import 'src/work_day_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Журнал диагностики читается до восстановления сессии: в нём должны
+  // остаться события прошлого запуска, даже если процесс потом заморозят.
+  final diagnostics = DiagnosticsLog(store: PreferencesDiagnosticsStore());
+  await diagnostics.load();
+  diagnostics.record('приложение запущено');
   // Напоминания инициализируются до восстановления сессии: первая же смена
   // состояния передаёт ядру готовый порт.
-  final notifications = RestNotifications();
+  final notifications = RestNotifications(diagnostics: diagnostics);
   await notifications.initialize();
   final session = await WorkDaySession.restore(
     SharedPreferencesDocumentStore(),
@@ -49,6 +56,7 @@ Future<void> main() async {
       // Удержание экрана включённым во время строгого предложения и отдыха.
       // На других платформах адаптер ничего не делает.
       keepScreenOn: const AndroidKeepScreenOn(),
+      diagnosticsLog: diagnostics,
     ),
   );
 }
@@ -66,6 +74,7 @@ class WorkRestApp extends StatefulWidget {
     this.desktopPreferences,
     this.strictHold,
     this.keepScreenOn,
+    this.diagnosticsLog,
     TrayMenuRefresher? trayMenu,
   }) : session = session ?? WorkDaySession.inMemory(engine),
        // Меню трея — это тот же объект, что и трей: если вывести его из
@@ -105,6 +114,10 @@ class WorkRestApp extends StatefulWidget {
   /// (тесты, Windows). `main()` передаёт настоящий адаптер канала.
   final KeepScreenOnPort? keepScreenOn;
 
+  /// Журнал диагностики; null — встроенная диагностика недоступна (тесты без
+  /// журнала). `main()` передаёт журнал из локальных настроек.
+  final DiagnosticsLog? diagnosticsLog;
+
   @override
   State<WorkRestApp> createState() => _WorkRestAppState();
 }
@@ -116,6 +129,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
   late final DocumentTransfer _transfer;
   late final StrictModeTicker _strictTicker;
   late final KeepScreenOnController _keepScreenOn;
+
+  /// Встроенная диагностика; null — журнал не передан (тесты).
+  DiagnosticsController? _diagnostics;
   bool _restScreenOpen = false;
 
   /// Экран отдыха, открытый кнопкой главного экрана. У тикера свой счётчик
@@ -154,14 +170,38 @@ class _WorkRestAppState extends State<WorkRestApp> {
       // Тикет 07: флаг «экран включён» следует за теми же переходами
       // предложения и отдыха, в том числе когда тикает только оболочка.
       onSnapshot: (snapshot) => _syncKeepScreenOn(snapshot),
+      onDiagnostic: widget.diagnosticsLog?.record,
     );
+
+    final diagnosticsLog = widget.diagnosticsLog;
+    if (diagnosticsLog != null) {
+      _diagnostics = DiagnosticsController(
+        engine: widget.session.engine,
+        clock: _clock,
+        log: diagnosticsLog,
+        notifications: widget.notifications,
+        reminderStatus: widget.reminderStatus ?? widget.notifications,
+        tickerRunning: () => _strictTicker.isRunning,
+        lastTickAt: () => _strictTicker.lastTickAt,
+      );
+      diagnosticsLog.record('оболочка запущена');
+    }
 
     // Уход в фон — последняя точка, где состояние ещё можно записать, а
     // возврат — момент, когда время могло уйти вперёд.
     _lifecycle = AppLifecycleListener(
-      onPause: _save,
-      onHide: _save,
-      onResume: _resume,
+      onPause: () {
+        _save();
+        widget.diagnosticsLog?.record('приложение на паузе');
+      },
+      onHide: () {
+        _save();
+        widget.diagnosticsLog?.record('приложение скрыто');
+      },
+      onResume: () {
+        _resume();
+        widget.diagnosticsLog?.record('возврат в приложение');
+      },
     );
 
     final notifications = widget.notifications;
@@ -255,6 +295,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
       return;
     }
     if (await notifications.launchedFromNotification()) {
+      widget.diagnosticsLog?.record('приложение открыто из уведомления');
       _openRestScreen();
     }
     final settings = widget.session.engine.snapshot(_clock.now()).settings;
@@ -355,6 +396,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
         },
         reminderStatus: widget.reminderStatus ?? widget.notifications,
         desktop: widget.desktopPreferences ?? widget.desktop,
+        diagnostics: _diagnostics,
       ),
     );
   }

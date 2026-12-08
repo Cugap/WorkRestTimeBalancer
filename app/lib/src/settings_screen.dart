@@ -6,6 +6,8 @@ import 'package:work_rest_core/work_rest_core.dart';
 
 import 'clock.dart';
 import 'desktop/desktop_shell.dart';
+import 'diagnostics/diagnostics_controller.dart';
+import 'diagnostics/diagnostics_screen.dart';
 import 'labels.dart';
 import 'notifications/reminder_status.dart';
 
@@ -38,6 +40,7 @@ class SettingsScreen extends StatefulWidget {
     this.onStateChanged,
     this.reminderStatus,
     this.desktop,
+    this.diagnostics,
   });
 
   final WorkDayEngine engine;
@@ -58,6 +61,9 @@ class SettingsScreen extends StatefulWidget {
   /// Возможности Windows: трей и автозапуск. Null или не Windows — строк про
   /// трей нет: на других платформах таких настроек не существует.
   final DesktopPreferences? desktop;
+
+  /// Встроенная диагностика напоминаний; null — кнопка не показывается.
+  final DiagnosticsController? diagnostics;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -590,6 +596,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _reminderStatus = status);
   }
 
+  Future<void> _openDiagnostics() async {
+    final diagnostics = widget.diagnostics;
+    if (diagnostics == null) {
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DiagnosticsScreen(controller: diagnostics),
+      ),
+    );
+    if (mounted) {
+      await _refreshReminderStatus();
+    }
+  }
+
   _Field? _fieldFor(RejectionReason reason) => switch (reason) {
     RejectionReason.workWindowStartNotBeforeEnd => _Field.workStart,
     RejectionReason.shortRestIntervalOutOfRange => _Field.shortRestInterval,
@@ -833,6 +854,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onChanged: _setStrictMode,
                 ),
                 ..._reminderStatusChildren(theme),
+                if (widget.diagnostics != null) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey('settings-diagnostics'),
+                    onPressed: _openDiagnostics,
+                    icon: const Icon(Icons.health_and_safety_outlined),
+                    label: const Text('Диагностика напоминаний'),
+                  ),
+                ],
                 if (widget.desktop?.isSupported ?? false) ...[
                   const Divider(),
                   SwitchListTile(

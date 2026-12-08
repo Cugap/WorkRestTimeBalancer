@@ -89,6 +89,14 @@ abstract interface class RestNotificationPlatform {
   /// Снять одно напоминание по номеру: показанное и ещё запланированное.
   Future<void> cancel({required int id});
 
+  /// Плагин инициализирован и готов планировать. Нужен диагностике: если
+  /// инициализация не удалась, ни одно напоминание не появится.
+  bool get isReady;
+
+  /// Запланированные этим запуском напоминания: номер и срок. Нужны
+  /// диагностике, чтобы видеть, что именно записано в системе.
+  Map<int, DateTime> get scheduledReminders;
+
   /// Запланировать одно напоминание. На Android режим точности выбирается
   /// здесь же: без разрешения на точные будильники напоминание планируется
   /// неточным.
@@ -129,8 +137,15 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
 
   /// Запланированные этим запуском напоминания: идентификатор и срок. Нужны,
   /// чтобы на Windows отменять по одному и не снимать toast, который вот-вот
-  /// покажется.
+  /// покажется, а диагностике — чтобы показать фактическую раскладку.
   final Map<int, DateTime> _scheduled = <int, DateTime>{};
+
+  @override
+  bool get isReady => _ready;
+
+  @override
+  Map<int, DateTime> get scheduledReminders =>
+      Map<int, DateTime>.unmodifiable(_scheduled);
 
   /// Напоминание с таким запасом до срока считается показывающимся: Windows
   /// доставляет запланированный toast в свою секунду, а раскладка пустеет в

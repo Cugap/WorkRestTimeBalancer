@@ -4,6 +4,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:work_rest_core/work_rest_core.dart';
 
+import '../diagnostics/diagnostics_log.dart';
 import '../labels.dart';
 import 'reminder_status.dart';
 import 'rest_notification_platform.dart';
@@ -22,10 +23,25 @@ const String restReminderPayload = 'rest:offer';
 /// показывает экран настроек.
 final class RestNotifications
     implements RestReminderPort, ReminderStatusSource {
-  RestNotifications({RestNotificationPlatform? platform})
-    : _platform = platform ?? PluginRestNotificationPlatform();
+  RestNotifications({
+    RestNotificationPlatform? platform,
+    this.diagnostics,
+  }) : _platform = platform ?? PluginRestNotificationPlatform();
 
   final RestNotificationPlatform _platform;
+
+  /// Журнал диагностики: планирование, снятие и запуск из уведомления. Null —
+  /// журнал не ведётся (тесты без диагностики).
+  final DiagnosticsLog? diagnostics;
+
+  /// Плагин готов планировать.
+  bool get isReady => _platform.isReady;
+
+  /// Запланированные этим запуском напоминания: номер и срок.
+  Map<int, DateTime> get scheduledReminders => _platform.scheduledReminders;
+
+  /// Точность последней записанной раскладки; null — раскладки ещё не было.
+  bool? get plannedExactAlarms => _plannedExactAlarms;
 
   /// Нажатие на напоминание: оболочка открывает экран отдыха.
   VoidCallback? onOpenRequested;
@@ -46,6 +62,10 @@ final class RestNotifications
       fallback: null,
     );
     _launchedReminderId = launchedId;
+    diagnostics?.record(
+      'напоминания инициализированы, запуск из уведомления: '
+      '${launchedId ?? 'нет'}',
+    );
     await _platform.clearPreviousRun(keepId: launchedId);
   }
 
@@ -104,6 +124,44 @@ final class RestNotifications
     if (exact != null) {
       _plannedExactAlarms = exact;
     }
+    diagnostics?.record(
+      'запланировано ${reminder.kind.name} на '
+      '${reminder.at.toIso8601String()} — '
+      '${exact == true ? 'точное' : exact == false ? 'неточное' : 'не записано'}',
+    );
+  }
+
+  /// Номер тестового уведомления: не пересекается с номерами раскладки.
+  static const int testNotificationId = 990001;
+
+  /// Тестовое уведомление с полноэкранным намерением. Нужно, чтобы проверить
+  /// пробуждение экрана, не дожидаясь отдыха: нажмите в диагностике,
+  /// заблокируйте телефон и дождитесь уведомления.
+  Future<void> scheduleTestNotification({
+    Duration delay = const Duration(seconds: 10),
+  }) async {
+    final at = DateTime.now().add(delay);
+    diagnostics?.record(
+      'тестовое уведомление запланировано на ${at.toIso8601String()}',
+    );
+    await _guarded<bool?>(
+      () => _platform.schedule(
+        id: testNotificationId,
+        title: 'Проверка напоминания',
+        body: 'Заблокируйте телефон: экран должен загореться и открыть '
+            'приложение.',
+        at: at,
+        details: detailsFor(
+          RestReminder(
+            at: at,
+            kind: RestKind.short,
+            duration: const Duration(minutes: 3),
+          ),
+        ),
+        payload: restReminderPayload,
+      ),
+      fallback: null,
+    );
   }
 
   @override
@@ -112,6 +170,9 @@ final class RestNotifications
     // платформы на schedule.
     _plannedExactAlarms = null;
     final keepId = keep == null ? null : _reminderId(keep);
+    diagnostics?.record(
+      'раскладка отменена${keepId == null ? '' : ', сохранено $keepId'}',
+    );
     await _ignoreFailures(() => _platform.cancelAll(keepId: keepId));
   }
 
@@ -122,6 +183,7 @@ final class RestNotifications
   @override
   Future<void> dismiss(RestReminder reminder) async {
     final offeredId = _reminderId(reminder);
+    diagnostics?.record('снято напоминание $offeredId');
     await _ignoreFailures(() => _platform.cancel(id: offeredId));
     final launchedId = _launchedReminderId;
     _launchedReminderId = null;
