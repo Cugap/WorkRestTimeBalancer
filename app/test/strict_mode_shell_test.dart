@@ -11,6 +11,7 @@ import 'fake_clock.dart';
 import 'fake_document_store.dart';
 import 'fake_keep_screen_on_port.dart';
 import 'fake_rest_notification_platform.dart';
+import 'fake_strict_background_port.dart';
 import 'fake_strict_hold_port.dart';
 
 /// Меню трея, которое только считает обновления: живой значок тесту не нужен.
@@ -43,6 +44,29 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   }
+
+  testWidgets('строгий режим включает foreground-сервис и выключает его на '
+      'паузе', (tester) async {
+    final port = FakeStrictBackgroundPort();
+    final engine = WorkDayEngine(
+      settings: const RhythmSettings(strictMode: true),
+    );
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, strictBackground: port),
+    );
+    await tester.pump();
+    await tester.tap(key('command-start'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(port.calls.last, isTrue, reason: 'день пошёл — сервис запущен');
+
+    await tester.tap(key('command-pause'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(port.calls.last, isFalse, reason: 'на паузе сервис не нужен');
+  });
 
   testWidgets('в скрытом окне строгий тикер замечает предложение, сохраняет '
       'документ, обновляет меню трея и открывает экран отдыха', (tester) async {

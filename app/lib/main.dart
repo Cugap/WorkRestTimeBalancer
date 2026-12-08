@@ -15,6 +15,7 @@ import 'src/notifications/rest_notifications.dart';
 import 'src/persistence.dart';
 import 'src/preferences_document_store.dart';
 import 'src/rest_screen.dart';
+import 'src/strict/background_service.dart';
 import 'src/strict/keep_screen_on.dart';
 import 'src/strict_mode_ticker.dart';
 import 'src/window_activation.dart';
@@ -56,6 +57,9 @@ Future<void> main() async {
       // Удержание экрана включённым во время строгого предложения и отдыха.
       // На других платформах адаптер ничего не делает.
       keepScreenOn: const AndroidKeepScreenOn(),
+      // Foreground-сервис, который не даёт системе заморозить процесс, пока
+      // действует строгий режим.
+      strictBackground: const AndroidStrictBackground(),
       diagnosticsLog: diagnostics,
     ),
   );
@@ -74,6 +78,7 @@ class WorkRestApp extends StatefulWidget {
     this.desktopPreferences,
     this.strictHold,
     this.keepScreenOn,
+    this.strictBackground,
     this.diagnosticsLog,
     TrayMenuRefresher? trayMenu,
   }) : session = session ?? WorkDaySession.inMemory(engine),
@@ -114,6 +119,10 @@ class WorkRestApp extends StatefulWidget {
   /// (тесты, Windows). `main()` передаёт настоящий адаптер канала.
   final KeepScreenOnPort? keepScreenOn;
 
+  /// Foreground-сервис строгого режима на Android; null — платформа без него
+  /// (тесты, Windows). `main()` передаёт настоящий адаптер канала.
+  final StrictBackgroundPort? strictBackground;
+
   /// Журнал диагностики; null — встроенная диагностика недоступна (тесты без
   /// журнала). `main()` передаёт журнал из локальных настроек.
   final DiagnosticsLog? diagnosticsLog;
@@ -129,6 +138,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
   late final DocumentTransfer _transfer;
   late final StrictModeTicker _strictTicker;
   late final KeepScreenOnController _keepScreenOn;
+  late final StrictBackgroundController _backgroundService;
 
   /// Встроенная диагностика; null — журнал не передан (тесты).
   DiagnosticsController? _diagnostics;
@@ -153,6 +163,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
     _keepScreenOn = KeepScreenOnController(
       port: widget.keepScreenOn ?? const NoopKeepScreenOn(),
     );
+    _backgroundService = StrictBackgroundController(
+      port: widget.strictBackground ?? const NoopStrictBackground(),
+    );
     _transfer = DocumentTransfer(
       engine: widget.session.engine,
       gateway: widget.fileGateway ?? const FilePickerDocumentGateway(),
@@ -169,7 +182,11 @@ class _WorkRestAppState extends State<WorkRestApp> {
       holdsWindow: _windowHoldSupported,
       // Тикет 07: флаг «экран включён» следует за теми же переходами
       // предложения и отдыха, в том числе когда тикает только оболочка.
-      onSnapshot: (snapshot) => _syncKeepScreenOn(snapshot),
+      // Тикет 11: тот же снимок включает и держит foreground-сервис.
+      onSnapshot: (snapshot) {
+        _syncKeepScreenOn(snapshot);
+        unawaited(_backgroundService.sync(snapshot));
+      },
       onDiagnostic: widget.diagnosticsLog?.record,
     );
 
@@ -227,6 +244,8 @@ class _WorkRestAppState extends State<WorkRestApp> {
     // Экран мог остаться удержанным, если оболочку уничтожают во время
     // строгого отдыха: снимаем флаг, пока Activity ещё жива.
     unawaited(_keepScreenOn.release());
+    // Процесс завершается: foreground-сервис больше не нужен.
+    unawaited(_backgroundService.release());
     _lifecycle.dispose();
     widget.notifications?.onOpenRequested = null;
     widget.desktop?.onOpenRequested = null;
@@ -263,6 +282,14 @@ class _WorkRestAppState extends State<WorkRestApp> {
   void _resume() {
     _replanReminders();
     _strictTicker.recompute();
+    // Запуск сервиса из фона система могла запретить; возврат в приложение —
+    // разрешённый момент, чтобы повторить попытку.
+    unawaited(
+      _backgroundService.sync(
+        widget.session.engine.snapshot(_clock.now()),
+        force: true,
+      ),
+    );
   }
 
   /// Снимок догоняет время, прошедшее в фоне, и заодно перепланирует

@@ -5,7 +5,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.util.Log
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -74,6 +76,12 @@ class MainActivity : FlutterActivity() {
                         // главный экран и настройки.
                         result.success(isIgnoringBatteryOptimizations())
                     }
+                    "setStrictBackgroundService" -> {
+                        // Foreground-сервис держит процесс живым, пока действует
+                        // строгий режим; без него система замораживает тикер.
+                        val enabled = call.arguments as? Boolean ?: false
+                        result.success(setStrictBackgroundService(enabled))
+                    }
                     "setKeepScreenOn" -> {
                         // Флаг удержания экрана на время строгого предложения и
                         // отдыха. WAKE_LOCK и новые разрешения не нужны.
@@ -94,6 +102,31 @@ class MainActivity : FlutterActivity() {
 
     private fun isIgnoringBatteryOptimizations(): Boolean =
         getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    /**
+     * Запустить или остановить foreground-сервис строгого режима.
+     *
+     * На Android 12+ запуск foreground-сервиса из фона запрещён: в этом случае
+     * возвращаем false, а оболочка повторит попытку при возврате в приложение.
+     */
+    private fun setStrictBackgroundService(enabled: Boolean): Boolean {
+        val intent = Intent(this, StrictModeService::class.java)
+        return try {
+            if (enabled) {
+                intent.action = StrictModeService.ACTION_START
+                ContextCompat.startForegroundService(this, intent)
+            } else {
+                stopService(intent)
+            }
+            true
+        } catch (error: IllegalStateException) {
+            Log.w("WorkRest", "cannot start strict background service", error)
+            false
+        } catch (error: SecurityException) {
+            Log.w("WorkRest", "strict background service is not permitted", error)
+            false
+        }
+    }
 
     /**
      * Держать экран включённым, пока приложение на переднем плане. Флаг живёт
