@@ -19,6 +19,16 @@
 .PARAMETER SplitPerAbi
     Для release-сборки Android сделать отдельные APK под каждую ABI.
 
+.PARAMETER BuildName
+    Необязательная версия в формате x.y.z. Если задана, передаётся в
+    flutter build apk и flutter build windows как --build-name и переопределяет
+    версию из app/pubspec.yaml.
+
+.PARAMETER BuildNumber
+    Необязательный номер сборки. Если задан, передаётся в flutter build apk и
+    flutter build windows как --build-number. На Android это versionCode, в
+    Windows — четвёртая часть файловой версии.
+
 .EXAMPLE
     .\build.ps1
 
@@ -27,6 +37,9 @@
 
 .EXAMPLE
     .\build.ps1 -Target android -SplitPerAbi
+
+.EXAMPLE
+    .\build.ps1 -Target android -BuildName 1.0.0 -BuildNumber 999
 #>
 [CmdletBinding()]
 param(
@@ -36,7 +49,11 @@ param(
     [ValidateSet('debug', 'release')]
     [string]$Mode = 'release',
 
-    [switch]$SplitPerAbi
+    [switch]$SplitPerAbi,
+
+    [string]$BuildName,
+
+    [string]$BuildNumber
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,6 +114,15 @@ try {
 
         $apkArguments = @('build', 'apk', "--$mode")
 
+        # Параметры версии нужны CI, чтобы подставить версию из pubspec и
+        # монотонный номер сборки, не меняя pubspec.
+        if ($BuildName) {
+            $apkArguments += @('--build-name', $BuildName)
+        }
+        if ($BuildNumber) {
+            $apkArguments += @('--build-number', $BuildNumber)
+        }
+
         # На этой машине Gradle падает на инкрементальном Kotlin-кеше
         # (см. README, «Решение проблем»); собираем без него.
         $apkArguments += @('-P', 'kotlin.incremental=false')
@@ -131,7 +157,16 @@ try {
     }
 
     if ($Target -eq 'all' -or $Target -eq 'windows') {
-        Invoke-Flutter -FlutterArguments @('build', 'windows', "--$mode")
+        $windowsArguments = @('build', 'windows', "--$mode")
+
+        if ($BuildName) {
+            $windowsArguments += @('--build-name', $BuildName)
+        }
+        if ($BuildNumber) {
+            $windowsArguments += @('--build-number', $BuildNumber)
+        }
+
+        Invoke-Flutter -FlutterArguments $windowsArguments
 
         $configuration = if ($mode -eq 'debug') { 'Debug' } else { 'Release' }
         $windowsSourceDir = Join-Path $appDir "build\windows\x64\runner\$configuration"
