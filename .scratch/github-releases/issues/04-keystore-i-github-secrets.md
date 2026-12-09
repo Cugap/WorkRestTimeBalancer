@@ -1,0 +1,54 @@
+# 04: Upload-keystore и GitHub Secrets
+
+**What to build:** Одноразовая ручная настройка стабильной подписи Android:
+создать upload-keystore, сохранить пароли в менеджере секретов, положить ключ в
+надёжный бэкап и добавить четыре GitHub Secrets, которые читает job `release`:
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`. Дополнительно можно завести локальный
+`app/android/key.properties`, чтобы локальные release-сборки совпадали по
+подписи с CI.
+
+**Why:** Без стабильного ключа каждый релиз подписан по-разному, и Android не
+даёт обновить приложение поверх установленного. Секреты не должны храниться в
+репозитории или проходить через переписку.
+
+**Blocked by:** нет; нужен до сквозной проверки тикета 03.
+
+**Status:** ready-for-human
+
+- [ ] Создан keystore, например:
+
+      ```powershell
+      & "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair `
+        -v -keystore $env:USERPROFILE\wrb-upload.jks -keyalg RSA -keysize 2048 `
+        -validity 10000 -alias upload
+      ```
+
+- [ ] Пароли store и key сохранены в менеджере секретов; alias записан
+      (`upload`).
+- [ ] `wrb-upload.jks` лежит в надёжном месте и имеет минимум два бэкапа в
+      разных местах. Потеря ключа означает, что установленные копии нельзя
+      обновить — только удалить и поставить заново.
+- [ ] В GitHub → Settings → Secrets and variables → Actions добавлены четыре
+      секрета; `ANDROID_KEYSTORE_BASE64` — одна строка без переводов строк:
+
+      ```powershell
+      [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\wrb-upload.jks"))
+      ```
+
+- [ ] Base64-строка из секрета при декодировании даёт файл с тем же SHA-256, что
+      исходный keystore.
+- [ ] (Опционально) В `app/android/key.properties` записаны пароли и
+      `storeFile=C:/Users/<вы>/wrb-upload.jks`; локальная release-сборка
+      подписана тем же ключом, что CI.
+- [ ] Секреты не попали в репозиторий, логи, скриншоты, issues или чат;
+      `key.properties` и `*.jks` остаются вне git.
+- [ ] Зафиксировано, что первая установка release APK на телефон требует
+      экспорта данных и удаления debug-сборки: подписи разные.
+
+## Comments
+
+- `gh` в PATH не установлен; секреты можно добавить через веб-интерфейс GitHub,
+  а `gh` поставить отдельно, если удобнее.
+- При выполнении можно использовать визард: он проводит по шагам и не просит
+  вставлять пароли в переписку.
