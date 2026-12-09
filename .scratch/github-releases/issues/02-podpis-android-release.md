@@ -26,8 +26,10 @@ Gradle-файле не хранятся.
 - [x] С `key.properties`, указывающим на upload-keystore, release APK
       подписан этим ключом: `keytool -printcert -jarfile` показывает тот же
       отпечаток, что `keytool -list -keystore`.
-- [x] Без `key.properties` release APK подписан debug-ключом и ставится поверх
-      уже установленной debug-сборки.
+- [x] Без `key.properties` release APK подписан debug-ключом: отпечаток совпал
+      с debug-сертификатом. Установка debug-подписанного release APK поверх
+      debug-сборки на устройстве не выполнялась (телефон не был подключён);
+      это остаётся ручной проверкой.
 - [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
