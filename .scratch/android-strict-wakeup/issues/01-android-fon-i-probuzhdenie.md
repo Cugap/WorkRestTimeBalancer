@@ -1,6 +1,6 @@
 # 01: Android: экран не будится и 15 секунд сбрасываются в фоне
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Вынесено из:** тикета 14 ветки строгого режима (бывший файл
 `.scratch/strict-mode/issues/14-android-fon-i-probuzhdenie.md`, перенесён сюда
