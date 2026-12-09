@@ -16,10 +16,6 @@
 .PARAMETER Arguments
     Arguments passed to the command as separate strings.
 
-.PARAMETER DiscardStderr
-    Do not capture stderr. Use when stderr is an expected channel (for example
-    `git ls-remote` probing for a missing tag) rather than part of the output.
-
 .OUTPUTS
     PSCustomObject with ExitCode and Output (stdout plus stderr as text).
 #>
@@ -30,22 +26,18 @@ function Invoke-NativeCommand {
         [string]$Command,
 
         [Parameter(Mandatory = $true)]
-        [string[]]$Arguments,
-
-        [switch]$DiscardStderr
+        [string[]]$Arguments
     )
 
     # Capture output while $ErrorActionPreference is 'Continue': under 'Stop'
     # Windows PowerShell 5.1 throws on redirected stderr even on success.
+    # stdout and stderr are always captured together; callers decide what the
+    # text means (for example, `git ls-remote --exit-code` returns 2 for a
+    # missing ref and its output is parsed line by line).
     $previousErrorActionPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        if ($DiscardStderr) {
-            $output = & $Command @Arguments 2>$null | Out-String
-        }
-        else {
-            $output = & $Command @Arguments 2>&1 | Out-String
-        }
+        $output = & $Command @Arguments 2>&1 | Out-String
         $exitCode = $LASTEXITCODE
     }
     finally {
