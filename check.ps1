@@ -21,6 +21,10 @@ $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
 
+# Обход stderr Windows PowerShell 5.1 общий с шагами workflow: одна реализация
+# на весь репозиторий.
+. (Join-Path $root '.github/scripts/Invoke-NativeCommand.ps1')
+
 # Пакеты и шаги проверки: у каждого пакета один инструмент и список команд.
 $packages = @(
     [pscustomobject]@{
@@ -88,27 +92,18 @@ function Invoke-CheckStep {
 
     Push-Location $Directory
     try {
-        # В Windows PowerShell 5.1 перенаправление stderr нативной команды
-        # при $ErrorActionPreference = 'Stop' превращается в исключение,
-        # даже если команда завершилась успешно. На время вызова собираем
-        # вывод в переменную, а результат проверяем по $LASTEXITCODE.
-        $previousErrorActionPreference = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            $output = & $Command @Arguments 2>&1
-            $exitCode = $LASTEXITCODE
-        }
-        finally {
-            $ErrorActionPreference = $previousErrorActionPreference
-        }
+        # Нативная команда запускается общим Invoke-NativeCommand: он собирает
+        # stdout и stderr и возвращает код, не превращая stderr в исключение
+        # при $ErrorActionPreference = 'Stop'.
+        $result = Invoke-NativeCommand -Command $Command -Arguments $Arguments
     }
     finally {
         Pop-Location
     }
 
-    if ($exitCode -ne 0) {
-        Write-CheckFailure -Package $Package -Command $Command -Arguments $Arguments -Output $output
-        exit $exitCode
+    if ($result.ExitCode -ne 0) {
+        Write-CheckFailure -Package $Package -Command $Command -Arguments $Arguments -Output $result.Output
+        exit $result.ExitCode
     }
 }
 

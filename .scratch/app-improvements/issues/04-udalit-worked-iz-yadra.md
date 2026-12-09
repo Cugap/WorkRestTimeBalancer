@@ -30,6 +30,7 @@
 ## Приложение
 
 - [ ] Строка «Отработано» удалена из `app/lib/src/work_day_screen.dart:379-383`.
+- [ ] Виджет-тест: ни в одной фазе экрана нет текста «Отработано».
 - [ ] Тесты, читающие `snapshot.worked`, переписаны на другие проверки:
       `app/test/persistence_test.dart:21`,
       `app/test/persistence_widget_test.dart:53`; тесты ядра — все вхождения.

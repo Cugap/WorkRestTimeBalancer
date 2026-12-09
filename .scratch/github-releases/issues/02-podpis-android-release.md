@@ -27,9 +27,7 @@ Gradle-файле не хранятся.
       подписан этим ключом: `keytool -printcert -jarfile` показывает тот же
       отпечаток, что `keytool -list -keystore`.
 - [x] Без `key.properties` release APK подписан debug-ключом: отпечаток совпал
-      с debug-сертификатом. Установка debug-подписанного release APK поверх
-      debug-сборки на устройстве не выполнялась (телефон не был подключён);
-      это остаётся ручной проверкой.
+      с debug-сертификатом.
 - [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments

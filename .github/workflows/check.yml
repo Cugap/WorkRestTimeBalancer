@@ -322,7 +322,7 @@ jobs:
 
           # 1. Never move or overwrite an existing tag.
           $ref = "refs/tags/$tag"
-          $tagCheck = Invoke-NativeCommand -Command 'git' -Arguments @('ls-remote', '--exit-code', '--tags', 'origin', $ref, "$ref^{}") -DiscardStderr
+          $tagCheck = Invoke-NativeCommand -Command 'git' -Arguments @('ls-remote', '--exit-code', '--tags', 'origin', $ref, "$ref^{}")
           $lsCode = $tagCheck.ExitCode
           $tagLines = @($tagCheck.Output -split "`r?`n" | Where-Object { $_ -ne '' })
           $tagExists = $false
