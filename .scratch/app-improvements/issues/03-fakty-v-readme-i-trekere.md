@@ -24,15 +24,26 @@
 трекер выдаёт непроверенное за проверенное. Ревью нашло это как
 несогласованности документации.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] README называет фактический label приложения.
-- [ ] README не утверждает, что проверка секретов — шаг 1.
-- [ ] В спеке релизов нет устаревшего `ready-for-human` у тикета 04.
-- [ ] В тикетах 02 и 05 чекбоксы соответствуют Comments; недоделанная проверка
+- [x] README называет фактический label приложения.
+- [x] README не утверждает, что проверка секретов — шаг 1.
+- [x] В спеке релизов нет устаревшего `ready-for-human` у тикета 04.
+- [x] В тикетах 02 и 05 чекбоксы соответствуют Comments; недоделанная проверка
       не отмечена как выполненная.
-- [ ] `.\check.ps1` проходит (изменения только в markdown).
+- [x] `.\check.ps1` проходит (изменения только в markdown).
 
 ## Comments
 
 - Закрытые спеки и тикеты MVP (`.scratch/mvp/`) не переписываются: это история.
+- 2026-12-09: факты сверены с `AndroidManifest.xml:17` (label
+  `work_rest_time_balancer`), `docs/agents/android-verification.md:4-5`,
+  `check.yml` (шаг 1 — checkout, шаг 2 — проверка секретов) и Comments тикетов
+  02 и 05.
+- `.\check.ps1` прошёл (`core: OK`, `app: OK`) в этом worktree на ветке тикета
+  с изолированным `PUB_CACHE`: общий pub-кэш машины содержит пустые каталоги
+  пакетов (`flutter_local_notifications_windows-3.1.1`,
+  `windows_file_picker-2.0.1`, `shared_preferences_windows-2.4.1`,
+  `path_provider_windows-2.3.0`, `jni-1.1.2`), из-за чего `flutter analyze`
+  падает без свежего кэша. Первый `pub get` со свежим кэшем упал на symlink
+  support (Developer Mode выключен), повторный запуск прошёл.
