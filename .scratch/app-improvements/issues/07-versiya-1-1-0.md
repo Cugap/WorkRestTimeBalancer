@@ -7,14 +7,17 @@
 изменение. После мержа автоматический Релиз должен выйти как
 `v1.1.0+build.<run_number>`.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `app/pubspec.yaml` содержит `version: 1.1.0+1`.
-- [ ] CI переопределяет номер сборки через `-BuildNumber`, суффикс `+1`
+- [x] `app/pubspec.yaml` содержит `version: 1.1.0+1`.
+- [x] CI переопределяет номер сборки через `-BuildNumber`, суффикс `+1`
       остаётся для локальных сборок.
-- [ ] `.\check.ps1` проходит.
+- [x] `.\check.ps1` проходит.
 
 ## Comments
 
 - Тег и имена файлов Релиза строятся из версии pubspec (ADR-0009); других
   правок версии не требуется.
+- 2026-12-09: версия поднята до `1.1.0+1`. CI (`.github/workflows/check.yml`)
+  берёт `1.1.0` из pubspec и передаёт `-BuildNumber ${{ github.run_number }}`
+  в `build.ps1`; `.\check.ps1` — `core: OK`, `app: OK`.
