@@ -44,7 +44,7 @@ void main() {
       );
     });
 
-    test('пока отдых предложен, ритм стоит на нуле', () {
+    test('пока отдых предложен, отсчёт до отдыха равен нулю', () {
       engine.startWorkDay(_at(9));
 
       final snapshot = engine.snapshot(_at(9, 30));

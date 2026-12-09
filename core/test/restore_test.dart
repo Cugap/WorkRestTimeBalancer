@@ -26,20 +26,24 @@ WorkDayEngine _restore(PersistedDocument document) =>
 
 void main() {
   group('восстановление рабочего дня', () {
-    test('идущий день продолжается с остатком окна и прежним ритмом', () {
-      final engine = WorkDayEngine(settings: _noRests);
-      engine.startWorkDay(_at(9));
+    test(
+      'идущий день продолжается с остатком окна и неизменным отсчётом до '
+      'отдыха',
+      () {
+        final engine = WorkDayEngine(settings: _noRests);
+        engine.startWorkDay(_at(9));
 
-      final restored = _restore(engine.document());
-      final snapshot = restored.snapshot(_at(10));
+        final restored = _restore(engine.document());
+        final snapshot = restored.snapshot(_at(10));
 
-      expect(snapshot.phase, WorkDayPhase.running);
-      expect(snapshot.untilNextRest, const Duration(hours: 3));
-      expect(snapshot.remainingInWorkWindow, const Duration(hours: 8));
-      expect(snapshot.startedAt, _at(9));
-      expect(snapshot.workWindowEndsAt, _at(18));
-      expect(snapshot.events, [WorkDayEvent.started(_at(9))]);
-    });
+        expect(snapshot.phase, WorkDayPhase.running);
+        expect(snapshot.untilNextRest, const Duration(hours: 3));
+        expect(snapshot.remainingInWorkWindow, const Duration(hours: 8));
+        expect(snapshot.startedAt, _at(9));
+        expect(snapshot.workWindowEndsAt, _at(18));
+        expect(snapshot.events, [WorkDayEvent.started(_at(9))]);
+      },
+    );
 
     test('день на паузе остаётся на паузе и не считает время', () {
       final engine = WorkDayEngine(settings: _noRests);
@@ -417,7 +421,9 @@ void main() {
       final backwards = engine.snapshot(_at(9, 5));
 
       expect(backwards.phase, WorkDayPhase.restOffered);
-      expect(backwards.untilNextRest, offered.untilNextRest);
+      // Наступившее предложение не отматывается в будущее: отсчёт до отдыха
+      // остаётся нулевым, а не возвращается к положительному остатку.
+      expect(backwards.untilNextRest, Duration.zero);
       expect(backwards.events, offered.events);
       expect(
         backwards.events.where(
