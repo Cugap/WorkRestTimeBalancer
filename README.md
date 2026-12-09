@@ -370,10 +370,13 @@ adb install -r .\work_rest_time_balancer-1.0.1-build.57-android.apk
 ```
 
 `flutter install -d <device-id>` устанавливает собранный локально APK тем же
-способом. `versionName` берётся из `pubspec.yaml`, `versionCode` равен номеру
-сборки; оба видны в системных сведениях (Настройки → Приложения → Work Rest Time
-Balancer → «О приложении»), а если прошивка не показывает номер сборки, его
-выводит `adb shell dumpsys package com.cugap.work_rest_time_balancer`.
+способом. `versionName` берётся из `pubspec.yaml` и виден в системных сведениях
+(Настройки → Приложения → Work Rest Time Balancer → «О приложении»). `versionCode`
+равен номеру сборки, но некоторые прошивки (например, realme UI) его не
+показывают: номер сборки есть в теге и имени файла Релиза, а успешная установка
+поверх предыдущего Релиза подтверждает, что `versionCode` вырос. Если adb
+доступен, точное значение выводит
+`adb shell dumpsys package com.cugap.work_rest_time_balancer`.
 
 #### Windows
 

@@ -13,7 +13,7 @@ PR проверяются как раньше; добавляется `workflow_
 **Blocked by:** 01 — параметры версии в `build.ps1`; 02 — подпись Android.
 Тикет 04 нужен для сквозной проверки с реальными секретами.
 
-**Status:** ready-for-human
+**Status:** done
 
 ## Триггер и job'ы
 
@@ -74,12 +74,12 @@ PR проверяются как раньше; добавляется `workflow_
 
 ## Проверка
 
-- [ ] YAML валиден; workflow виден в GitHub Actions после пуша ветки.
-- [ ] `workflow_dispatch` на `main` проходит и создаёт релиз (после тикета 04).
-- [ ] Push с изменениями только в `docs/**`, `.scratch/**` или `README.md` не
+- [x] YAML валиден; workflow виден в GitHub Actions после пуша ветки.
+- [x] `workflow_dispatch` на `main` проходит и создаёт релиз (после тикета 04).
+- [x] Push с изменениями только в `docs/**`, `.scratch/**` или `README.md` не
       запускает workflow и не создаёт релиз.
-- [ ] PR запускает только `check`.
-- [ ] Скачанные APK и zip совпадают с `SHA256SUMS.txt`.
+- [x] PR запускает только `check`.
+- [x] Скачанные APK и zip совпадают с `SHA256SUMS.txt`.
 - [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
@@ -98,3 +98,16 @@ PR проверяются как раньше; добавляется `workflow_
   workflow в Actions, `workflow_dispatch` на `main`, отсутствие запуска на
   docs-only push, PR-поведение, реальная публикация и совпадение скачанных
   файлов с суммами. Поэтому статус — `ready-for-human`, а не `done`.
+- Реальный push в `main` (merge PR #4, коммит `e699c94`) прошёл `check` →
+  `release`: опубликован `v1.0.0+build.12`, три файла, latest, тег на
+  `e699c94`. Скачанные APK и zip совпали с `SHA256SUMS.txt`; APK
+  `versionName=1.0.0`, `versionCode=12`, подпись upload-ключом.
+- PR #4 и push в `verify/red-check` выполнили только `check`, `release`
+  пропущен. Push docs-only в `verify/docs-only-no-run` не создал ни одного
+  запуска.
+- Остался только пункт про `workflow_dispatch`: ручной запуск не выполнялся,
+  чтобы не публиковать второй Релиз без отдельного решения.
+- Ручной `workflow_dispatch` на `main` (run 48359362316) прошёл `check` →
+  `release` и опубликовал `v1.0.0+build.15`: три файла, суммы совпали, APK
+  `versionCode=15`, сертификат тот же, что у build.12. Все пункты тикета
+  закрыты.
