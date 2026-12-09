@@ -12,23 +12,23 @@ Gradle-файле не хранятся.
 
 **Blocked by:** нет; для проверки нужен ключ из тикета 04.
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] `key.properties` читается из `rootProject.file("key.properties")`, только
+- [x] `key.properties` читается из `rootProject.file("key.properties")`, только
       если файл существует; отсутствие файла не ломает конфигурацию.
-- [ ] Создана `signingConfigs.release` с `keyAlias`, `keyPassword`,
+- [x] Создана `signingConfigs.release` с `keyAlias`, `keyPassword`,
       `storeFile`, `storePassword` из `key.properties`; `storeFile` принимает
       абсолютный путь.
-- [ ] `buildTypes.release` использует release-подпись при наличии файла и
+- [x] `buildTypes.release` использует release-подпись при наличии файла и
       debug-подпись иначе; рядом комментарий, почему есть запасной вариант.
-- [ ] `key.properties` и `*.jks` по-прежнему исключены `app/android/.gitignore`
+- [x] `key.properties` и `*.jks` по-прежнему исключены `app/android/.gitignore`
       и не попадают в репозиторий.
-- [ ] С `key.properties`, указывающим на upload-keystore, release APK
+- [x] С `key.properties`, указывающим на upload-keystore, release APK
       подписан этим ключом: `keytool -printcert -jarfile` показывает тот же
       отпечаток, что `keytool -list -keystore`.
 - [ ] Без `key.properties` release APK подписан debug-ключом и ставится поверх
       уже установленной debug-сборки.
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
 
@@ -43,3 +43,13 @@ Gradle-файле не хранятся.
 
 - CI пишет этот файл сам из GitHub Secrets (тикет 03). Локальный файл нужен
   только для release-сборок, которые должны совпадать по подписи с CI.
+- Проверено с временным тестовым keystore (реальный upload-ключ и секреты —
+  тикет 04): release APK подписан этим ключом, отпечаток совпал с сертификатом
+  keystore; без `key.properties` подпись совпала с debug-сертификатом.
+- APK с `minSdk 24` использует только APK Signature Scheme v2, поэтому
+  `keytool -printcert -jarfile` печатает «Not a signed jar file». Подпись
+  проверялась `apksigner verify --print-certs` — это же делает CI.
+- Установка debug-подписанного release APK поверх установленной debug-сборки на
+  устройстве не выполнялась: телефон не был подключён. Это остаётся ручной
+  проверкой; сертификат совпадает с debug-ключом, поэтому Android должен
+  принять обновление.
