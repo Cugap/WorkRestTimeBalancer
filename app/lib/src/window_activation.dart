@@ -9,8 +9,12 @@ import 'package:flutter/foundation.dart';
 /// идентификатором своего процесса.
 const String _windowClass = 'FLUTTER_RUNNER_WIN32_WINDOW';
 
-/// `SW_RESTORE`: развернуть свёрнутое окно, не меняя его размеров.
+/// `SW_RESTORE`: развернуть свёрнутое окно.
 const int _swRestore = 9;
+
+/// `SW_SHOW`: показать окно в текущем размещении. В отличие от `SW_RESTORE`
+/// не сбрасывает развёрнутое окно в обычный размер.
+const int _swShow = 5;
 
 /// `HWND_TOP`: поставить окно выше остальных обычных, но не topmost окон.
 const int _hwndTop = 0;
@@ -54,6 +58,8 @@ typedef _GetCurrentProcessIdNative = Uint32 Function();
 typedef _GetCurrentProcessIdDart = int Function();
 typedef _ShowWindowNative = Int32 Function(IntPtr window, Int32 command);
 typedef _ShowWindowDart = int Function(int window, int command);
+typedef _IsIconicNative = Int32 Function(IntPtr window);
+typedef _IsIconicDart = int Function(int window);
 typedef _SetForegroundWindowNative = Int32 Function(IntPtr window);
 typedef _SetForegroundWindowDart = int Function(int window);
 typedef _SetWindowPosNative = Int32 Function(
@@ -116,9 +122,16 @@ void activateAppWindow() {
     if (window == 0) {
       return;
     }
+    // Свёрнутое окно восстанавливаем, остальные показываем в текущем
+    // размещении. `SW_RESTORE` для развёрнутого окна вернул бы его в обычный
+    // размер — а строгое удержание должно сохранить то размещение, которое
+    // было до программного подъёма предложения.
+    final iconified = user32
+        .lookupFunction<_IsIconicNative, _IsIconicDart>('IsIconic')
+        .call(window);
     user32
         .lookupFunction<_ShowWindowNative, _ShowWindowDart>('ShowWindow')
-        .call(window, _swRestore);
+        .call(window, iconified != 0 ? _swRestore : _swShow);
     final raised = user32
         .lookupFunction<_SetWindowPosNative, _SetWindowPosDart>('SetWindowPos')
         .call(window, _hwndTop, 0, 0, 0, 0, _raiseWithoutResize);
