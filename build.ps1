@@ -104,6 +104,16 @@ Push-Location $appDir
 try {
     Invoke-Flutter -FlutterArguments @('pub', 'get')
 
+    # Параметры версии нужны CI, чтобы подставить версию из pubspec и
+    # монотонный номер сборки, не меняя pubspec.
+    $versionArguments = @()
+    if ($BuildName) {
+        $versionArguments += @('--build-name', $BuildName)
+    }
+    if ($BuildNumber) {
+        $versionArguments += @('--build-number', $BuildNumber)
+    }
+
     if ($Target -eq 'all' -or $Target -eq 'android') {
         $apkSourceDir = Join-Path $appDir 'build\app\outputs\flutter-apk'
 
@@ -113,15 +123,7 @@ try {
         }
 
         $apkArguments = @('build', 'apk', "--$mode")
-
-        # Параметры версии нужны CI, чтобы подставить версию из pubspec и
-        # монотонный номер сборки, не меняя pubspec.
-        if ($BuildName) {
-            $apkArguments += @('--build-name', $BuildName)
-        }
-        if ($BuildNumber) {
-            $apkArguments += @('--build-number', $BuildNumber)
-        }
+        $apkArguments += $versionArguments
 
         # На этой машине Gradle падает на инкрементальном Kotlin-кеше
         # (см. README, «Решение проблем»); собираем без него.
@@ -158,13 +160,7 @@ try {
 
     if ($Target -eq 'all' -or $Target -eq 'windows') {
         $windowsArguments = @('build', 'windows', "--$mode")
-
-        if ($BuildName) {
-            $windowsArguments += @('--build-name', $BuildName)
-        }
-        if ($BuildNumber) {
-            $windowsArguments += @('--build-number', $BuildNumber)
-        }
+        $windowsArguments += $versionArguments
 
         Invoke-Flutter -FlutterArguments $windowsArguments
 

@@ -55,7 +55,7 @@ PR проверяются как раньше; добавляется `workflow_
 - [ ] Если хотя бы один из секретов `ANDROID_KEYSTORE_BASE64`,
       `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
       `ANDROID_KEY_PASSWORD` пуст, job падает до сборки с понятным сообщением.
-- [ ] Значения секретов не печатаются в лог; keystore не попадает в артефакты.
+- [ ] Значения секретов не печатаются в лог; keystore не попадает в файлы Релиза.
 - [ ] Собранный APK подписан upload-ключом, а не debug-ключом (проверить
       `keytool -printcert -jarfile` или `apksigner verify --print-certs`).
 
