@@ -64,7 +64,6 @@ final class WorkDayState {
     this.postponesUsed = 0,
     List<Exercise> restExercises = const <Exercise>[],
     this.nextExerciseIndex = 0,
-    this.worked = Duration.zero,
   }) : restExercises = List.unmodifiable(restExercises);
 
   /// Последний момент, который движок уже видел. После восстановления он
@@ -94,9 +93,6 @@ final class WorkDayState {
   final List<Exercise> restExercises;
   final int nextExerciseIndex;
 
-  /// Отработанное время на момент [lastObservedAt], без идущего интервала.
-  final Duration worked;
-
   Map<String, Object?> toJson() => {
     'lastObservedAt': lastObservedAt?.toIso8601String(),
     'phase': phase.name,
@@ -122,7 +118,6 @@ final class WorkDayState {
       for (final exercise in restExercises) _exerciseToJson(exercise),
     ],
     'nextExerciseIndex': nextExerciseIndex,
-    'workedMs': worked.inMilliseconds,
   };
 
   @override
@@ -149,8 +144,7 @@ final class WorkDayState {
       other.workIntervalStartedAt == workIntervalStartedAt &&
       other.postponesUsed == postponesUsed &&
       _sameExercises(other.restExercises) &&
-      other.nextExerciseIndex == nextExerciseIndex &&
-      other.worked == worked;
+      other.nextExerciseIndex == nextExerciseIndex;
 
   @override
   int get hashCode => Object.hash(
@@ -173,7 +167,7 @@ final class WorkDayState {
     restStartedAt,
     restPlannedDuration,
     workIntervalStartedAt,
-    Object.hash(postponesUsed, restExercises.length, nextExerciseIndex, worked),
+    Object.hash(postponesUsed, restExercises.length, nextExerciseIndex),
   );
 
   bool _sameExercises(List<Exercise> other) {
@@ -214,7 +208,6 @@ final class WorkDayState {
         _exerciseFromJson(_map(item, 'restExercises[]')),
     ],
     nextExerciseIndex: _intOrNull(json, 'nextExerciseIndex') ?? 0,
-    worked: Duration(milliseconds: _intOrNull(json, 'workedMs') ?? 0),
   );
 }
 
