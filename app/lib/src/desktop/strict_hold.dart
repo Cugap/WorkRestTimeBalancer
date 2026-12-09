@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
+import '../latched_port.dart';
+
 /// Удержание окна во время строгого отдыха. Порт отделён от экранов, чтобы
 /// правило «когда держать» проверялось тестом, а платформа подменялась фейком.
 abstract interface class StrictHoldPort {
@@ -22,9 +24,15 @@ final class StrictHoldController {
 
   final StrictHoldPort _port;
 
-  /// Последнее запрошенное состояние. Начальное «не удерживаем» не
-  /// отправляется: приложение и так стартует без удержания.
-  bool _held = false;
+  /// Начальное «не удерживаем» не отправляется: приложение и так стартует
+  /// без удержания.
+  late final LatchedPort _latch = LatchedPort(
+    onSet: _port.setHold,
+    onError: (enabled, error) => debugPrint(
+      'strict hold: cannot ${enabled ? 'enter' : 'leave'}: $error',
+    ),
+    initial: false,
+  );
 
   /// Привести удержание к состоянию [snapshot]. Вызывается оболочкой на каждом
   /// тике строгого режима.
@@ -32,24 +40,10 @@ final class StrictHoldController {
     final desired =
         snapshot.settings.strictModeActive &&
         snapshot.phase == WorkDayPhase.resting;
-    return _apply(desired);
+    return _latch.set(desired);
   }
 
   /// Снять удержание, не дожидаясь снимка: выход из приложения или смена
   /// платформы. Повторный вызов ничего не отправляет.
-  Future<void> release() => _apply(false);
-
-  Future<void> _apply(bool desired) async {
-    if (_held == desired) {
-      return;
-    }
-    _held = desired;
-    try {
-      await _port.setHold(desired);
-    } on Object catch (error) {
-      debugPrint(
-        'strict hold: cannot ${desired ? 'enter' : 'leave'}: $error',
-      );
-    }
-  }
+  Future<void> release() => _latch.release();
 }

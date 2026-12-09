@@ -168,8 +168,7 @@ class _WorkDayScreenState extends State<WorkDayScreen>
           clock: widget.clock,
           onStateChanged: widget.onStateChanged,
           hold:
-              widget.strictHoldSupported &&
-              snapshot.settings.strictModeActive,
+              widget.strictHoldSupported && snapshot.settings.strictModeActive,
         ),
       ),
     );
@@ -199,53 +198,21 @@ class _WorkDayScreenState extends State<WorkDayScreen>
     }
   }
 
-  /// Доступы, которых не хватает действующему строгому режиму. Проверяются
-  /// только те, которые приложение умеет читать; автозапуск и показ на замке
-  /// остаются ручной проверкой.
-  List<_CapabilityProblem> _capabilityProblems(WorkDaySnapshot snapshot) {
+  /// Доступы, которых не хватает действующему строгому режиму. Список
+  /// собирает само состояние разрешений; экран только проверяет, нужно ли его
+  /// показывать.
+  List<CapabilityProblem> _capabilityProblems(WorkDaySnapshot snapshot) {
     final status = _reminderStatus;
-    if (status == null || !snapshot.settings.strictModeActive) {
-      return const <_CapabilityProblem>[];
-    }
     final source = widget.reminderStatus;
-    return [
-      if (!status.notificationsAllowed)
-        const _CapabilityProblem(
-          id: 'notifications',
-          title: 'Уведомления запрещены',
-          consequence:
-              'Напоминания не приходят, поэтому строгий режим не сможет '
-              'предложить отдых. Разрешите уведомления в настройках Android.',
-        ),
-      if (!status.exactAlarms)
-        _CapabilityProblem(
-          id: 'exactAlarms',
-          title: 'Нет точных будильников',
-          consequence:
-              'Система может задержать напоминание, и отдых начнётся не вовремя.',
-          request: source?.requestExactAlarms,
-        ),
-      if (status.fullScreenIntent == FullScreenIntentPermission.denied)
-        _CapabilityProblem(
-          id: 'fullScreenIntent',
-          title: 'Нет полноэкранных уведомлений',
-          consequence:
-              'Строгий режим не разбудит заблокированный экран: останется '
-              'только обычное уведомление.',
-          request: source?.requestFullScreenIntent,
-        ),
-      if (status.batteryOptimizationsIgnored == false)
-        const _CapabilityProblem(
-          id: 'battery',
-          title: 'Включена оптимизация батареи',
-          consequence:
-              'Система может заморозить приложение в фоне, и отдых не начнётся '
-              'сам. Отключите оптимизацию для приложения в настройках батареи.',
-        ),
-    ];
+    if (status == null ||
+        source == null ||
+        !snapshot.settings.strictModeActive) {
+      return const <CapabilityProblem>[];
+    }
+    return status.capabilityProblems(source);
   }
 
-  Future<void> _showCapabilityProblems(List<_CapabilityProblem> problems) {
+  Future<void> _showCapabilityProblems(List<CapabilityProblem> problems) {
     return showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -329,10 +296,7 @@ class _WorkDayScreenState extends State<WorkDayScreen>
               key: const ValueKey('strict-capability-warning'),
               onPressed: () => _showCapabilityProblems(problems),
               tooltip: 'Строгому режиму не хватает доступов',
-              icon: Icon(
-                Icons.warning_amber,
-                color: theme.colorScheme.error,
-              ),
+              icon: Icon(Icons.warning_amber, color: theme.colorScheme.error),
             ),
           TextButton.icon(
             key: const ValueKey('open-settings-screen'),
@@ -464,21 +428,4 @@ class _WorkDayScreenState extends State<WorkDayScreen>
       ),
     );
   }
-}
-
-/// Одна нехватка доступа: что не так, к чему приводит и как это исправить.
-final class _CapabilityProblem {
-  const _CapabilityProblem({
-    required this.id,
-    required this.title,
-    required this.consequence,
-    this.request,
-  });
-
-  final String id;
-  final String title;
-  final String consequence;
-
-  /// Запрос разрешения у системы; null — исправляется вручную.
-  final Future<ReminderStatus> Function()? request;
 }

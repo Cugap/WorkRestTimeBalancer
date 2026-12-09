@@ -23,13 +23,13 @@ import 'src/work_day_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Журнал диагностики читается до восстановления сессии: в нём должны
+  // Журнал диагностики читается до восстановления рабочего дня: в нём должны
   // остаться события прошлого запуска, даже если процесс потом заморозят.
   final diagnostics = DiagnosticsLog(store: PreferencesDiagnosticsStore());
   await diagnostics.load();
   diagnostics.record('приложение запущено');
-  // Напоминания инициализируются до восстановления сессии: первая же смена
-  // состояния передаёт ядру готовый порт.
+  // Напоминания инициализируются до восстановления рабочего дня: первая же
+  // смена состояния передаёт ядру готовый порт.
   final notifications = RestNotifications(diagnostics: diagnostics);
   await notifications.initialize();
   final session = await WorkDaySession.restore(
@@ -142,11 +142,12 @@ class _WorkRestAppState extends State<WorkRestApp> {
 
   /// Встроенная диагностика; null — журнал не передан (тесты).
   DiagnosticsController? _diagnostics;
-  bool _restScreenOpen = false;
 
-  /// Экран отдыха, открытый кнопкой главного экрана. У тикера свой счётчик
-  /// открытых экранов: главный экран не знает про `_restScreenOpen`.
-  bool _workDayRestScreenOpen = false;
+  /// Сколько экранов отдыха открыто: маршрут оболочки, уведомления или кнопки
+  /// главного экрана. Открытый экран тикер не дублирует.
+  int _openRestScreens = 0;
+
+  bool get _isRestScreenOpen => _openRestScreens > 0;
 
   Clock get _clock => widget.clock ?? _fallbackClock;
 
@@ -178,7 +179,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
       clock: _clock,
       onStateChanged: _onStateChanged,
       onOpenRestScreen: _openRestScreen,
-      isRestScreenOpen: () => _restScreenOpen || _workDayRestScreenOpen,
+      isRestScreenOpen: () => _isRestScreenOpen,
       holdPort: _windowHoldSupported ? _holdPort : null,
       holdsWindow: _windowHoldSupported,
       // Тикет 07: флаг «экран включён» следует за теми же переходами
@@ -385,7 +386,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
       }
       activateAppWindow();
     }
-    if (_restScreenOpen) {
+    if (_isRestScreenOpen) {
       return;
     }
     // Уведомление могло открыть экран раньше тикера: это предложение уже
@@ -395,7 +396,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
     if (!userInitiated) {
       activateAppWindow();
     }
-    _restScreenOpen = true;
+    _openRestScreens++;
     unawaited(
       navigator
           .push(
@@ -414,7 +415,9 @@ class _WorkRestAppState extends State<WorkRestApp> {
             ),
           )
           .whenComplete(() {
-            _restScreenOpen = false;
+            if (_openRestScreens > 0) {
+              _openRestScreens--;
+            }
             _syncKeepScreenOn();
           }),
     );
@@ -423,12 +426,14 @@ class _WorkRestAppState extends State<WorkRestApp> {
   /// Главный экран открыл свой маршрут отдыха: тикер не должен дублировать
   /// его и не должен переоткрывать закрытый экран в том же предложении.
   void _workDayRestScreenOpened() {
-    _workDayRestScreenOpen = true;
+    _openRestScreens++;
     _strictTicker.markCurrentOfferHandled();
   }
 
   void _workDayRestScreenClosed() {
-    _workDayRestScreenOpen = false;
+    if (_openRestScreens > 0) {
+      _openRestScreens--;
+    }
   }
 
   @override

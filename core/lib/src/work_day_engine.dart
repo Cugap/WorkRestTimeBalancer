@@ -1024,13 +1024,11 @@ final class WorkDayEngine {
     var at = _nextRestAt;
     var kind = _currentRestKind;
     Duration? duration;
-    for (final event in _events.reversed) {
-      if (event.type == WorkDayEventType.restOffered) {
-        at = event.at;
-        kind = event.restKind ?? kind;
-        duration = event.plannedDuration;
-        break;
-      }
+    final offer = findLatestRestOffered(_events);
+    if (offer != null) {
+      at = offer.event.at;
+      kind = offer.event.restKind ?? kind;
+      duration = offer.event.plannedDuration;
     }
     if (at == null || kind == null) {
       return;

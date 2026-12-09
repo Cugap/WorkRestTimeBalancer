@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:work_rest_core/work_rest_core.dart';
+
+import '../android/android_runner.dart';
+import '../latched_port.dart';
 
 /// Удержание экрана включённым: платформенный порт, который оболочка дёргает
 /// по фазе рабочего дня.
@@ -29,20 +31,14 @@ final class NoopKeepScreenOn implements KeepScreenOnPort {
 final class AndroidKeepScreenOn implements KeepScreenOnPort {
   const AndroidKeepScreenOn();
 
-  static const MethodChannel _channel = MethodChannel('work_rest/android');
+  static const AndroidRunner _runner = AndroidRunner();
 
   @override
   Future<void> setEnabled(bool enabled) async {
     if (defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
-    try {
-      await _channel.invokeMethod<void>('setKeepScreenOn', enabled);
-    } on MissingPluginException catch (error) {
-      debugPrint('strict mode: android channel unavailable: $error');
-    } on PlatformException catch (error) {
-      debugPrint('strict mode: android channel failed: $error');
-    }
+    await _runner.setKeepScreenOn(enabled);
   }
 }
 
@@ -57,8 +53,15 @@ final class KeepScreenOnController {
 
   final KeepScreenOnPort port;
 
-  /// Последнее запрошенное удержание; null — порт ещё не вызывали.
-  bool? _enabled;
+  /// Последнее решение хранит защёлка: порт зовётся только на переходах.
+  late final LatchedPort _latch = LatchedPort(
+    onSet: port.setEnabled,
+    onError: (enabled, error) => debugPrint(
+      enabled
+          ? 'strict mode: keep-screen-on failed: $error'
+          : 'strict mode: cannot release keep-screen-on: $error',
+    ),
+  );
 
   /// Действующий строгий режим удерживает экран только в предложении и во
   /// время отдыха; на паузе, в работе и после дня флаг снят.
@@ -68,32 +71,10 @@ final class KeepScreenOnController {
           snapshot.phase == WorkDayPhase.resting);
 
   /// Привести платформу к состоянию из снимка. Никогда не бросает.
-  Future<void> sync(WorkDaySnapshot snapshot) async {
-    final enabled = shouldHold(snapshot);
-    if (enabled == _enabled) {
-      return;
-    }
-    // Решение запоминаем до вызова: параллельная синхронизация не должна
-    // отправить то же состояние второй раз.
-    _enabled = enabled;
-    try {
-      await port.setEnabled(enabled);
-    } on Object catch (error) {
-      debugPrint('strict mode: keep-screen-on failed: $error');
-    }
-  }
+  Future<void> sync(WorkDaySnapshot snapshot) =>
+      _latch.set(shouldHold(snapshot));
 
   /// Снять удержание при уничтожении оболочки: процесс мог остаться с
   /// включённым флагом, если экран отдыха так и не закрылся.
-  Future<void> release() async {
-    if (_enabled != true) {
-      return;
-    }
-    _enabled = false;
-    try {
-      await port.setEnabled(false);
-    } on Object catch (error) {
-      debugPrint('strict mode: cannot release keep-screen-on: $error');
-    }
-  }
+  Future<void> release() => _latch.release();
 }

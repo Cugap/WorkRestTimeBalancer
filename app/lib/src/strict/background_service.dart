@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:work_rest_core/work_rest_core.dart';
+
+import '../android/android_runner.dart';
+import '../latched_port.dart';
 
 /// Держит процесс приложения живым, пока действует строгий режим.
 ///
@@ -27,26 +29,14 @@ final class NoopStrictBackground implements StrictBackgroundPort {
 final class AndroidStrictBackground implements StrictBackgroundPort {
   const AndroidStrictBackground();
 
-  static const MethodChannel _channel = MethodChannel('work_rest/android');
+  static const AndroidRunner _runner = AndroidRunner();
 
   @override
   Future<bool> setEnabled(bool enabled) async {
     if (defaultTargetPlatform != TargetPlatform.android) {
       return true;
     }
-    try {
-      return await _channel.invokeMethod<bool>(
-            'setStrictBackgroundService',
-            enabled,
-          ) ??
-          false;
-    } on MissingPluginException catch (error) {
-      debugPrint('strict mode: background channel unavailable: $error');
-      return false;
-    } on PlatformException catch (error) {
-      debugPrint('strict mode: background service failed: $error');
-      return false;
-    }
+    return _runner.setStrictBackgroundService(enabled);
   }
 }
 
@@ -64,8 +54,20 @@ final class StrictBackgroundController {
   /// Диагностика: удалось ли системе запустить сервис. Null — журнал не ведётся.
   final void Function(String message)? onDiagnostic;
 
-  /// Последнее решение; null — порт ещё не вызывали.
-  bool? _enabled;
+  /// Последнее решение хранит защёлка: порт зовётся только на переходах.
+  late final LatchedPort _latch = LatchedPort(
+    onSet: (enabled) async {
+      final started = await port.setEnabled(enabled);
+      onDiagnostic?.call(
+        'foreground-сервис ${enabled ? 'включён' : 'выключен'}: '
+        '${started ? 'да' : 'система отказала'}',
+      );
+    },
+    onError: (enabled, error) {
+      debugPrint('strict mode: background service failed: $error');
+      onDiagnostic?.call('foreground-сервис: ошибка $error');
+    },
+  );
 
   static bool shouldRun(WorkDaySnapshot snapshot) =>
       snapshot.settings.strictModeActive &&
@@ -78,37 +80,9 @@ final class StrictBackgroundController {
   /// [force] — повторить, даже если решение не изменилось: так оболочка
   /// повторяет запуск, который система запретила из фона, при возврате в
   /// приложение.
-  Future<void> sync(WorkDaySnapshot snapshot, {bool force = false}) async {
-    final enabled = shouldRun(snapshot);
-    if (!force && enabled == _enabled) {
-      return;
-    }
-    // Решение запоминаем до вызова: параллельные тики не должны запускать
-    // сервис повторно. Неудачный запуск повторит force при возврате.
-    _enabled = enabled;
-    try {
-      final started = await port.setEnabled(enabled);
-      onDiagnostic?.call(
-        'foreground-сервис ${enabled ? 'включён' : 'выключен'}: '
-        '${started ? 'да' : 'система отказала'}',
-      );
-    } on Object catch (error) {
-      debugPrint('strict mode: background service failed: $error');
-      onDiagnostic?.call('foreground-сервис: ошибка $error');
-    }
-  }
+  Future<void> sync(WorkDaySnapshot snapshot, {bool force = false}) =>
+      _latch.set(shouldRun(snapshot), force: force);
 
   /// Выключить сервис при уничтожении оболочки: процесс завершается.
-  Future<void> release() async {
-    if (_enabled != true) {
-      return;
-    }
-    _enabled = false;
-    try {
-      await port.setEnabled(false);
-      onDiagnostic?.call('foreground-сервис выключен при выходе');
-    } on Object catch (error) {
-      debugPrint('strict mode: cannot stop background service: $error');
-    }
-  }
+  Future<void> release() => _latch.release();
 }

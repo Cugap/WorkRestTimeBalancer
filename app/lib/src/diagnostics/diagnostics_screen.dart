@@ -77,9 +77,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Журнал скопирован')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Журнал скопирован')));
   }
 
   Future<void> _clearLog() async {
@@ -275,9 +274,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
 
   List<Widget> _permissionLines(ThemeData theme, ReminderStatus? status) {
     if (status == null) {
-      return [
-        _line(theme, 'Доступы: прочитать не удалось'),
-      ];
+      return [_line(theme, 'Доступы: прочитать не удалось')];
     }
     return [
       _line(
@@ -294,12 +291,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       ),
       _line(
         theme,
-        'Полноэкранные уведомления: '
-        '${switch (status.fullScreenIntent) {
-          FullScreenIntentPermission.granted => 'разрешены',
-          FullScreenIntentPermission.denied => 'запрещены',
-          FullScreenIntentPermission.unknown => 'неизвестно',
-        }}',
+        'Полноэкранные уведомления: ${status.fullScreenIntent.label}',
         key: const ValueKey('diagnostics-full-screen-intent'),
       ),
       _line(

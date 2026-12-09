@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
@@ -10,6 +7,7 @@ import 'diagnostics/diagnostics_controller.dart';
 import 'diagnostics/diagnostics_screen.dart';
 import 'labels.dart';
 import 'notifications/reminder_status.dart';
+import 'settings/reminder_permissions_section.dart';
 
 /// Поля экрана настроек. Ключи устойчивы: тесты ищут поля по ним, а не по
 /// текстам.
@@ -88,12 +86,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _minimizeToTray = false;
   bool _launchAtStartup = false;
   String? _desktopError;
-  ReminderStatus? _reminderStatus;
+
+  /// Секция разрешений перечитывает состояние после возврата из диагностики.
+  final GlobalKey<ReminderPermissionsSectionState> _permissionsKey =
+      GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    final settings = widget.engine.snapshot(widget.clock.now()).settings;
+    final settings = _currentSettings();
     _fill(settings);
     _currentViolation = settingsViolation(settings);
     _notificationsEnabled = settings.notificationsEnabled;
@@ -101,8 +102,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _strictMode = settings.strictMode;
     _minimizeToTray = settings.minimizeToTray;
     _launchAtStartup = settings.launchAtStartup;
-    unawaited(_refreshReminderStatus());
   }
+
+  RhythmSettings _settingsAt(DateTime now) =>
+      widget.engine.snapshot(now).settings;
+
+  RhythmSettings _currentSettings() => _settingsAt(widget.clock.now());
 
   /// Действующий строгий режим: без напоминаний он не действует, поэтому
   /// экран показывает не только сохранённый флаг, но и связку с ними.
@@ -174,7 +179,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     final now = widget.clock.now();
-    final current = widget.engine.snapshot(now).settings;
+    final current = _settingsAt(now);
     // Формой правятся только ритм и окно, поэтому остальные настройки
     // переносятся из действующих: иначе сохранение формы молча сбросило бы
     // трей и автозапуск.
@@ -211,7 +216,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case WorkDayCommandAccepted():
         // «По умолчанию» возвращает и настройки оболочки: трей включён,
         // автозапуск выключен — приводим систему к тому же состоянию сразу.
-        final settings = widget.engine.snapshot(now).settings;
+        final settings = _settingsAt(now);
         await widget.desktop?.setCloseToTray(settings.minimizeToTray);
         await widget.desktop?.setLaunchAtStartup(settings.launchAtStartup);
         if (!mounted) {
@@ -295,7 +300,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
         switch (widget.transfer.applyImport(widget.clock.now(), document)) {
           case WorkDayCommandAccepted():
-            var settings = widget.engine.snapshot(widget.clock.now()).settings;
+            var settings = _currentSettings();
             var traySatisfied = true;
             // Действующий строгий режим требует запущенного процесса: если
             // импорт его включил, сворачивание в трей применяется сразу.
@@ -371,7 +376,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// действующий режим, а он на Windows требует свёрнутого в трей окна.
   Future<void> _setNotificationsEnabled(bool value) async {
     final needTray = widget.desktop?.isSupported ?? false;
-    final current = widget.engine.snapshot(widget.clock.now()).settings;
+    final current = _currentSettings();
     if (value && current.strictMode) {
       final trayReady = await _ensureTrayForStrictMode(
         current.copyWith(notificationsEnabled: true),
@@ -468,10 +473,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // Включение режима включает и напоминания, поэтому требование трея
     // проверяется по настройкам, которые вот-вот станут действующими.
     final trayReady = await _ensureTrayForStrictMode(
-      widget.engine
-          .snapshot(widget.clock.now())
-          .settings
-          .copyWith(strictMode: true, notificationsEnabled: true),
+      _currentSettings().copyWith(strictMode: true, notificationsEnabled: true),
       failureText:
           'Система не разрешила свернуть окно в трей, '
           'поэтому строгий режим не включён',
@@ -543,7 +545,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     void Function() applyLocal,
   ) {
     final now = widget.clock.now();
-    final current = widget.engine.snapshot(now).settings;
+    final current = _settingsAt(now);
     switch (widget.engine.updateSettings(now, change(current))) {
       case WorkDayCommandAccepted():
         setState(() {
@@ -560,42 +562,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _refreshReminderStatus() async {
-    final source = widget.reminderStatus;
-    if (source == null) {
-      return;
-    }
-    final status = await source.read();
-    if (!mounted) {
-      return;
-    }
-    setState(() => _reminderStatus = status);
-  }
-
-  Future<void> _requestExactAlarms() async {
-    final source = widget.reminderStatus;
-    if (source == null) {
-      return;
-    }
-    final status = await source.requestExactAlarms();
-    if (!mounted) {
-      return;
-    }
-    setState(() => _reminderStatus = status);
-  }
-
-  Future<void> _requestFullScreenIntent() async {
-    final source = widget.reminderStatus;
-    if (source == null) {
-      return;
-    }
-    final status = await source.requestFullScreenIntent();
-    if (!mounted) {
-      return;
-    }
-    setState(() => _reminderStatus = status);
-  }
-
   Future<void> _openDiagnostics() async {
     final diagnostics = widget.diagnostics;
     if (diagnostics == null) {
@@ -606,9 +572,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (_) => DiagnosticsScreen(controller: diagnostics),
       ),
     );
-    if (mounted) {
-      await _refreshReminderStatus();
-    }
+    // Человек мог выдать разрешение, пока экран диагностики был открыт.
+    await _permissionsKey.currentState?.refresh();
   }
 
   _Field? _fieldFor(RejectionReason reason) => switch (reason) {
@@ -704,100 +669,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  /// Строки о разрешениях напоминаний: экран честно показывает, что точные
-  /// напоминания недоступны, и даёт попросить разрешение.
-  List<Widget> _reminderStatusChildren(ThemeData theme) {
-    final status = _reminderStatus;
-    if (widget.reminderStatus == null || status == null) {
-      return const <Widget>[];
-    }
-    return [
-      Text(
-        status.exactAlarms
-            ? 'Напоминания точные: система будит приложение в назначенную минуту'
-            : 'Напоминания неточные: нет разрешения на точные будильники, '
-                  'система может задержать их на несколько минут',
-        key: const ValueKey('settings-exact-alarms'),
-        style: theme.textTheme.bodyMedium,
-      ),
-      if (!status.notificationsAllowed) ...[
-        const SizedBox(height: 4),
-        Text(
-          'Уведомления приложения запрещены в системе',
-          key: const ValueKey('settings-notifications-blocked'),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.error,
-          ),
-        ),
-      ],
-      if (status.fullScreenIntent != FullScreenIntentPermission.unknown) ...[
-        const SizedBox(height: 4),
-        Text(
-          status.fullScreenIntent == FullScreenIntentPermission.granted
-              ? 'Строгий режим сможет разбудить заблокированный экран: '
-                    'разрешение на полноэкранные уведомления выдано'
-              : 'Строгий режим не сможет разбудить заблокированный экран: '
-                    'нет разрешения на полноэкранные уведомления',
-          key: const ValueKey('settings-full-screen-intent'),
-          style:
-              status.fullScreenIntent == FullScreenIntentPermission.granted
-              ? theme.textTheme.bodyMedium
-              : theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-        ),
-      ],
-      if (status.fullScreenIntent == FullScreenIntentPermission.denied) ...[
-        const SizedBox(height: 4),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const ValueKey('settings-request-full-screen-intent'),
-            onPressed: _requestFullScreenIntent,
-            child: const Text('Разрешить полноэкранные уведомления'),
-          ),
-        ),
-      ],
-      if (!status.exactAlarms) ...[
-        const SizedBox(height: 4),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const ValueKey('settings-request-exact-alarms'),
-            onPressed: _requestExactAlarms,
-            child: const Text('Разрешить точные напоминания'),
-          ),
-        ),
-      ],
-      if (status.batteryOptimizationsIgnored != null) ...[
-        const SizedBox(height: 4),
-        Text(
-          status.batteryOptimizationsIgnored!
-              ? 'Оптимизация батареи отключена: система не замораживает '
-                    'приложение в фоне'
-              : 'Оптимизация батареи включена: система может заморозить '
-                    'приложение в фоне, и отдых не начнётся сам. Настройки → '
-                    'Батарея → Без ограничений',
-          key: const ValueKey('settings-battery-optimization'),
-          style: status.batteryOptimizationsIgnored!
-              ? theme.textTheme.bodyMedium
-              : theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-        ),
-      ],
-      if (defaultTargetPlatform == TargetPlatform.android) ...[
-        const SizedBox(height: 4),
-        Text(
-          'На realme, Xiaomi и других прошивках отдельно разрешите автозапуск, '
-          'фоновую активность и показ уведомлений на экране блокировки.',
-          key: const ValueKey('settings-oem-background-hint'),
-          style: theme.textTheme.bodyMedium,
-        ),
-      ],
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -853,7 +724,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: _strictMode,
                   onChanged: _setStrictMode,
                 ),
-                ..._reminderStatusChildren(theme),
+                if (widget.reminderStatus != null)
+                  ReminderPermissionsSection(
+                    key: _permissionsKey,
+                    source: widget.reminderStatus!,
+                  ),
                 if (widget.diagnostics != null) ...[
                   const SizedBox(height: 8),
                   OutlinedButton.icon(

@@ -210,3 +210,20 @@ final class WorkDayEvent {
       '${plannedDuration == null ? '' : ', plan $plannedDuration'}'
       '${actualDuration == null ? '' : ', actual $actualDuration'})';
 }
+
+/// Последнее предложение отдыха в журнале и его индекс; null — предложений
+/// нет.
+///
+/// Один запрос для ядра и оболочки: ядро восстанавливает по нему показанное
+/// напоминание, а оболочка отличает одно предложение от другого, не повторяя
+/// поиск по журналу.
+({int index, WorkDayEvent event})? findLatestRestOffered(
+  List<WorkDayEvent> events,
+) {
+  for (var index = events.length - 1; index >= 0; index--) {
+    if (events[index].type == WorkDayEventType.restOffered) {
+      return (index: index, event: events[index]);
+    }
+  }
+  return null;
+}

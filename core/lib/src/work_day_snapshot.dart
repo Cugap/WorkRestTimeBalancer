@@ -101,4 +101,9 @@ final class WorkDaySnapshot {
 
   /// Журнал событий рабочего дня.
   final List<WorkDayEvent> events;
+
+  /// Последнее событие предложения отдыха и его индекс в журнале; null —
+  /// предложений не было.
+  ({int index, WorkDayEvent event})? get latestRestOffered =>
+      findLatestRestOffered(events);
 }

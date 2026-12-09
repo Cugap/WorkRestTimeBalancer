@@ -197,7 +197,7 @@ final class StrictModeTicker {
   /// а закрытый человеком не открывается повторно, пока отдых не предложат
   /// заново (например, после отложения).
   void _openOfferScreenIfNeeded(WorkDaySnapshot snapshot) {
-    final offer = _currentOffer(snapshot);
+    final offer = snapshot.latestRestOffered;
     if (offer == null) {
       return;
     }
@@ -236,20 +236,10 @@ final class StrictModeTicker {
 
   /// То же по уже взятому снимку: оболочка не берёт второй снимок ради метки.
   void markOfferHandled(WorkDaySnapshot snapshot) {
-    final offer = _currentOffer(snapshot);
+    final offer = snapshot.latestRestOffered;
     if (offer != null) {
       _handledOffer = offer;
     }
-  }
-
-  ({int index, WorkDayEvent event})? _currentOffer(WorkDaySnapshot snapshot) {
-    final events = snapshot.events;
-    for (var index = events.length - 1; index >= 0; index--) {
-      if (events[index].type == WorkDayEventType.restOffered) {
-        return (index: index, event: events[index]);
-      }
-    }
-    return null;
   }
 }
 

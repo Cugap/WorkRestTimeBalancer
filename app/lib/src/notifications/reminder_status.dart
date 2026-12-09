@@ -4,7 +4,36 @@
 /// [unknown] — платформа не знает такого разрешения (например, Windows) или
 /// прочитать его не удалось: экран настроек не показывает строку и ничего не
 /// обещает.
-enum FullScreenIntentPermission { unknown, granted, denied }
+enum FullScreenIntentPermission {
+  unknown('неизвестно'),
+  granted('разрешены'),
+  denied('запрещены');
+
+  const FullScreenIntentPermission(this.label);
+
+  /// Короткая подпись для диагностики.
+  final String label;
+
+  /// Платформа знает состояние разрешения.
+  bool get isKnown => this != unknown;
+
+  /// Разрешение выдано.
+  bool get isGranted => this == granted;
+
+  /// Разрешение запрещено: его можно попросить.
+  bool get isDenied => this == denied;
+
+  /// Объяснение для экрана настроек; null — состояние неизвестно.
+  String? get explanation => switch (this) {
+    unknown => null,
+    granted =>
+      'Строгий режим сможет разбудить заблокированный экран: '
+          'разрешение на полноэкранные уведомления выдано',
+    denied =>
+      'Строгий режим не сможет разбудить заблокированный экран: '
+          'нет разрешения на полноэкранные уведомления',
+  };
+}
 
 /// Разрешения, от которых зависят напоминания.
 ///
@@ -69,4 +98,65 @@ abstract interface class ReminderStatusSource {
   /// Попросить разрешение на полноэкранные уведомления: на Android без него
   /// строгий режим не разбудит заблокированный экран.
   Future<ReminderStatus> requestFullScreenIntent();
+}
+
+/// Доступ, которого не хватает действующему строгому режиму: что не так, к
+/// чему приводит и как это исправить.
+final class CapabilityProblem {
+  const CapabilityProblem({
+    required this.id,
+    required this.title,
+    required this.consequence,
+    this.request,
+  });
+
+  final String id;
+  final String title;
+  final String consequence;
+
+  /// Запрос разрешения у системы; null — исправляется вручную.
+  final Future<ReminderStatus> Function()? request;
+}
+
+/// Знание о нехватке доступов живёт рядом с самим состоянием разрешений, а не
+/// в экране: главный экран только показывает готовый список.
+extension ReminderStatusCapabilities on ReminderStatus {
+  /// Доступы, которых не хватает строгому режиму. Проверяются только те,
+  /// которые приложение умеет читать; автозапуск и показ на замке остаются
+  /// ручной проверкой.
+  List<CapabilityProblem> capabilityProblems(ReminderStatusSource source) => [
+    if (!notificationsAllowed)
+      const CapabilityProblem(
+        id: 'notifications',
+        title: 'Уведомления запрещены',
+        consequence:
+            'Напоминания не приходят, поэтому строгий режим не сможет '
+            'предложить отдых. Разрешите уведомления в настройках Android.',
+      ),
+    if (!exactAlarms)
+      CapabilityProblem(
+        id: 'exactAlarms',
+        title: 'Нет точных будильников',
+        consequence:
+            'Система может задержать напоминание, и отдых начнётся не вовремя.',
+        request: source.requestExactAlarms,
+      ),
+    if (fullScreenIntent.isDenied)
+      CapabilityProblem(
+        id: 'fullScreenIntent',
+        title: 'Нет полноэкранных уведомлений',
+        consequence:
+            'Строгий режим не разбудит заблокированный экран: останется '
+            'только обычное уведомление.',
+        request: source.requestFullScreenIntent,
+      ),
+    if (batteryOptimizationsIgnored == false)
+      const CapabilityProblem(
+        id: 'battery',
+        title: 'Включена оптимизация батареи',
+        consequence:
+            'Система может заморозить приложение в фоне, и отдых не начнётся '
+            'сам. Отключите оптимизацию для приложения в настройках батареи.',
+      ),
+  ];
 }
