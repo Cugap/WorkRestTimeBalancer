@@ -36,7 +36,6 @@ void main() {
 
       expect(snapshot.phase, WorkDayPhase.notStarted);
       expect(snapshot.availableCommands, [WorkDayCommand.start]);
-      expect(snapshot.worked, Duration.zero);
       expect(snapshot.remainingInWorkWindow, const Duration(hours: 9));
       expect(snapshot.events, isEmpty);
     });
@@ -55,7 +54,7 @@ void main() {
         WorkDayCommand.finish,
         WorkDayCommand.startMeal,
       ]);
-      expect(snapshot.worked, const Duration(minutes: 10));
+      expect(snapshot.untilNextRest, const Duration(hours: 3, minutes: 50));
       expect(
         snapshot.remainingInWorkWindow,
         const Duration(hours: 8, minutes: 50),
@@ -76,13 +75,13 @@ void main() {
       );
       final snapshot = engine.snapshot(clock.now);
       expect(snapshot.phase, WorkDayPhase.running);
-      expect(snapshot.worked, const Duration(minutes: 10));
+      expect(snapshot.untilNextRest, const Duration(hours: 3, minutes: 50));
       expect(snapshot.events, [WorkDayEvent.started(_at(9))]);
     });
   });
 
   group('пауза и возобновление', () {
-    test('пауза замораживает счёт рабочего времени', () {
+    test('пауза замораживает отсчёт до отдыха', () {
       engine.startWorkDay(clock.now);
       clock.advance(const Duration(minutes: 10));
 
@@ -95,14 +94,14 @@ void main() {
         WorkDayCommand.resume,
         WorkDayCommand.finish,
       ]);
-      expect(snapshot.worked, const Duration(minutes: 10));
+      expect(snapshot.untilNextRest, const Duration(hours: 3, minutes: 50));
       expect(snapshot.events, [
         WorkDayEvent.started(_at(9)),
         WorkDayEvent.paused(_at(9, 10)),
       ]);
     });
 
-    test('возобновление продолжает счёт без скачка', () {
+    test('возобновление продолжает отсчёт до отдыха', () {
       engine.startWorkDay(clock.now);
       clock.advance(const Duration(minutes: 10));
       engine.pause(clock.now);
@@ -113,7 +112,7 @@ void main() {
       final snapshot = engine.snapshot(clock.now);
 
       expect(snapshot.phase, WorkDayPhase.running);
-      expect(snapshot.worked, const Duration(minutes: 15));
+      expect(snapshot.untilNextRest, const Duration(hours: 3, minutes: 15));
       expect(snapshot.events, [
         WorkDayEvent.started(_at(9)),
         WorkDayEvent.paused(_at(9, 10)),
@@ -152,7 +151,6 @@ void main() {
       final snapshot = engine.snapshot(clock.now);
 
       expect(snapshot.phase, WorkDayPhase.finished);
-      expect(snapshot.worked, const Duration(hours: 9));
       expect(snapshot.finishedAt, _at(18));
       expect(snapshot.remainingInWorkWindow, Duration.zero);
       expect(snapshot.availableCommands, isEmpty);
@@ -184,7 +182,6 @@ void main() {
       final snapshot = engine.snapshot(clock.now);
 
       expect(snapshot.phase, WorkDayPhase.finished);
-      expect(snapshot.worked, const Duration(hours: 1));
       expect(snapshot.finishedAt, _at(18));
     });
 
@@ -238,7 +235,6 @@ void main() {
       final snapshot = engine.snapshot(clock.now);
 
       expect(snapshot.phase, WorkDayPhase.running);
-      expect(snapshot.worked, Duration.zero);
       expect(snapshot.remainingInWorkWindow, const Duration(hours: 7));
       expect(snapshot.events, [
         WorkDayEvent.started(_at(9)),
@@ -277,7 +273,7 @@ void main() {
   });
 
   group('ручное завершение', () {
-    test('завершение фиксирует отработанное время и фазу', () {
+    test('завершение фиксирует фазу и момент окончания', () {
       engine.startWorkDay(clock.now);
       clock.advance(const Duration(minutes: 10));
       engine.pause(clock.now);
@@ -291,7 +287,6 @@ void main() {
 
       expect(snapshot.phase, WorkDayPhase.finished);
       expect(snapshot.availableCommands, [WorkDayCommand.start]);
-      expect(snapshot.worked, const Duration(minutes: 15));
       expect(snapshot.finishedAt, _at(9, 35));
       expect(
         snapshot.remainingInWorkWindow,

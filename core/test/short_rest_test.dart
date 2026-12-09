@@ -44,13 +44,13 @@ void main() {
       );
     });
 
-    test('пока отдых предложен, время работы продолжает идти', () {
+    test('пока отдых предложен, отсчёт до отдыха равен нулю', () {
       engine.startWorkDay(_at(9));
 
       final snapshot = engine.snapshot(_at(9, 30));
 
       expect(snapshot.phase, WorkDayPhase.restOffered);
-      expect(snapshot.worked, const Duration(minutes: 30));
+      expect(snapshot.untilNextRest, Duration.zero);
     });
 
     test('предложение пишется в журнал один раз', () {
@@ -72,7 +72,6 @@ void main() {
       final snapshot = engine.snapshot(_at(10));
 
       expect(snapshot.phase, WorkDayPhase.restOffered);
-      expect(snapshot.worked, const Duration(hours: 1));
       expect(
         snapshot.events.where(
           (event) => event.type == WorkDayEventType.restOffered,
@@ -96,7 +95,6 @@ void main() {
       expect(started.untilNextRest, isNull);
       expect(started.nextRestAt, isNull);
       expect(started.workIntervalStartedAt, isNull);
-      expect(started.worked, const Duration(minutes: 27));
       expect(started.availableCommands, [
         WorkDayCommand.finishRest,
         WorkDayCommand.finish,
@@ -113,7 +111,6 @@ void main() {
       final oneMinuteLater = engine.snapshot(_at(9, 28));
 
       expect(oneMinuteLater.remainingRest, const Duration(minutes: 2));
-      expect(oneMinuteLater.worked, const Duration(minutes: 27));
     });
 
     test('отдых заканчивается сам и начинается новый интервал работы', () {
@@ -126,7 +123,6 @@ void main() {
       expect(afterRest.phase, WorkDayPhase.running);
       expect(afterRest.restKind, isNull);
       expect(afterRest.remainingRest, isNull);
-      expect(afterRest.worked, const Duration(minutes: 25));
       expect(afterRest.untilNextRest, const Duration(minutes: 25));
       expect(afterRest.nextRestAt, _at(9, 53));
       expect(afterRest.workIntervalStartedAt, _at(9, 28));
@@ -159,7 +155,6 @@ void main() {
       final snapshot = engine.snapshot(_at(9, 40));
 
       expect(snapshot.phase, WorkDayPhase.running);
-      expect(snapshot.worked, const Duration(minutes: 37));
       expect(snapshot.nextRestAt, _at(9, 53));
       expect(snapshot.untilNextRest, const Duration(minutes: 13));
     });
@@ -175,7 +170,6 @@ void main() {
       expect(snapshot.phase, WorkDayPhase.finished);
       expect(snapshot.remainingRest, isNull);
       expect(snapshot.restKind, isNull);
-      expect(snapshot.worked, const Duration(minutes: 25));
     });
   });
 
@@ -192,7 +186,6 @@ void main() {
       expect(snapshot.restKind, isNull);
       expect(snapshot.remainingRest, isNull);
       expect(snapshot.exercises, isEmpty);
-      expect(snapshot.worked, const Duration(minutes: 25));
       expect(snapshot.workIntervalStartedAt, _at(9, 26));
       expect(snapshot.nextRestAt, _at(9, 51));
       expect(snapshot.untilNextRest, const Duration(minutes: 25));
@@ -345,7 +338,6 @@ void main() {
       expect(snapshot.untilNextRest, const Duration(minutes: 25));
       expect(snapshot.nextRestAt, _at(9, 51));
       expect(snapshot.workIntervalStartedAt, _at(9, 26));
-      expect(snapshot.worked, const Duration(minutes: 26));
       expect(
         snapshot.events.last,
         WorkDayEvent.restSkipped(
@@ -481,7 +473,6 @@ void main() {
 
       expect(atWindowEnd.phase, WorkDayPhase.finished);
       expect(atWindowEnd.restKind, isNull);
-      expect(atWindowEnd.worked, const Duration(minutes: 20));
     });
 
     test('пауза может сдвинуть отдых за конец окна', () {
@@ -507,7 +498,6 @@ void main() {
 
       expect(afterRest.phase, WorkDayPhase.finished);
       expect(afterRest.finishedAt, _at(18));
-      expect(afterRest.worked, const Duration(minutes: 28));
       expect(afterRest.events, [
         WorkDayEvent.started(_at(17, 30)),
         WorkDayEvent.restOffered(

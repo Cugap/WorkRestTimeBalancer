@@ -153,7 +153,6 @@ final class WorkDayEngine {
   List<Exercise> _restExercises = const <Exercise>[];
   WorkDayEvent? _lastRestFinished;
   int _nextExerciseIndex = 0;
-  Duration _worked = Duration.zero;
   final List<WorkDayEvent> _events = <WorkDayEvent>[];
 
   /// Последний момент, который движок уже обработал. Нижняя граница времени:
@@ -236,7 +235,6 @@ final class WorkDayEngine {
     postponesUsed: _postponesUsed,
     restExercises: _restExercises,
     nextExerciseIndex: _nextExerciseIndex,
-    worked: _worked,
   );
 
   void _applyState(WorkDayState state) {
@@ -267,7 +265,6 @@ final class WorkDayEngine {
     _postponesUsed = state.postponesUsed;
     _restExercises = state.restExercises;
     _nextExerciseIndex = state.nextExerciseIndex;
-    _worked = state.worked;
     _lastObservedAt = state.lastObservedAt;
     _closedSince = state.lastObservedAt;
     _lastRestFinished = _lastRestFinishedInJournal();
@@ -323,7 +320,6 @@ final class WorkDayEngine {
     _workIntervalStartedAt = now;
     _pausedAt = null;
     _postponesUsed = 0;
-    _worked = Duration.zero;
     _events.add(WorkDayEvent.started(now));
     return const WorkDayCommandAccepted();
   }
@@ -376,7 +372,6 @@ final class WorkDayEngine {
     RestKind kind, {
     RestStartCause cause = RestStartCause.manual,
   }) {
-    _worked += now.difference(_runningSince!);
     _runningSince = null;
     _phase = WorkDayPhase.resting;
     _currentRestKind = kind;
@@ -538,7 +533,6 @@ final class WorkDayEngine {
       return WorkDayCommandRejected(rejection);
     }
 
-    _worked += now.difference(_runningSince!);
     _runningSince = null;
     _pausedAt = now;
     _phase = WorkDayPhase.paused;
@@ -613,7 +607,6 @@ final class WorkDayEngine {
     }
 
     if (_phase == WorkDayPhase.running) {
-      _worked += now.difference(_runningSince!);
       _runningSince = null;
     }
     _phase = WorkDayPhase.finished;
@@ -721,7 +714,6 @@ final class WorkDayEngine {
       phase: _visiblePhase,
       availableCommands: _availableCommands(now),
       settings: _settings,
-      worked: _workedAt(now),
       remainingInWorkWindow: _remainingInWorkWindow(now),
       startedAt: _startedAt,
       finishedAt: _finishedAt,
@@ -1235,7 +1227,6 @@ final class WorkDayEngine {
 
     _dismissOfferedReminder();
     if (_phase == WorkDayPhase.running) {
-      _worked += endsAt.difference(_runningSince!);
       _runningSince = null;
     }
     _phase = WorkDayPhase.finished;
@@ -1404,14 +1395,6 @@ final class WorkDayEngine {
   /// (предложенный обед начинается командой «начать отдых»).
   bool get _canStartMealManually =>
       !_mealTaken && _currentRestKind != RestKind.meal;
-
-  Duration _workedAt(DateTime now) {
-    final since = _runningSince;
-    if (_phase == WorkDayPhase.running && since != null) {
-      return _worked + now.difference(since);
-    }
-    return _worked;
-  }
 
   /// Взять упражнения для отдыха вида [kind]: сколько и каких решают набор и
   /// таблица вида отдыха, а курсор круга остаётся в состоянии движка, поэтому

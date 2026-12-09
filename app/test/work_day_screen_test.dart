@@ -82,6 +82,146 @@ void main() {
     expect(command(WorkDayCommand.start), findsOneWidget);
   });
 
+  testWidgets('ни в одной достижимой фазе экран не показывает «Отработано»', (
+    tester,
+  ) async {
+    // Приложение не наблюдает фактическую работу человека, поэтому показателя
+    // «Отработано» не должно быть ни в одной фазе (ADR-0011).
+    await pumpApp(tester);
+    expect(phase(WorkDayPhase.notStarted), findsOneWidget);
+    expect(find.textContaining('Отработано'), findsNothing);
+
+    await tapCommand(tester, WorkDayCommand.start);
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+    expect(find.textContaining('Отработано'), findsNothing);
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(find.textContaining('Отработано'), findsNothing);
+
+    await tapCommand(tester, WorkDayCommand.startRest);
+    expect(phase(WorkDayPhase.resting), findsOneWidget);
+    expect(find.textContaining('Отработано'), findsNothing);
+
+    clock.advance(const Duration(minutes: 3));
+    await tester.pump(const Duration(seconds: 1));
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+    expect(find.textContaining('Отработано'), findsNothing);
+
+    await tapCommand(tester, WorkDayCommand.pause);
+    expect(phase(WorkDayPhase.paused), findsOneWidget);
+    expect(find.textContaining('Отработано'), findsNothing);
+
+    await tapCommand(tester, WorkDayCommand.resume);
+    await tapCommand(tester, WorkDayCommand.finish);
+    expect(phase(WorkDayPhase.finished), findsOneWidget);
+    expect(find.textContaining('Отработано'), findsNothing);
+  });
+
+  testWidgets('в notStarted и finished остаток рабочего окна не показывается', (
+    tester,
+  ) async {
+    // Остаток окна относится к текущему дню, только пока день активен. В
+    // finished он тоже не ноль при ручном завершении, поэтому проверяем и
+    // значение из ядра: строка скрыта не из-за нуля.
+    await pumpApp(tester);
+    expect(phase(WorkDayPhase.notStarted), findsOneWidget);
+    expect(find.textContaining('До конца рабочего окна'), findsNothing);
+
+    await tapCommand(tester, WorkDayCommand.start);
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+    expect(
+      engine.snapshot(clock.now()).remainingInWorkWindow,
+      greaterThan(Duration.zero),
+    );
+
+    await tapCommand(tester, WorkDayCommand.finish);
+    expect(phase(WorkDayPhase.finished), findsOneWidget);
+    expect(
+      engine.snapshot(clock.now()).remainingInWorkWindow,
+      greaterThan(Duration.zero),
+    );
+    expect(find.textContaining('До конца рабочего окна'), findsNothing);
+  });
+
+  testWidgets('в активных фазах остаток рабочего окна показывается', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    expect(phase(WorkDayPhase.running), findsOneWidget);
+    expect(find.textContaining('До конца рабочего окна'), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.pause);
+    expect(phase(WorkDayPhase.paused), findsOneWidget);
+    expect(find.textContaining('До конца рабочего окна'), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.resume);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(find.textContaining('До конца рабочего окна'), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.startRest);
+    expect(phase(WorkDayPhase.resting), findsOneWidget);
+    expect(find.textContaining('До конца рабочего окна'), findsOneWidget);
+  });
+
+  testWidgets('в предложении отдыха отсчёт до следующего отдыха скрыт', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    // Ядро по-прежнему сообщает ноль, когда отдых уже предложен: строку
+    // скрывает только экран.
+    expect(engine.snapshot(clock.now()).untilNextRest, Duration.zero);
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsNothing);
+    expect(find.textContaining('До следующего отдыха'), findsNothing);
+  });
+
+  testWidgets('пока до отдыха есть время, строка показывается', (tester) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    expect(
+      engine.snapshot(clock.now()).untilNextRest,
+      greaterThan(Duration.zero),
+    );
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.pause);
+    expect(phase(WorkDayPhase.paused), findsOneWidget);
+    expect(
+      engine.snapshot(clock.now()).untilNextRest,
+      greaterThan(Duration.zero),
+    );
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
+  });
+
+  testWidgets('пауза в предложении отдыха не показывает нулевой отсчёт', (
+    tester,
+  ) async {
+    // Ожидающее предложение переживает паузу: ядро сообщает untilNextRest == 0
+    // и в фазе paused. Нулевой отсчёт — не ориентир, строка не должна
+    // возвращаться на экран.
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.pause);
+
+    expect(phase(WorkDayPhase.paused), findsOneWidget);
+    expect(engine.snapshot(clock.now()).untilNextRest, Duration.zero);
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsNothing);
+    expect(find.textContaining('До следующего отдыха'), findsNothing);
+  });
+
   testWidgets('тик экрана завершает день на конце рабочего окна', (
     tester,
   ) async {

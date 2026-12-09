@@ -26,20 +26,24 @@ WorkDayEngine _restore(PersistedDocument document) =>
 
 void main() {
   group('восстановление рабочего дня', () {
-    test('идущий день продолжается с остатком окна и накопленным временем', () {
-      final engine = WorkDayEngine(settings: _noRests);
-      engine.startWorkDay(_at(9));
+    test(
+      'идущий день продолжается с остатком окна и неизменным отсчётом до '
+      'отдыха',
+      () {
+        final engine = WorkDayEngine(settings: _noRests);
+        engine.startWorkDay(_at(9));
 
-      final restored = _restore(engine.document());
-      final snapshot = restored.snapshot(_at(10));
+        final restored = _restore(engine.document());
+        final snapshot = restored.snapshot(_at(10));
 
-      expect(snapshot.phase, WorkDayPhase.running);
-      expect(snapshot.worked, const Duration(hours: 1));
-      expect(snapshot.remainingInWorkWindow, const Duration(hours: 8));
-      expect(snapshot.startedAt, _at(9));
-      expect(snapshot.workWindowEndsAt, _at(18));
-      expect(snapshot.events, [WorkDayEvent.started(_at(9))]);
-    });
+        expect(snapshot.phase, WorkDayPhase.running);
+        expect(snapshot.untilNextRest, const Duration(hours: 3));
+        expect(snapshot.remainingInWorkWindow, const Duration(hours: 8));
+        expect(snapshot.startedAt, _at(9));
+        expect(snapshot.workWindowEndsAt, _at(18));
+        expect(snapshot.events, [WorkDayEvent.started(_at(9))]);
+      },
+    );
 
     test('день на паузе остаётся на паузе и не считает время', () {
       final engine = WorkDayEngine(settings: _noRests);
@@ -50,7 +54,7 @@ void main() {
       final snapshot = restored.snapshot(_at(11));
 
       expect(snapshot.phase, WorkDayPhase.paused);
-      expect(snapshot.worked, const Duration(minutes: 40));
+      expect(snapshot.untilNextRest, const Duration(hours: 3, minutes: 20));
       expect(snapshot.availableCommands, [
         WorkDayCommand.resume,
         WorkDayCommand.finish,
@@ -115,7 +119,7 @@ void main() {
       final afterRest = restored.snapshot(_at(9, 28));
 
       expect(afterRest.phase, WorkDayPhase.running);
-      expect(afterRest.worked, const Duration(minutes: 25));
+      expect(afterRest.untilNextRest, const Duration(minutes: 25));
       expect(
         afterRest.events.last,
         WorkDayEvent.restFinished(
@@ -264,7 +268,6 @@ void main() {
             plannedDuration: const Duration(minutes: 3),
           ),
         ]);
-        expect(snapshot.worked, const Duration(hours: 1));
       },
     );
 
@@ -329,7 +332,6 @@ void main() {
         ),
       ]);
       expect(snapshot.phase, WorkDayPhase.restOffered);
-      expect(snapshot.worked, const Duration(minutes: 57));
       expect(restored.startRest(_at(10, 1)), isA<WorkDayCommandAccepted>());
       expect(restored.snapshot(_at(10, 1)).phase, WorkDayPhase.resting);
     });
@@ -381,7 +383,6 @@ void main() {
 
       expect(snapshot.phase, WorkDayPhase.finished);
       expect(snapshot.finishedAt, _at(18));
-      expect(snapshot.worked, const Duration(minutes: 30));
       expect(snapshot.events, [
         WorkDayEvent.started(_at(17, 30)),
         WorkDayEvent.restSkipped(
@@ -420,7 +421,9 @@ void main() {
       final backwards = engine.snapshot(_at(9, 5));
 
       expect(backwards.phase, WorkDayPhase.restOffered);
-      expect(backwards.worked, offered.worked);
+      // Наступившее предложение не отматывается в будущее: отсчёт до отдыха
+      // остаётся нулевым, а не возвращается к положительному остатку.
+      expect(backwards.untilNextRest, Duration.zero);
       expect(backwards.events, offered.events);
       expect(
         backwards.events.where(
@@ -440,7 +443,7 @@ void main() {
       final snapshot = restored.snapshot(_at(8));
 
       expect(snapshot.phase, WorkDayPhase.running);
-      expect(snapshot.worked, const Duration(hours: 1));
+      expect(snapshot.untilNextRest, const Duration(hours: 3));
       expect(snapshot.events, saved);
     });
 

@@ -10,7 +10,6 @@ final class WorkDaySnapshot {
     required this.phase,
     required List<WorkDayCommand> availableCommands,
     required this.settings,
-    required this.worked,
     required this.remainingInWorkWindow,
     required this.remainingPostponements,
     required List<WorkDayEvent> events,
@@ -38,9 +37,6 @@ final class WorkDaySnapshot {
   /// Действующие настройки ритма и рабочего окна. Экран показывает их как есть
   /// и отправляет изменённые обратно в движок.
   final RhythmSettings settings;
-
-  /// Отработанное время внутри рабочего дня без пауз.
-  final Duration worked;
 
   /// Сколько осталось до конца рабочего окна; никогда не отрицательно.
   final Duration remainingInWorkWindow;

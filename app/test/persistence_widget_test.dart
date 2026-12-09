@@ -50,7 +50,11 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const ValueKey('command-pause')), findsOneWidget);
-    expect(restarted.engine.snapshot(_at(10)).worked, const Duration(hours: 1));
+    // День пережил перезапуск и догнал время: к 10:00 ритм уже предложил отдых.
+    expect(
+      restarted.engine.snapshot(_at(10)).phase,
+      WorkDayPhase.restOffered,
+    );
   });
 
   testWidgets('изменённые настройки переживают перезапуск', (tester) async {

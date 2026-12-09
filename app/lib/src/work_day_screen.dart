@@ -212,6 +212,16 @@ class _WorkDayScreenState extends State<WorkDayScreen>
     return status.capabilityProblems(source);
   }
 
+  /// Остаток рабочего окна показывается только у активного дня: до старта и
+  /// после завершения он не относится к текущему дню.
+  bool _showsWorkWindowRemaining(WorkDayPhase phase) => switch (phase) {
+    WorkDayPhase.running ||
+    WorkDayPhase.paused ||
+    WorkDayPhase.restOffered ||
+    WorkDayPhase.resting => true,
+    WorkDayPhase.notStarted || WorkDayPhase.finished => false,
+  };
+
   Future<void> _showCapabilityProblems(List<CapabilityProblem> problems) {
     return showDialog<void>(
       context: context,
@@ -350,7 +360,12 @@ class _WorkDayScreenState extends State<WorkDayScreen>
                   ),
                   const SizedBox(height: 16),
                 ],
-                if (snapshot.untilNextRest != null) ...[
+                // Ноль означает, что отдых уже предложен: отсчёт до него — не
+                // ориентир, а ложный ноль. Предложение переживает паузу, где
+                // фаза уже не restOffered, поэтому условие — положительный
+                // остаток, а не фаза.
+                if (snapshot.untilNextRest != null &&
+                    snapshot.untilNextRest! > Duration.zero) ...[
                   Text(
                     'До следующего отдыха: '
                     '${formatClock(snapshot.untilNextRest!)}',
@@ -370,17 +385,14 @@ class _WorkDayScreenState extends State<WorkDayScreen>
                   ),
                   const SizedBox(height: 8),
                 ],
-                Text(
-                  'До конца рабочего окна: '
-                  '${formatHoursMinutes(snapshot.remainingInWorkWindow)}',
-                  style: theme.textTheme.bodyLarge,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Отработано: '
-                  '${formatHoursMinutes(snapshot.worked)}',
-                  style: theme.textTheme.bodyLarge,
-                ),
+                // Остаток окна относится к текущему дню, только пока день
+                // активен: до старта и после завершения это не ориентир.
+                if (_showsWorkWindowRemaining(snapshot.phase))
+                  Text(
+                    'До конца рабочего окна: '
+                    '${formatHoursMinutes(snapshot.remainingInWorkWindow)}',
+                    style: theme.textTheme.bodyLarge,
+                  ),
                 const SizedBox(height: 32),
                 Wrap(
                   spacing: 12,
