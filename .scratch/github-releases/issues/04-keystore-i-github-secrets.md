@@ -29,14 +29,14 @@
 - [ ] `wrb-upload.jks` лежит в надёжном месте и имеет минимум два бэкапа в
       разных местах. Потеря ключа означает, что установленные копии нельзя
       обновить — только удалить и поставить заново.
-- [ ] В GitHub → Settings → Secrets and variables → Actions добавлены четыре
+- [x] В GitHub → Settings → Secrets and variables → Actions добавлены четыре
       секрета; `ANDROID_KEYSTORE_BASE64` — одна строка без переводов строк:
 
       ```powershell
       [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\wrb-upload.jks"))
       ```
 
-- [ ] Base64-строка из секрета при декодировании даёт файл с тем же SHA-256, что
+- [x] Base64-строка из секрета при декодировании даёт файл с тем же SHA-256, что
       исходный keystore.
 - [ ] (Опционально) В `app/android/key.properties` записаны пароли и
       `storeFile=C:/Users/<вы>/wrb-upload.jks`; локальная release-сборка
@@ -65,6 +65,16 @@
   можно сверить SHA-256 декодированного файла с указанным выше.
 - `git ls-files` не содержит `key.properties`, `*.jks` или `*.keystore`;
   `app/android/.gitignore` по-прежнему их исключает.
-- Осталось: сохранить пароли в менеджере секретов и записать alias (`upload`),
-  сделать минимум два бэкапа keystore, добавить четыре GitHub Secrets,
-  (опционально) завести локальный `app/android/key.properties`.
+- Осталось: подтвердить, что пароли сохранены в менеджере секретов, и сделать
+  минимум два бэкапа keystore; локальный `app/android/key.properties`
+  опционален. Четыре GitHub Secrets добавлены.
+- Четыре секрета добавлены через `gh secret set` (gh 2.106.1, аккаунт `Cugap`):
+  `ANDROID_KEYSTORE_BASE64` и `ANDROID_KEY_ALIAS=upload` — программно из файла,
+  пароли введены владельцем скрытым вводом. `gh secret list` подтверждает все
+  четыре имени.
+- Base64, отправленный в секрет, при декодировании даёт те же байты: SHA-256
+  совпал с keystore (`f2a9…a9e9`). GitHub не отдаёт значения секретов, поэтому
+  окончательное подтверждение — проверка подписи APK в job `release`.
+- Второго пароля при создании не было: keytool из JDK 17+ для PKCS#12 использует
+  пароль keystore и для ключа. Поэтому в `ANDROID_KEYSTORE_PASSWORD` и
+  `ANDROID_KEY_PASSWORD` записан один и тот же пароль.
