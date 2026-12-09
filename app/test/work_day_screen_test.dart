@@ -184,18 +184,42 @@ void main() {
     expect(find.textContaining('До следующего отдыха'), findsNothing);
   });
 
-  testWidgets('пока ядро сообщает время до отдыха, строка показывается', (
-    tester,
-  ) async {
+  testWidgets('пока до отдыха есть время, строка показывается', (tester) async {
     await pumpApp(tester);
     await tapCommand(tester, WorkDayCommand.start);
-    expect(engine.snapshot(clock.now()).untilNextRest, isNotNull);
+    expect(
+      engine.snapshot(clock.now()).untilNextRest,
+      greaterThan(Duration.zero),
+    );
     expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
 
     await tapCommand(tester, WorkDayCommand.pause);
     expect(phase(WorkDayPhase.paused), findsOneWidget);
-    expect(engine.snapshot(clock.now()).untilNextRest, isNotNull);
+    expect(
+      engine.snapshot(clock.now()).untilNextRest,
+      greaterThan(Duration.zero),
+    );
     expect(find.byKey(const ValueKey('next-rest-countdown')), findsOneWidget);
+  });
+
+  testWidgets('пауза в предложении отдыха не показывает нулевой отсчёт', (
+    tester,
+  ) async {
+    // Ожидающее предложение переживает паузу: ядро сообщает untilNextRest == 0
+    // и в фазе paused. Нулевой отсчёт — не ориентир, строка не должна
+    // возвращаться на экран.
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.pause);
+
+    expect(phase(WorkDayPhase.paused), findsOneWidget);
+    expect(engine.snapshot(clock.now()).untilNextRest, Duration.zero);
+    expect(find.byKey(const ValueKey('next-rest-countdown')), findsNothing);
+    expect(find.textContaining('До следующего отдыха'), findsNothing);
   });
 
   testWidgets('тик экрана завершает день на конце рабочего окна', (
