@@ -375,12 +375,6 @@ class _WorkDayScreenState extends State<WorkDayScreen>
                   '${formatHoursMinutes(snapshot.remainingInWorkWindow)}',
                   style: theme.textTheme.bodyLarge,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Отработано: '
-                  '${formatHoursMinutes(snapshot.worked)}',
-                  style: theme.textTheme.bodyLarge,
-                ),
                 const SizedBox(height: 32),
                 Wrap(
                   spacing: 12,

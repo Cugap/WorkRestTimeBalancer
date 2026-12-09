@@ -47,7 +47,6 @@ void main() {
 
       expect(postponed.phase, WorkDayPhase.running);
       expect(postponed.restKind, isNull);
-      expect(postponed.worked, const Duration(minutes: 25));
       expect(postponed.nextRestAt, _at(9, 30));
       expect(postponed.untilNextRest, const Duration(minutes: 5));
       expect(postponed.remainingPostponements, 1);
@@ -68,11 +67,9 @@ void main() {
       final countdown = engine.snapshot(_at(9, 29, 59));
       expect(countdown.phase, WorkDayPhase.running);
       expect(countdown.untilNextRest, const Duration(seconds: 1));
-      expect(countdown.worked, const Duration(minutes: 29, seconds: 59));
 
       final shown = engine.snapshot(_at(9, 30));
       expect(shown.phase, WorkDayPhase.restOffered);
-      expect(shown.worked, const Duration(minutes: 30));
       expect(shown.untilNextRest, Duration.zero);
       expect(shown.nextRestAt, isNull);
       expect(shown.remainingPostponements, 1);
@@ -132,7 +129,6 @@ void main() {
       final after = engine.snapshot(_at(9, 36));
 
       expect(after.phase, WorkDayPhase.restOffered);
-      expect(after.worked, const Duration(minutes: 36));
       expect(after.nextRestAt, isNull);
       expect(after.untilNextRest, Duration.zero);
       expect(after.remainingPostponements, 0);
@@ -284,7 +280,6 @@ void main() {
       final resumed = engine.snapshot(_at(9, 40));
 
       expect(resumed.phase, WorkDayPhase.running);
-      expect(resumed.worked, const Duration(minutes: 26));
       expect(resumed.nextRestAt, _at(9, 44));
       expect(resumed.untilNextRest, const Duration(minutes: 4));
       expect(resumed.remainingPostponements, 1);
@@ -312,7 +307,6 @@ void main() {
 
       expect(closed.phase, WorkDayPhase.finished);
       expect(closed.finishedAt, _at(18));
-      expect(closed.worked, const Duration(minutes: 30));
       expect(closed.restKind, isNull);
       expect(closed.remainingPostponements, 2);
       expect(closed.events, [

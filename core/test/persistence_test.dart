@@ -120,6 +120,29 @@ void main() {
       expect(restored.journal, source.journal);
     });
 
+    test('документ с workedMs читается, поле игнорируется', () {
+      // Документы, записанные до удаления показателя, содержат workedMs.
+      // Парсер обязан их прочитать, а новый документ — не писать это поле.
+      final json = _sampleDocument().toJson();
+      final day = json['day']! as Map<String, Object?>;
+      day['workedMs'] = const Duration(minutes: 30).inMilliseconds;
+
+      final restored = PersistedDocument.fromJsonString(jsonEncode(json));
+
+      expect(restored.day!.phase, WorkDayPhase.running);
+      expect(restored.day!.lastObservedAt, _at(9, 30));
+      expect(
+        (restored.toJson()['day']! as Map<String, Object?>).containsKey(
+          'workedMs',
+        ),
+        isFalse,
+        reason: 'показатель работы больше не пишется',
+      );
+
+      final engine = WorkDayEngine.restore(restored);
+      expect(engine.snapshot(_at(9, 35)).phase, WorkDayPhase.running);
+    });
+
     test('документ содержит явную версию формата', () {
       final json = _sampleDocument().toJson();
 

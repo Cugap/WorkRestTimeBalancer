@@ -18,7 +18,8 @@ void main() {
     expect(second.persistenceBlocked, isFalse);
     final snapshot = second.engine.snapshot(_at(9, 10));
     expect(snapshot.phase, WorkDayPhase.running);
-    expect(snapshot.worked, const Duration(minutes: 10));
+    // Ритм продолжается с прежнего места: следующий отдых всё ещё в 9:25.
+    expect(snapshot.untilNextRest, const Duration(minutes: 15));
     expect(snapshot.settings, RhythmSettings.defaults);
   });
 

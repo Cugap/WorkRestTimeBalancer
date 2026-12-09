@@ -131,7 +131,7 @@ void main() {
     final after = engine.snapshot(_at(9, 10));
     expect(after.phase, WorkDayPhase.running);
     expect(after.startedAt, before.startedAt);
-    expect(after.worked, before.worked);
+    expect(after.untilNextRest, before.untilNextRest);
     expect(after.settings.shortRestDuration, const Duration(minutes: 5));
   });
 

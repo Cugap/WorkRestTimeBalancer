@@ -83,7 +83,6 @@ void main() {
       expect(started.restKind, RestKind.short);
       expect(started.untilAutoStart, isNull);
       expect(started.remainingRest, const Duration(minutes: 3));
-      expect(started.worked, const Duration(minutes: 25, seconds: 15));
       expect(started.exercises, hasLength(1));
       expect(
         started.events.last,
@@ -111,10 +110,6 @@ void main() {
       expect(started.restDuration, const Duration(minutes: 10));
       expect(started.remainingRest, const Duration(minutes: 10));
       expect(started.exercises, hasLength(2));
-      expect(
-        started.worked,
-        const Duration(hours: 1, minutes: 30, seconds: 15),
-      );
       expect(
         started.events.last,
         WorkDayEvent.restStarted(
