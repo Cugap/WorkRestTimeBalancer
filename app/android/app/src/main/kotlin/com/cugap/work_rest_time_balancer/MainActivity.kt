@@ -157,7 +157,12 @@ class MainActivity : FlutterActivity() {
         playSound: Boolean,
     ): Boolean {
         val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // NEW_TASK обязателен для запуска Activity из уведомления, когда
+            // приложение в фоне; плагин получает его через
+            // getLaunchIntentForPackage, а свой Intent без него не поднимал окно.
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingFlags =
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
