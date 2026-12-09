@@ -4,6 +4,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:work_rest_core/work_rest_core.dart';
 
+import '../android/android_runner.dart';
 import 'reminder_status.dart';
 
 /// Канал уведомлений одного вида отдыха. Каналы неизменяемы после создания,
@@ -69,12 +70,60 @@ abstract interface class RestNotificationPlatform {
 
   Future<ReminderStatus> requestExactAlarms();
 
-  /// Отменить все ещё не показанные напоминания. Показанные остаются, пока
-  /// человек на них не ответит; снять одно показанное — [cancel].
-  Future<void> cancelAll();
+  /// Попросить разрешение на полноэкранные уведомления и вернуть обновлённое
+  /// состояние. На платформах без такого разрешения ничего не меняет.
+  Future<ReminderStatus> requestFullScreenIntent();
+
+  /// Отменить все ещё не показанные напоминания, кроме [keepId].
+  ///
+  /// Без [keepId] снимаются только ещё не показанные напоминания: доставленное
+  /// остаётся, пока человек на него не ответит. С [keepId] известные точки
+  /// раскладки отменяются по номерам, а [keepId] остаётся; показанные
+  /// уведомления остальных точек не трогаются — их снимает только ответ
+  /// человека или перезапуск приложения.
+  ///
+  /// [keepId] — напоминание о предложенном отдыхе: его будильник может
+  /// сработать в тот же миг, когда ядро заменяет раскладку пустой, и отменять
+  /// его нельзя — иначе уведомление о предложении теряется.
+  Future<void> cancelAll({int? keepId});
 
   /// Снять одно напоминание по номеру: показанное и ещё запланированное.
   Future<void> cancel({required int id});
+
+  /// Плагин инициализирован и готов планировать. Нужен диагностике: если
+  /// инициализация не удалась, ни одно напоминание не появится.
+  bool get isReady;
+
+  /// Запланированные этим запуском напоминания: номер и срок. Нужны
+  /// диагностике, чтобы видеть, что именно записано в системе.
+  Map<int, DateTime> get scheduledReminders;
+
+  /// Платформа умеет сама показать напоминание с полноэкранным намерением,
+  /// которое явно разрешает фоновый запуск Activity. Сейчас это Android:
+  /// запланированное уведомление после долгого фона не поднимает Activity.
+  bool get supportsNativeOffer;
+
+  /// Показать напоминание о предложении через раннер. Платформа сама создаёт
+  /// PendingIntent с разрешением фонового запуска и полноэкранным намерением.
+  Future<bool> showOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+  });
+
+  /// Запланировать тестовое напоминание через тот же нативный путь, что у
+  /// настоящего предложения. Нужно диагностике: иначе тест проверял бы другой
+  /// PendingIntent и не отличал ошибку ритма от ограничения прошивки.
+  Future<bool> scheduleTestOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+    required Duration delay,
+  });
 
   /// Запланировать одно напоминание. На Android режим точности выбирается
   /// здесь же: без разрешения на точные будильники напоминание планируется
@@ -101,6 +150,11 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
 
   final FlutterLocalNotificationsPlugin _plugin;
 
+  /// Канал Android-раннера: плагин уведомлений умеет только просить
+  /// full-screen intent, но не читать его состояние. Чтение и нативный показ
+  /// делают методы Activity.
+  static const AndroidRunner _androidRunner = AndroidRunner();
+
   /// Плагин инициализирован и готов планировать. На Windows `initialize`
   /// возвращает `false`, если не удалось зарегистрировать AUMID: без этого
   /// планирование бросает `StateError`, а приложение должно работать без
@@ -109,8 +163,61 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
 
   /// Запланированные этим запуском напоминания: идентификатор и срок. Нужны,
   /// чтобы на Windows отменять по одному и не снимать toast, который вот-вот
-  /// покажется.
+  /// покажется, а диагностике — чтобы показать фактическую раскладку.
   final Map<int, DateTime> _scheduled = <int, DateTime>{};
+
+  @override
+  bool get isReady => _ready;
+
+  @override
+  Map<int, DateTime> get scheduledReminders =>
+      Map<int, DateTime>.unmodifiable(_scheduled);
+
+  @override
+  bool get supportsNativeOffer =>
+      defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  Future<bool> showOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+  }) async {
+    if (!supportsNativeOffer) {
+      return false;
+    }
+    return _androidRunner.showOfferNotification(
+      id: id,
+      channelId: channelId,
+      title: title,
+      body: body,
+      playSound: playSound,
+    );
+  }
+
+  @override
+  Future<bool> scheduleTestOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+    required Duration delay,
+  }) async {
+    if (!supportsNativeOffer) {
+      return false;
+    }
+    return _androidRunner.scheduleTestOfferNotification(
+      id: id,
+      channelId: channelId,
+      title: title,
+      body: body,
+      playSound: playSound,
+      delay: delay,
+    );
+  }
 
   /// Напоминание с таким запасом до срока считается показывающимся: Windows
   /// доставляет запланированный toast в свою секунду, а раскладка пустеет в
@@ -176,24 +283,34 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
   }
 
   Future<void> _cancelShownExcept(int keepId) async {
-    List<ActiveNotification> shown;
-    try {
-      shown = await _plugin.getActiveNotifications();
-    } on PlatformException catch (error) {
-      debugPrint('rest reminders: platform error: $error');
-      return;
-    } on MissingPluginException catch (error) {
-      debugPrint('rest reminders: plugin missing: $error');
-      return;
-    } on UnimplementedError catch (error) {
-      debugPrint('rest reminders: not implemented: $error');
+    final shown = await _shownIds();
+    if (shown == null) {
       return;
     }
-    for (final notification in shown) {
-      final id = notification.id;
-      if (id != null && id != keepId) {
+    for (final id in shown) {
+      if (id != keepId) {
         await _cancelOne(id);
       }
+    }
+  }
+
+  /// Номера показанных уведомлений; null — прочитать не удалось.
+  Future<Set<int>?> _shownIds() async {
+    try {
+      final shown = await _plugin.getActiveNotifications();
+      return {
+        for (final notification in shown)
+          if (notification.id != null) notification.id!,
+      };
+    } on PlatformException catch (error) {
+      debugPrint('rest reminders: platform error: $error');
+      return null;
+    } on MissingPluginException catch (error) {
+      debugPrint('rest reminders: plugin missing: $error');
+      return null;
+    } on UnimplementedError catch (error) {
+      debugPrint('rest reminders: not implemented: $error');
+      return null;
     }
   }
 
@@ -239,10 +356,30 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
       return ReminderStatus(
         exactAlarms: await android.canScheduleExactNotifications() ?? false,
         notificationsAllowed: await android.areNotificationsEnabled() ?? true,
+        fullScreenIntent: await _readFullScreenIntent(),
+        batteryOptimizationsIgnored: await _readBatteryOptimizationsIgnored(),
       );
     }
+    // На других платформах понятия полноэкранных уведомлений нет: unknown
+    // означает «состояние неизвестно», а не «разрешено».
     return const ReminderStatus(exactAlarms: true, notificationsAllowed: true);
   }
+
+  /// Прочитать разрешение на полноэкранные уведомления. Плагин не отдаёт
+  /// геттер, читаем через канал раннера; ниже Android 14 раннер отвечает true.
+  Future<FullScreenIntentPermission> _readFullScreenIntent() async {
+    final allowed = await _androidRunner.canUseFullScreenIntent();
+    return switch (allowed) {
+      true => FullScreenIntentPermission.granted,
+      false => FullScreenIntentPermission.denied,
+      null => FullScreenIntentPermission.unknown,
+    };
+  }
+
+  /// Прочитать, отключена ли оптимизация батареи. Плагин уведомлений этого не
+  /// умеет, поэтому спрашиваем раннер; null — прочитать не удалось.
+  Future<bool?> _readBatteryOptimizationsIgnored() =>
+      _androidRunner.isIgnoringBatteryOptimizations();
 
   @override
   Future<ReminderStatus> requestPermissions() async {
@@ -252,9 +389,10 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
       if (!(await android.canScheduleExactNotifications() ?? false)) {
         await android.requestExactAlarmsPermission();
       }
-      // На Android 14+ полноэкранное намерение требует отдельного согласия;
-      // без него остаётся обычное heads-up напоминание.
-      await android.requestFullScreenIntentPermission();
+      // Полноэкранное намерение на Android 14+ требует отдельного согласия.
+      // Его спрашивает кнопка в настройках, а не запуск приложения: иначе
+      // системный экран открывался бы при каждом старте даже без строгого
+      // режима.
       return readStatus();
     }
     return readStatus();
@@ -266,15 +404,42 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     return readStatus();
   }
 
+  /// Плагин открывает системный экран разрешения; фактическое состояние
+  /// после запроса читается заново, потому что ответ плагина — не источник
+  /// истины на всех версиях Android.
   @override
-  Future<void> cancelAll() async {
+  Future<ReminderStatus> requestFullScreenIntent() async {
+    await _android?.requestFullScreenIntentPermission();
+    return readStatus();
+  }
+
+  @override
+  Future<void> cancelAll({int? keepId}) async {
     if (!_ready) {
       return;
     }
     final scheduled = Map<int, DateTime>.of(_scheduled);
     _scheduled.clear();
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      await _cancelWindows(scheduled);
+      // Windows доставляет toast в свою секунду, а раскладка пустеет ровно в
+      // момент доставки. Toast с наступившим сроком не отменяется: система
+      // покажет его и оставит в центре уведомлений.
+      await _cancelScheduledExcept(
+        scheduled,
+        keepId: keepId,
+        keepDueAt: DateTime.now().add(_dueWindow),
+      );
+      return;
+    }
+    if (keepId != null) {
+      // Раскладка заменяется ровно в момент, когда напоминание о предложении
+      // вот-вот сработает (в строгом режиме — в ту же секунду). Отменяем
+      // только остальные известные точки по номерам: общий
+      // cancelAllPendingNotifications снял бы и этот будильник, и уведомление
+      // о предложении потерялось бы. Показанные уведомления не трогаем: их
+      // снимает только ответ человека или перезапуск.
+      final shown = await _shownIds() ?? const <int>{};
+      await _cancelScheduledExcept(scheduled, keepId: keepId, skipIds: shown);
       return;
     }
     // Отменяются только ещё не показанные напоминания: доставленное
@@ -293,9 +458,7 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     }
   }
 
-  /// Снять одно напоминание по номеру.
-  ///
-  /// В отличие от [cancelAll], снимает и уже показанное уведомление: человек
+  /// Снять одно напоминание по номеру, включая уже показанное: человек
   /// ответил на отдых в приложении, и напоминание о нём больше не актуально.
   @override
   Future<void> cancel({required int id}) async {
@@ -318,18 +481,24 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     }
   }
 
-  /// Windows: отменить свои напоминания по одному.
+  /// Снять запланированные точки по номерам, кроме [keepId] и [skipIds].
   ///
-  /// `cancelAll` на Windows снимает и запланированные, и уже доставленные
-  /// toast'ы, а раскладка пустеет в тот же миг, когда отдых предлагается, то
-  /// есть ровно в момент доставки. Общий `cancelAll` успевал снять toast из
-  /// расписания до того, как система его покажет, и напоминание не видел никто.
-  /// Поэтому toast с наступившим сроком не отменяется: система покажет его и
-  /// оставит в центре уведомлений.
-  Future<void> _cancelWindows(Map<int, DateTime> scheduled) async {
-    final now = DateTime.now();
+  /// [keepDueAt] — не трогать точки, срок которых не позже этого момента:
+  /// Windows доставляет toast в свою секунду, а раскладка пустеет ровно в
+  /// момент доставки. Общий `cancelAll` успевал снять toast из расписания до
+  /// того, как система его покажет, и напоминание не видел никто. [skipIds] —
+  /// показанные уведомления: их снимает только ответ человека или перезапуск.
+  Future<void> _cancelScheduledExcept(
+    Map<int, DateTime> scheduled, {
+    int? keepId,
+    DateTime? keepDueAt,
+    Set<int> skipIds = const <int>{},
+  }) async {
     for (final entry in scheduled.entries) {
-      if (!entry.value.isAfter(now.add(_dueWindow))) {
+      if (entry.key == keepId || skipIds.contains(entry.key)) {
+        continue;
+      }
+      if (keepDueAt != null && !entry.value.isAfter(keepDueAt)) {
         continue;
       }
       await _cancelOne(entry.key);

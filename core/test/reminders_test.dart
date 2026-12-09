@@ -11,11 +11,15 @@ DateTime _at(int hour, [int minute = 0]) => DateTime(2026, 3, 4, hour, minute);
 final class RecordingReminderPort implements RestReminderPort {
   final List<RestReminder> planned = <RestReminder>[];
   final List<RestReminder> dismissed = <RestReminder>[];
+
+  /// Напоминание, которое последняя отмена попросила сохранить.
+  RestReminder? lastKept;
   int cancelAllCalls = 0;
 
   @override
-  Future<void> cancelAll() async {
+  Future<void> cancelAll({RestReminder? keep}) async {
     cancelAllCalls++;
+    lastKept = keep;
     planned.clear();
   }
 
@@ -35,7 +39,7 @@ final class FlakyReminderPort implements RestReminderPort {
   bool failing = true;
 
   @override
-  Future<void> cancelAll() async {
+  Future<void> cancelAll({RestReminder? keep}) async {
     if (failing) {
       throw StateError('platform is unavailable');
     }
@@ -217,8 +221,11 @@ void main() {
         final desk = ReminderDesk(reminderLimit: 2);
         await desk.at(_at(9), WorkDayCommand.start);
 
-        // Предложение уже на экране — напоминать о нём не нужно.
+        // Предложение уже на экране — напоминать о нём не нужно; обычный
+        // режим снимает запланированное напоминание, чтобы не дублировать
+        // экран.
         expect(await desk.at(_at(9, 25)), isEmpty);
+        expect(desk.port.lastKept, isNull);
 
         // Идущий отдых заканчивается сам, и ритм продолжается от его конца:
         // короткий отдых переносит ещё и счётчик длинного.
@@ -300,6 +307,28 @@ void main() {
         );
       },
     );
+
+    test('выключение напоминаний при предложении снимает его будильник', () async {
+      final desk = ReminderDesk(
+        reminderLimit: 2,
+        settings: const RhythmSettings(strictMode: true),
+      );
+      await desk.at(_at(9), WorkDayCommand.start);
+      await desk.at(_at(9, 25));
+      // Строгий режим удерживает будильник предложения...
+      expect(desk.port.lastKept, _short(_at(9, 25)));
+
+      // ...но без действующего строгого режима уведомление больше не нужно:
+      // напоминания выключены, и будильник снимается.
+      expect(
+        await desk.update(
+          _at(9, 26),
+          (settings) => settings.copyWith(notificationsEnabled: false),
+        ),
+        isEmpty,
+      );
+      expect(desk.port.lastKept, isNull);
+    });
 
     test('выключенный звук делает напоминания тихими', () async {
       final desk = ReminderDesk(reminderLimit: 2);

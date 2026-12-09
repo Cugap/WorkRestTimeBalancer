@@ -21,6 +21,9 @@ final class RhythmSettings {
     this.mealDuration = const Duration(minutes: 60),
     this.notificationsEnabled = true,
     this.soundEnabled = true,
+    // Строгий режим — исключение из ADR-0004 по явному выбору человека,
+    // поэтому по умолчанию он выключен.
+    this.strictMode = false,
     // Крестик закрывает приложение, пока человек сам не попросил трей: прятать
     // окно без его выбора — сюрприз, а не услуга.
     this.minimizeToTray = false,
@@ -87,6 +90,16 @@ final class RhythmSettings {
   /// Звук напоминаний включён. Ядро хранит только флаг.
   final bool soundEnabled;
 
+  /// Строгий режим включён: предложенный отдых начинается сам через 15 секунд,
+  /// а оболочка удерживает внимание на отдыхе. Сам флаг ничего не запускает —
+  /// правило автостарта живёт в движке (тикет 02).
+  final bool strictMode;
+
+  /// Действующий строгий режим: строгий режим — усиленное напоминание, поэтому
+  /// без включённых напоминаний он не действует. Им пользуются и ядро, и
+  /// оболочка.
+  bool get strictModeActive => strictMode && notificationsEnabled;
+
   /// Окно сворачивается в системный трей вместо закрытия. Ядро хранит только
   /// пользовательскую настройку: поведением окна управляет оболочка Windows.
   final bool minimizeToTray;
@@ -112,6 +125,7 @@ final class RhythmSettings {
     Duration? mealDuration,
     bool? notificationsEnabled,
     bool? soundEnabled,
+    bool? strictMode,
     bool? minimizeToTray,
     bool? launchAtStartup,
   }) => RhythmSettings(
@@ -125,6 +139,7 @@ final class RhythmSettings {
     mealDuration: mealDuration ?? this.mealDuration,
     notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
     soundEnabled: soundEnabled ?? this.soundEnabled,
+    strictMode: strictMode ?? this.strictMode,
     minimizeToTray: minimizeToTray ?? this.minimizeToTray,
     launchAtStartup: launchAtStartup ?? this.launchAtStartup,
   );
@@ -142,6 +157,7 @@ final class RhythmSettings {
       other.mealDuration == mealDuration &&
       other.notificationsEnabled == notificationsEnabled &&
       other.soundEnabled == soundEnabled &&
+      other.strictMode == strictMode &&
       other.minimizeToTray == minimizeToTray &&
       other.launchAtStartup == launchAtStartup;
 
@@ -157,6 +173,7 @@ final class RhythmSettings {
     mealDuration,
     notificationsEnabled,
     soundEnabled,
+    strictMode,
     minimizeToTray,
     launchAtStartup,
   );
@@ -168,5 +185,6 @@ final class RhythmSettings {
       'long $longRestInterval/$longRestDuration, '
       'meal $mealStart/$mealDuration, '
       'notifications $notificationsEnabled, sound $soundEnabled, '
-      'tray $minimizeToTray, autostart $launchAtStartup)';
+      'strict $strictMode, tray $minimizeToTray, '
+      'autostart $launchAtStartup)';
 }

@@ -56,6 +56,15 @@ class Win32Window {
   // напоминания продолжаются, а окно возвращается из трея.
   void SetCloseToTray(bool close_to_tray);
 
+  // Включить или снять удержание строгого отдыха: безрамочное окно на весь
+  // виртуальный рабочий стол поверх всех, закрытие и сворачивание
+  // перехватываются. Повторный вызов с тем же значением ничего не делает.
+  void SetStrictHold(bool strict_hold);
+
+  // Человек сам открыл приложение из трея: после следующего строгого отдыха
+  // окно останется на экране рабочего дня, а не вернётся в трей.
+  void MarkUserOpened();
+
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
 
@@ -67,6 +76,19 @@ class Win32Window {
                                  UINT const message,
                                  WPARAM const wparam,
                                  LPARAM const lparam) noexcept;
+
+  // Перехват сообщений, пока идёт удержание строгого отдыха. Возвращает true,
+  // если сообщение обработано и передавать его дальше (в том числе Flutter)
+  // не нужно. Вызывается и здесь, и в FlutterWindow::MessageHandler до Flutter:
+  // встроенный обработчик иначе забирает WM_CLOSE и завершает приложение.
+  bool HandleStrictHoldMessage(HWND window,
+                               UINT const message,
+                               WPARAM const wparam,
+                               LPARAM const lparam,
+                               LRESULT* result) noexcept;
+
+  // Удержание строгого отдыха включено.
+  bool strict_hold() const { return strict_hold_; }
 
   // Called when CreateAndShow is called, allowing subclass window-related
   // setup. Subclasses should return false if setup fails.
@@ -94,10 +116,38 @@ class Win32Window {
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
 
+  // Перевести окно в режим удержания и обратно. Сохраняют и возвращают
+  // размещение, стиль и видимость, поэтому вызываются только парой.
+  void EnterStrictHold(HWND window);
+  void ExitStrictHold(HWND window);
+
+  // Вернуть окно наверх, если человек переключился на другое приложение.
+  // Отказ Windows в активации не считается ошибкой.
+  static void RaiseStrictHoldWindow(HWND window);
+
+  // Растянуть Flutter-содержимое на клиентскую область после смены стиля.
+  void ResizeChildToClient(HWND window);
+
   bool quit_on_close_ = false;
 
   // Прятать окно вместо закрытия (настройка «сворачивать в трей»).
   bool close_to_tray_ = false;
+
+  // Окно было спрятано в трей и человек ещё не открыл его сам. Предложение
+  // строгого режима показывает окно, но не сбрасывает этот признак: после
+  // отдыха окно должно вернуться туда, где было до предложения.
+  bool tray_hidden_ = false;
+
+  // Удержание строгого отдыха включено: окно поверх всех, закрытие и
+  // сворачивание перехвачены.
+  bool strict_hold_ = false;
+
+  // Состояние окна до удержания: возвращается после отдыха.
+  WINDOWPLACEMENT saved_placement_ = {};
+  bool saved_placement_valid_ = false;
+  LONG_PTR saved_style_ = 0;
+  LONG_PTR saved_ex_style_ = 0;
+  bool saved_visible_ = false;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

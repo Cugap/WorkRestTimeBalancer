@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
+import 'package:work_rest_time_balancer/src/notifications/reminder_status.dart';
 import 'package:work_rest_time_balancer/src/notifications/rest_notifications.dart';
+import 'package:work_rest_time_balancer/src/rest_screen.dart';
 
 import 'fake_clock.dart';
 import 'fake_rest_notification_platform.dart';
@@ -277,4 +279,176 @@ void main() {
 
     expect(phase(WorkDayPhase.restOffered), findsOneWidget);
   });
+
+  testWidgets('в предложении строгого режима главный экран показывает отсчёт '
+      'до автостарта', (tester) async {
+    engine = WorkDayEngine(settings: const RhythmSettings(strictMode: true));
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    final strictCountdown = find.byKey(const ValueKey('strict-countdown'));
+    expect(strictCountdown, findsNothing);
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    // Маршрут, открытый тикером, строится следующим кадром.
+    await tester.pump();
+
+    // Строгий режим (тикет 06) сразу открывает экран отдыха. Закрываем его,
+    // чтобы проверить отсчёт на главном экране: закрытый в предложении экран
+    // тикер не переоткрывает.
+    if (find.byType(RestScreen).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('rest-screen-close')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(strictCountdown, findsOneWidget);
+    expect(find.text('Отдых начнётся через 15 секунд'), findsOneWidget);
+
+    clock.advance(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Отдых начнётся через 14 секунд'), findsOneWidget);
+
+    await tapCommand(tester, WorkDayCommand.startRest);
+
+    expect(phase(WorkDayPhase.resting), findsOneWidget);
+    expect(strictCountdown, findsNothing);
+  });
+
+  testWidgets('без строгого режима главный экран отсчёт автостарта не '
+      'показывает', (tester) async {
+    await pumpApp(tester);
+    await tapCommand(tester, WorkDayCommand.start);
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(phase(WorkDayPhase.restOffered), findsOneWidget);
+    expect(find.byKey(const ValueKey('strict-countdown')), findsNothing);
+  });
+
+  testWidgets('значок доступов показывает, чего не хватает строгому режиму', (
+    tester,
+  ) async {
+    final source = FakeReminderStatusSource(
+      const ReminderStatus(
+        exactAlarms: false,
+        notificationsAllowed: true,
+        fullScreenIntent: FullScreenIntentPermission.granted,
+        batteryOptimizationsIgnored: false,
+      ),
+    );
+    engine = WorkDayEngine(settings: const RhythmSettings(strictMode: true));
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, reminderStatus: source),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tapCommand(tester, WorkDayCommand.start);
+
+    final warning = find.byKey(const ValueKey('strict-capability-warning'));
+    expect(warning, findsOneWidget);
+
+    await tester.tap(warning);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Нет точных будильников'), findsOneWidget);
+    expect(find.textContaining('отдых начнётся не вовремя'), findsOneWidget);
+    expect(find.text('Включена оптимизация батареи'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('capability-request-exactAlarms')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(source.exactAlarmRequests, 1);
+  });
+
+  testWidgets('без нехватки доступов значок не показывается', (tester) async {
+    final source = FakeReminderStatusSource(
+      const ReminderStatus(
+        exactAlarms: true,
+        notificationsAllowed: true,
+        fullScreenIntent: FullScreenIntentPermission.granted,
+        batteryOptimizationsIgnored: true,
+      ),
+    );
+    engine = WorkDayEngine(settings: const RhythmSettings(strictMode: true));
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, reminderStatus: source),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tapCommand(tester, WorkDayCommand.start);
+
+    expect(
+      find.byKey(const ValueKey('strict-capability-warning')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('без строгого режима значок доступов не показывается', (
+    tester,
+  ) async {
+    final source = FakeReminderStatusSource(
+      const ReminderStatus(
+        exactAlarms: false,
+        notificationsAllowed: true,
+        batteryOptimizationsIgnored: false,
+      ),
+    );
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, reminderStatus: source),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tapCommand(tester, WorkDayCommand.start);
+
+    expect(
+      find.byKey(const ValueKey('strict-capability-warning')),
+      findsNothing,
+    );
+  });
+}
+
+/// Источник доступов для виджетов главного экрана.
+final class FakeReminderStatusSource implements ReminderStatusSource {
+  FakeReminderStatusSource(this.status);
+
+  ReminderStatus status;
+  int exactAlarmRequests = 0;
+  int fullScreenIntentRequests = 0;
+
+  @override
+  Future<ReminderStatus> read() async => status;
+
+  @override
+  Future<ReminderStatus> requestExactAlarms() async {
+    exactAlarmRequests++;
+    status = ReminderStatus(
+      exactAlarms: true,
+      notificationsAllowed: status.notificationsAllowed,
+      fullScreenIntent: status.fullScreenIntent,
+      batteryOptimizationsIgnored: status.batteryOptimizationsIgnored,
+    );
+    return status;
+  }
+
+  @override
+  Future<ReminderStatus> requestFullScreenIntent() async {
+    fullScreenIntentRequests++;
+    status = ReminderStatus(
+      exactAlarms: status.exactAlarms,
+      notificationsAllowed: status.notificationsAllowed,
+      fullScreenIntent: FullScreenIntentPermission.granted,
+      batteryOptimizationsIgnored: status.batteryOptimizationsIgnored,
+    );
+    return status;
+  }
 }

@@ -40,8 +40,70 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  Future<void> openRestScreen(WidgetTester tester) =>
-      tap(tester, key('open-rest-screen'));
+  Future<void> openRestScreen(WidgetTester tester) async {
+    // Строгий режим (тикет 06) открывает экран отдыха сам, как только отдых
+    // предложен. Маршрут строится следующим кадром; если он уже есть, кнопку
+    // на главном экране под ним нажимать нельзя.
+    await tester.pump();
+    if (find.byType(RestScreen).evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 1));
+      return;
+    }
+    await tap(tester, key('open-rest-screen'));
+  }
+
+  /// Довести движок до идущего отдыха: предложение через 25 минут и ручной
+  /// старт.
+  void startResting() {
+    engine.startWorkDay(clock.now());
+    clock.advance(const Duration(minutes: 25));
+    engine.snapshot(clock.now());
+    expect(engine.startRest(clock.now()), isA<WorkDayCommandAccepted>());
+  }
+
+  /// Показать экран отдыха поверх простого экрана: системному возврату есть
+  /// куда закрывать маршрут.
+  Future<void> pumpRestScreen(WidgetTester tester, {required bool hold}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                key: const ValueKey('open-rest-screen-under-test'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        RestScreen(engine: engine, clock: clock, hold: hold),
+                  ),
+                ),
+                child: const Text('Открыть экран отдыха'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(key('open-rest-screen-under-test'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  /// Дать маршруту завершить анимацию закрытия: тикер анимации начинает
+  /// движение только на следующем кадре, поэтому нужны два кадра со временем.
+  Future<void> completeRouteAnimation(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  /// Системный/жестовый возврат: оболочка спрашивает навигатор через
+  /// `maybePop`, учитывающий запрет экрана.
+  Future<void> systemBack(WidgetTester tester) async {
+    await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+    await completeRouteAnimation(tester);
+  }
 
   testWidgets('предложение отдыха открывается на полном экране', (
     tester,
@@ -170,29 +232,30 @@ void main() {
     expect(key('rest-command-finishRest'), findsOneWidget);
   });
 
-  testWidgets('«Закончить сейчас» досрочно завершает отдых и возвращает к работе', (
-    tester,
-  ) async {
-    await pumpApp(tester);
-    await offerRest(tester);
-    await openRestScreen(tester);
-    await tap(tester, key('rest-command-startRest'));
+  testWidgets(
+    '«Закончить сейчас» досрочно завершает отдых и возвращает к работе',
+    (tester) async {
+      await pumpApp(tester);
+      await offerRest(tester);
+      await openRestScreen(tester);
+      await tap(tester, key('rest-command-startRest'));
 
-    clock.advance(const Duration(minutes: 1));
-    await tester.pump(const Duration(seconds: 1));
-    await tap(tester, key('rest-command-finishRest'));
+      clock.advance(const Duration(minutes: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tap(tester, key('rest-command-finishRest'));
 
-    final snapshot = engine.snapshot(clock.now());
-    expect(snapshot.phase, WorkDayPhase.running);
-    expect(snapshot.workIntervalStartedAt, clock.now());
-    expect(snapshot.nextRestAt, clock.now().add(const Duration(minutes: 25)));
-    expect(
-      snapshot.lastRestFinished?.restFinishReason,
-      RestFinishReason.early,
-    );
-    expect(find.byType(RestScreen), findsNothing);
-    expect(phase(WorkDayPhase.running), findsOneWidget);
-  });
+      final snapshot = engine.snapshot(clock.now());
+      expect(snapshot.phase, WorkDayPhase.running);
+      expect(snapshot.workIntervalStartedAt, clock.now());
+      expect(snapshot.nextRestAt, clock.now().add(const Duration(minutes: 25)));
+      expect(
+        snapshot.lastRestFinished?.restFinishReason,
+        RestFinishReason.early,
+      );
+      expect(find.byType(RestScreen), findsNothing);
+      expect(phase(WorkDayPhase.running), findsOneWidget);
+    },
+  );
 
   testWidgets('закрытие экрана не прерывает отдых, повторное открытие '
       'возвращает к нему', (tester) async {
@@ -222,5 +285,136 @@ void main() {
     expect(snapshot.remainingRest, const Duration(minutes: 2));
     expect(key('rest-screen-countdown'), findsOneWidget);
     expect(find.byKey(ValueKey('exercise-${exercise.id}')), findsOneWidget);
+  });
+
+  testWidgets('в предложении строгого режима экран отдыха показывает отсчёт '
+      'до автостарта', (tester) async {
+    engine = WorkDayEngine(settings: const RhythmSettings(strictMode: true));
+    await pumpApp(tester);
+    await offerRest(tester);
+    await openRestScreen(tester);
+
+    expect(key('rest-screen-strict-mode'), findsOneWidget);
+    expect(find.text('Строгий режим'), findsOneWidget);
+    expect(key('rest-screen-strict-countdown'), findsOneWidget);
+    expect(find.text('Отдых начнётся через 15 секунд'), findsOneWidget);
+
+    clock.advance(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Отдых начнётся через 14 секунд'), findsOneWidget);
+  });
+
+  testWidgets('через 15 секунд строгий отдых начинается сам, экран переходит '
+      'к идущему отдыху', (tester) async {
+    engine = WorkDayEngine(settings: const RhythmSettings(strictMode: true));
+    await pumpApp(tester);
+    await offerRest(tester);
+    await openRestScreen(tester);
+
+    clock.advance(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 1));
+
+    final snapshot = engine.snapshot(clock.now());
+    expect(snapshot.phase, WorkDayPhase.resting);
+    expect(snapshot.events.last.restStartCause, RestStartCause.strict);
+    expect(find.byType(RestScreen), findsOneWidget);
+    expect(key('rest-screen-strict-mode'), findsNothing);
+    expect(key('rest-screen-strict-countdown'), findsNothing);
+    expect(key('rest-screen-countdown'), findsOneWidget);
+    expect(key('rest-command-finishRest'), findsOneWidget);
+  });
+
+  testWidgets('без действующего строгого режима экран отдыха отсчёт не '
+      'показывает', (tester) async {
+    await pumpApp(tester);
+    await offerRest(tester);
+    await openRestScreen(tester);
+
+    expect(key('rest-screen-strict-mode'), findsNothing);
+    expect(key('rest-screen-strict-countdown'), findsNothing);
+  });
+
+  testWidgets('при выключенных напоминаниях строгий режим не действует и '
+      'отсчёта нет', (tester) async {
+    engine = WorkDayEngine(
+      settings: const RhythmSettings(
+        strictMode: true,
+        notificationsEnabled: false,
+      ),
+    );
+    await pumpApp(tester);
+    await offerRest(tester);
+    await openRestScreen(tester);
+
+    expect(key('rest-screen-strict-mode'), findsNothing);
+    expect(key('rest-screen-strict-countdown'), findsNothing);
+  });
+
+  testWidgets('удержанный отдых нельзя закрыть крестиком или системным '
+      'возвратом', (tester) async {
+    startResting();
+    await pumpRestScreen(tester, hold: true);
+
+    expect(find.byType(RestScreen), findsOneWidget);
+    expect(key('rest-screen-close'), findsNothing);
+    // AppBar не должен подставить и стрелку «назад» вместо крестика.
+    expect(find.byType(BackButton), findsNothing);
+
+    await systemBack(tester);
+
+    expect(find.byType(RestScreen), findsOneWidget);
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.resting);
+  });
+
+  testWidgets('«Закончить сейчас» работает в удержанном отдыхе и возвращает к '
+      'работе', (tester) async {
+    startResting();
+    await pumpRestScreen(tester, hold: true);
+
+    await tester.tap(key('rest-command-finishRest'));
+    await completeRouteAnimation(tester);
+
+    expect(find.byType(RestScreen), findsNothing);
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.running);
+    expect(key('open-rest-screen-under-test'), findsOneWidget);
+  });
+
+  testWidgets('автоматический конец удержанного отдыха сам закрывает экран', (
+    tester,
+  ) async {
+    startResting();
+    await pumpRestScreen(tester, hold: true);
+
+    clock.advance(const Duration(minutes: 3));
+    await tester.pump(const Duration(seconds: 1));
+    await completeRouteAnimation(tester);
+
+    expect(find.byType(RestScreen), findsNothing);
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.running);
+  });
+
+  testWidgets('без удержания крестик и системный возврат закрывают экран', (
+    tester,
+  ) async {
+    startResting();
+    await pumpRestScreen(tester, hold: false);
+
+    expect(key('rest-screen-close'), findsOneWidget);
+    await tester.tap(key('rest-screen-close'));
+    await completeRouteAnimation(tester);
+
+    expect(find.byType(RestScreen), findsNothing);
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.resting);
+
+    await tester.tap(key('open-rest-screen-under-test'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(RestScreen), findsOneWidget);
+
+    await systemBack(tester);
+
+    expect(find.byType(RestScreen), findsNothing);
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.resting);
   });
 }

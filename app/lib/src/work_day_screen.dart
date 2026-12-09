@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
 import 'clock.dart';
+import 'diagnostics/diagnostics_controller.dart';
 import 'labels.dart';
 import 'desktop/desktop_shell.dart';
 import 'notifications/reminder_status.dart';
@@ -19,8 +21,12 @@ class WorkDayScreen extends StatefulWidget {
     required this.clock,
     required this.transfer,
     this.onStateChanged,
+    this.onRestScreenOpened,
+    this.onRestScreenClosed,
     this.reminderStatus,
     this.desktop,
+    this.strictHoldSupported = false,
+    this.diagnostics,
   });
 
   final WorkDayEngine engine;
@@ -33,12 +39,29 @@ class WorkDayScreen extends StatefulWidget {
   /// сохраняет документ ядра. Экран о хранилище ничего не знает.
   final VoidCallback? onStateChanged;
 
+  /// Экран отдыха открыт этим маршрутом: оболочка перестаёт считать, что его
+  /// нужно открыть тикером, и не переоткрывает его после закрытия.
+  final VoidCallback? onRestScreenOpened;
+
+  /// Маршрут экрана отдыха закрыт. Оболочка снова считает экран закрытым и
+  /// сверяет удержание экрана с новой фазой, даже если отдых закончился сам
+  /// и команд не было.
+  final VoidCallback? onRestScreenClosed;
+
   /// Источник состояния разрешений напоминаний: экран настроек показывает его
   /// как есть. Null — платформа без напоминаний.
   final ReminderStatusSource? reminderStatus;
 
   /// Возможности Windows: трей и автозапуск. Null — платформа без них.
   final DesktopPreferences? desktop;
+
+  /// Платформа удерживает окно на строгом отдыхе (Windows). Тогда экран,
+  /// открытый при действующем строгом режиме, блокирует закрытие, пока идёт
+  /// отдых.
+  final bool strictHoldSupported;
+
+  /// Встроенная диагностика напоминаний; null — экран настроек без неё.
+  final DiagnosticsController? diagnostics;
 
   @override
   State<WorkDayScreen> createState() => _WorkDayScreenState();
@@ -49,11 +72,45 @@ class _WorkDayScreenState extends State<WorkDayScreen>
   late WorkDaySnapshot _snapshot;
   RejectionReason? _rejection;
 
+  /// Разрешения и доступы напоминаний на момент последнего чтения.
+  ReminderStatus? _reminderStatus;
+  late final AppLifecycleListener _capabilityLifecycle;
+
   @override
   void initState() {
     _snapshot = widget.engine.snapshot(widget.clock.now());
     _seenEvents = _snapshot.events.length;
     super.initState();
+    // Возврат из системных настроек — повод перечитать доступы: человек мог
+    // выдать разрешение, пока приложение было в фоне.
+    _capabilityLifecycle = AppLifecycleListener(
+      onResume: () => unawaited(_loadReminderStatus()),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_loadReminderStatus());
+    });
+  }
+
+  @override
+  void dispose() {
+    _capabilityLifecycle.dispose();
+    super.dispose();
+  }
+
+  /// Прочитать доступы напоминаний: они нужны значку на главном экране.
+  Future<void> _loadReminderStatus() async {
+    final source = widget.reminderStatus;
+    if (source == null) {
+      return;
+    }
+    try {
+      final status = await source.read();
+      if (mounted) {
+        setState(() => _reminderStatus = status);
+      }
+    } on Object catch (error) {
+      debugPrint('work day: cannot read reminder status: $error');
+    }
   }
 
   /// Сколько событий журнала уже сохранено: тик, дописавший событие, просит
@@ -98,18 +155,27 @@ class _WorkDayScreenState extends State<WorkDayScreen>
   }
 
   Future<void> _openRestScreen() async {
+    // Свежий снимок: настройка могла включиться, пока экран показывал старые
+    // данные. Признак удержания относится ко всему строгому предложению и
+    // отдыху, а не только к идущему отдыху: экран, открытый в предложении,
+    // станет удержанным, когда автостарт начнёт отдых.
+    final snapshot = widget.engine.snapshot(widget.clock.now());
+    widget.onRestScreenOpened?.call();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => RestScreen(
           engine: widget.engine,
           clock: widget.clock,
           onStateChanged: widget.onStateChanged,
+          hold:
+              widget.strictHoldSupported && snapshot.settings.strictModeActive,
         ),
       ),
     );
     if (mounted) {
       refresh();
     }
+    widget.onRestScreenClosed?.call();
   }
 
   Future<void> _openSettingsScreen() async {
@@ -122,11 +188,96 @@ class _WorkDayScreenState extends State<WorkDayScreen>
           onStateChanged: widget.onStateChanged,
           reminderStatus: widget.reminderStatus,
           desktop: widget.desktop,
+          diagnostics: widget.diagnostics,
         ),
       ),
     );
     if (mounted) {
       refresh();
+      unawaited(_loadReminderStatus());
+    }
+  }
+
+  /// Доступы, которых не хватает действующему строгому режиму. Список
+  /// собирает само состояние разрешений; экран только проверяет, нужно ли его
+  /// показывать.
+  List<CapabilityProblem> _capabilityProblems(WorkDaySnapshot snapshot) {
+    final status = _reminderStatus;
+    final source = widget.reminderStatus;
+    if (status == null ||
+        source == null ||
+        !snapshot.settings.strictModeActive) {
+      return const <CapabilityProblem>[];
+    }
+    return status.capabilityProblems(source);
+  }
+
+  Future<void> _showCapabilityProblems(List<CapabilityProblem> problems) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          title: const Text('Строгому режиму не хватает доступов'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final problem in problems) ...[
+                  Text(problem.title, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 4),
+                  Text(problem.consequence, style: theme.textTheme.bodyMedium),
+                  if (problem.request != null) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        key: ValueKey('capability-request-${problem.id}'),
+                        onPressed: () {
+                          Navigator.of(dialogContext).pop();
+                          unawaited(_requestCapability(problem.request!));
+                        },
+                        child: const Text('Разрешить'),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                ],
+                if (defaultTargetPlatform == TargetPlatform.android) ...[
+                  const Divider(),
+                  const Text(
+                    'Если разрешения выданы, проверьте на телефоне автозапуск и '
+                    'фоновую активность, показ уведомлений на экране блокировки '
+                    'и оптимизацию батареи: на realme, Xiaomi и других '
+                    'прошивках это отдельные настройки.',
+                    key: ValueKey('capability-oem-hint'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Закрыть'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _requestCapability(
+    Future<ReminderStatus> Function() request,
+  ) async {
+    try {
+      final status = await request();
+      if (mounted) {
+        setState(() => _reminderStatus = status);
+      }
+    } on Object catch (error) {
+      debugPrint('work day: cannot request capability: $error');
     }
   }
 
@@ -134,11 +285,19 @@ class _WorkDayScreenState extends State<WorkDayScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final snapshot = _snapshot;
+    final problems = _capabilityProblems(snapshot);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Рабочий день'),
         actions: [
+          if (problems.isNotEmpty)
+            IconButton(
+              key: const ValueKey('strict-capability-warning'),
+              onPressed: () => _showCapabilityProblems(problems),
+              tooltip: 'Строгому режиму не хватает доступов',
+              icon: Icon(Icons.warning_amber, color: theme.colorScheme.error),
+            ),
           TextButton.icon(
             key: const ValueKey('open-settings-screen'),
             onPressed: _openSettingsScreen,
@@ -167,6 +326,17 @@ class _WorkDayScreenState extends State<WorkDayScreen>
                     restKindLabel(snapshot.restKind!),
                     key: const ValueKey('rest-kind'),
                     style: theme.textTheme.titleMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+                if (snapshot.untilAutoStart != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    strictAutoStartText(snapshot.untilAutoStart!),
+                    key: const ValueKey('strict-countdown'),
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                 ],

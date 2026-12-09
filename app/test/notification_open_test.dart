@@ -94,6 +94,30 @@ void main() {
     expect(find.byType(RestScreen), findsNothing);
   });
 
+  testWidgets('строгий режим показывает предложение нативно', (tester) async {
+    engine = WorkDayEngine(
+      settings: const RhythmSettings(strictMode: true),
+      reminders: notifications,
+    );
+    await pumpApp(tester);
+    await tester.tap(key('command-start'));
+    await tester.pump();
+    final offered = platform.scheduled.firstWhere(
+      (notification) => notification.at == DateTime(2026, 3, 4, 9, 25),
+    );
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
+    // Раскладка при предложении сохраняет его будильник, чтобы он не пропал
+    // до показа; затем раннер заменяет его своим уведомлением с явным
+    // разрешением фонового запуска Activity.
+    expect(platform.lastCancelAllKeepId, offered.id);
+    expect(platform.shownOffers.single.id, offered.id);
+    expect(platform.scheduled, isEmpty);
+  });
+
   testWidgets('ответ на отдых в приложении снимает показанное напоминание', (
     tester,
   ) async {

@@ -24,6 +24,24 @@ final class SentNotification {
   final String payload;
 }
 
+/// Напоминание, показанное раннером нативно, в обход запланированного
+/// уведомления.
+final class ShownOffer {
+  const ShownOffer({
+    required this.id,
+    required this.channelId,
+    required this.title,
+    required this.body,
+    required this.playSound,
+  });
+
+  final int id;
+  final String channelId;
+  final String title;
+  final String body;
+  final bool playSound;
+}
+
 /// Платформа напоминаний, которая запоминает вызовы вместо системных
 /// уведомлений. Нажатие и холодный запуск моделируются вручную.
 final class FakeRestNotificationPlatform implements RestNotificationPlatform {
@@ -35,13 +53,75 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   );
   int permissionRequests = 0;
   int exactAlarmRequests = 0;
+  int fullScreenIntentRequests = 0;
   int cancelAllCalls = 0;
   int? lastKeepId;
+  int? lastCancelAllKeepId;
   int? launchedId = 5650;
   final List<int> cancelled = <int>[];
   final List<SentNotification> scheduled = <SentNotification>[];
   Object? scheduleFailure;
   Object? statusFailure;
+
+  @override
+  bool get isReady => true;
+
+  @override
+  Map<int, DateTime> get scheduledReminders => {
+    for (final notification in scheduled) notification.id: notification.at,
+  };
+
+  @override
+  bool supportsNativeOffer = true;
+
+  final List<ShownOffer> shownOffers = <ShownOffer>[];
+
+  /// Тестовые напоминания, запланированные нативным путём: предложение и
+  /// задержка.
+  final List<({ShownOffer offer, Duration delay})> scheduledTestOffers =
+      <({ShownOffer offer, Duration delay})>[];
+
+  @override
+  Future<bool> showOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+  }) async {
+    shownOffers.add(
+      ShownOffer(
+        id: id,
+        channelId: channelId,
+        title: title,
+        body: body,
+        playSound: playSound,
+      ),
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> scheduleTestOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+    required Duration delay,
+  }) async {
+    scheduledTestOffers.add((
+      offer: ShownOffer(
+        id: id,
+        channelId: channelId,
+        title: title,
+        body: body,
+        playSound: playSound,
+      ),
+      delay: delay,
+    ));
+    return true;
+  }
 
   /// Нажатие на уведомление так, как его вызывает система.
   void tap() => onOpen?.call();
@@ -84,9 +164,22 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   }
 
   @override
-  Future<void> cancelAll() async {
+  Future<ReminderStatus> requestFullScreenIntent() async {
+    fullScreenIntentRequests++;
+    // Фейк моделирует согласие человека в системном диалоге.
+    status = ReminderStatus(
+      exactAlarms: status.exactAlarms,
+      notificationsAllowed: status.notificationsAllowed,
+      fullScreenIntent: FullScreenIntentPermission.granted,
+    );
+    return readStatus();
+  }
+
+  @override
+  Future<void> cancelAll({int? keepId}) async {
     cancelAllCalls++;
-    scheduled.clear();
+    lastCancelAllKeepId = keepId;
+    scheduled.removeWhere((notification) => notification.id != keepId);
   }
 
   @override

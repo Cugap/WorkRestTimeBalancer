@@ -1,9 +1,10 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:work_rest_core/work_rest_core.dart';
 
+import '../diagnostics/diagnostics_log.dart';
 import '../labels.dart';
 import 'reminder_status.dart';
 import 'rest_notification_platform.dart';
@@ -22,10 +23,23 @@ const String restReminderPayload = 'rest:offer';
 /// показывает экран настроек.
 final class RestNotifications
     implements RestReminderPort, ReminderStatusSource {
-  RestNotifications({RestNotificationPlatform? platform})
+  RestNotifications({RestNotificationPlatform? platform, this.diagnostics})
     : _platform = platform ?? PluginRestNotificationPlatform();
 
   final RestNotificationPlatform _platform;
+
+  /// Журнал диагностики: планирование, снятие и запуск из уведомления. Null —
+  /// журнал не ведётся (тесты без диагностики).
+  final DiagnosticsLog? diagnostics;
+
+  /// Плагин готов планировать.
+  bool get isReady => _platform.isReady;
+
+  /// Запланированные этим запуском напоминания: номер и срок.
+  Map<int, DateTime> get scheduledReminders => _platform.scheduledReminders;
+
+  /// Точность последней записанной раскладки; null — раскладки ещё не было.
+  bool? get plannedExactAlarms => _plannedExactAlarms;
 
   /// Нажатие на напоминание: оболочка открывает экран отдыха.
   VoidCallback? onOpenRequested;
@@ -46,6 +60,10 @@ final class RestNotifications
       fallback: null,
     );
     _launchedReminderId = launchedId;
+    diagnostics?.record(
+      'напоминания инициализированы, запуск из уведомления: '
+      '${launchedId ?? 'нет'}',
+    );
     await _platform.clearPreviousRun(keepId: launchedId);
   }
 
@@ -83,14 +101,22 @@ final class RestNotifications
       _guarded(_platform.requestExactAlarms, fallback: _unknownStatus);
 
   @override
+  Future<ReminderStatus> requestFullScreenIntent() =>
+      _guarded(_platform.requestFullScreenIntent, fallback: _unknownStatus);
+
+  static const String _offerTitle = 'Пора отдохнуть';
+
+  String _offerBody(RestReminder reminder) =>
+      '${restKindLabel(reminder.kind)} · '
+      '${formatHoursMinutes(reminder.duration)}';
+
+  @override
   Future<void> schedule(RestReminder reminder) async {
     final exact = await _guarded<bool?>(
       () => _platform.schedule(
         id: _reminderId(reminder),
-        title: 'Пора отдохнуть',
-        body:
-            '${restKindLabel(reminder.kind)} · '
-            '${formatHoursMinutes(reminder.duration)}',
+        title: _offerTitle,
+        body: _offerBody(reminder),
         at: reminder.at,
         details: detailsFor(reminder),
         payload: restReminderPayload,
@@ -100,14 +126,114 @@ final class RestNotifications
     if (exact != null) {
       _plannedExactAlarms = exact;
     }
+    diagnostics?.record(
+      'запланировано ${reminder.kind.name} на '
+      '${reminder.at.toIso8601String()} — '
+      '${exact == true
+          ? 'точное'
+          : exact == false
+          ? 'неточное'
+          : 'не записано'}',
+    );
+  }
+
+  /// Показать предложение через раннер с полноэкранным намерением, которое
+  /// явно разрешает фоновый запуск Activity. Запланированный будильник этого
+  /// предложения снимается, чтобы не было дубля. Нужно на Android: после
+  /// долгого фона уведомление плагина не поднимает Activity.
+  Future<void> showOffer(RestReminder reminder) async {
+    if (!_platform.supportsNativeOffer) {
+      return;
+    }
+    final id = _reminderId(reminder);
+    final channel = restNotificationChannel(reminder.kind);
+    await _ignoreFailures(() => _platform.cancel(id: id));
+    final shown = await _guarded<bool>(
+      () => _platform.showOfferNotification(
+        id: id,
+        channelId: channel.id,
+        title: _offerTitle,
+        body: _offerBody(reminder),
+        playSound: reminder.playSound,
+      ),
+      fallback: false,
+    );
+    diagnostics?.record(
+      'предложение показано нативно: ${shown ? 'да' : 'нет'}',
+    );
+  }
+
+  /// Номер тестового уведомления: не пересекается с номерами раскладки.
+  static const int testNotificationId = 990001;
+
+  /// Тестовое уведомление с полноэкранным намерением. Нужно, чтобы проверить
+  /// пробуждение экрана, не дожидаясь отдыха: нажмите в диагностике,
+  /// заблокируйте телефон и дождитесь уведомления.
+  ///
+  /// На Android тест идёт тем же нативным путём, что настоящее предложение
+  /// строгого режима. Плагинное уведомление здесь проверяло бы другой
+  /// PendingIntent, и зелёный тест не отличал бы ошибку ритма от ограничения
+  /// прошивки.
+  Future<void> scheduleTestNotification({
+    Duration delay = const Duration(seconds: 10),
+  }) async {
+    final at = DateTime.now().add(delay);
+    const title = 'Проверка напоминания';
+    const body =
+        'Заблокируйте телефон: экран должен загореться и открыть '
+        'приложение.';
+    final channel = shortRestChannel;
+    if (_platform.supportsNativeOffer) {
+      final scheduled = await _guarded<bool>(
+        () => _platform.scheduleTestOfferNotification(
+          id: testNotificationId,
+          channelId: channel.id,
+          title: title,
+          body: body,
+          playSound: true,
+          delay: delay,
+        ),
+        fallback: false,
+      );
+      diagnostics?.record(
+        'тестовое уведомление '
+        '${scheduled ? 'запланировано нативно' : 'не запланировано'} на '
+        '${at.toIso8601String()}',
+      );
+      return;
+    }
+    diagnostics?.record(
+      'тестовое уведомление запланировано на ${at.toIso8601String()}',
+    );
+    await _guarded<bool?>(
+      () => _platform.schedule(
+        id: testNotificationId,
+        title: title,
+        body: body,
+        at: at,
+        details: detailsFor(
+          RestReminder(
+            at: at,
+            kind: RestKind.short,
+            duration: const Duration(minutes: 3),
+          ),
+        ),
+        payload: restReminderPayload,
+      ),
+      fallback: null,
+    );
   }
 
   @override
-  Future<void> cancelAll() async {
+  Future<void> cancelAll({RestReminder? keep}) async {
     // Новая раскладка ещё не записана: её точность станет известна из ответа
     // платформы на schedule.
     _plannedExactAlarms = null;
-    await _ignoreFailures(_platform.cancelAll);
+    final keepId = keep == null ? null : _reminderId(keep);
+    diagnostics?.record(
+      'раскладка отменена${keepId == null ? '' : ', сохранено $keepId'}',
+    );
+    await _ignoreFailures(() => _platform.cancelAll(keepId: keepId));
   }
 
   /// Снять напоминание, на которое человек ответил в приложении: платформа
@@ -117,6 +243,7 @@ final class RestNotifications
   @override
   Future<void> dismiss(RestReminder reminder) async {
     final offeredId = _reminderId(reminder);
+    diagnostics?.record('снято напоминание $offeredId');
     await _ignoreFailures(() => _platform.cancel(id: offeredId));
     final launchedId = _launchedReminderId;
     _launchedReminderId = null;
