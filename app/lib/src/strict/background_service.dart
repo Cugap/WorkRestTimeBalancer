@@ -57,9 +57,12 @@ final class AndroidStrictBackground implements StrictBackgroundPort {
 /// Ошибка запуска не срывает отдых; при возврате в приложение оболочка просит
 /// повторить попытку с force.
 final class StrictBackgroundController {
-  StrictBackgroundController({required this.port});
+  StrictBackgroundController({required this.port, this.onDiagnostic});
 
   final StrictBackgroundPort port;
+
+  /// Диагностика: удалось ли системе запустить сервис. Null — журнал не ведётся.
+  final void Function(String message)? onDiagnostic;
 
   /// Последнее решение; null — порт ещё не вызывали.
   bool? _enabled;
@@ -84,9 +87,14 @@ final class StrictBackgroundController {
     // сервис повторно. Неудачный запуск повторит force при возврате.
     _enabled = enabled;
     try {
-      await port.setEnabled(enabled);
+      final started = await port.setEnabled(enabled);
+      onDiagnostic?.call(
+        'foreground-сервис ${enabled ? 'включён' : 'выключен'}: '
+        '${started ? 'да' : 'система отказала'}',
+      );
     } on Object catch (error) {
       debugPrint('strict mode: background service failed: $error');
+      onDiagnostic?.call('foreground-сервис: ошибка $error');
     }
   }
 
@@ -98,6 +106,7 @@ final class StrictBackgroundController {
     _enabled = false;
     try {
       await port.setEnabled(false);
+      onDiagnostic?.call('foreground-сервис выключен при выходе');
     } on Object catch (error) {
       debugPrint('strict mode: cannot stop background service: $error');
     }

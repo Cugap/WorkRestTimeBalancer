@@ -24,6 +24,24 @@ final class SentNotification {
   final String payload;
 }
 
+/// Напоминание, показанное раннером нативно, в обход запланированного
+/// уведомления.
+final class ShownOffer {
+  const ShownOffer({
+    required this.id,
+    required this.channelId,
+    required this.title,
+    required this.body,
+    required this.playSound,
+  });
+
+  final int id;
+  final String channelId;
+  final String title;
+  final String body;
+  final bool playSound;
+}
+
 /// Платформа напоминаний, которая запоминает вызовы вместо системных
 /// уведомлений. Нажатие и холодный запуск моделируются вручную.
 final class FakeRestNotificationPlatform implements RestNotificationPlatform {
@@ -52,6 +70,31 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
   Map<int, DateTime> get scheduledReminders => {
     for (final notification in scheduled) notification.id: notification.at,
   };
+
+  @override
+  bool supportsNativeOffer = true;
+
+  final List<ShownOffer> shownOffers = <ShownOffer>[];
+
+  @override
+  Future<bool> showOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+  }) async {
+    shownOffers.add(
+      ShownOffer(
+        id: id,
+        channelId: channelId,
+        title: title,
+        body: body,
+        playSound: playSound,
+      ),
+    );
+    return true;
+  }
 
   /// Нажатие на уведомление так, как его вызывает система.
   void tap() => onOpen?.call();

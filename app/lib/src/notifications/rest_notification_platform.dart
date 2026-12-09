@@ -97,6 +97,21 @@ abstract interface class RestNotificationPlatform {
   /// диагностике, чтобы видеть, что именно записано в системе.
   Map<int, DateTime> get scheduledReminders;
 
+  /// Платформа умеет сама показать напоминание с полноэкранным намерением,
+  /// которое явно разрешает фоновый запуск Activity. Сейчас это Android:
+  /// запланированное уведомление после долгого фона не поднимает Activity.
+  bool get supportsNativeOffer;
+
+  /// Показать напоминание о предложении через раннер. Платформа сама создаёт
+  /// PendingIntent с разрешением фонового запуска и полноэкранным намерением.
+  Future<bool> showOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+  });
+
   /// Запланировать одно напоминание. На Android режим точности выбирается
   /// здесь же: без разрешения на точные будильники напоминание планируется
   /// неточным.
@@ -146,6 +161,41 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
   @override
   Map<int, DateTime> get scheduledReminders =>
       Map<int, DateTime>.unmodifiable(_scheduled);
+
+  @override
+  bool get supportsNativeOffer => defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  Future<bool> showOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+  }) async {
+    if (!supportsNativeOffer) {
+      return false;
+    }
+    try {
+      return await _androidChannel.invokeMethod<bool>(
+            'showOfferNotification',
+            <String, Object?>{
+              'id': id,
+              'channelId': channelId,
+              'title': title,
+              'body': body,
+              'playSound': playSound,
+            },
+          ) ??
+          false;
+    } on MissingPluginException catch (error) {
+      debugPrint('rest reminders: android channel unavailable: $error');
+      return false;
+    } on PlatformException catch (error) {
+      debugPrint('rest reminders: native offer failed: $error');
+      return false;
+    }
+  }
 
   /// Напоминание с таким запасом до срока считается показывающимся: Windows
   /// доставляет запланированный toast в свою секунду, а раскладка пустеет в

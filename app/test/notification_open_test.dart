@@ -94,9 +94,7 @@ void main() {
     expect(find.byType(RestScreen), findsNothing);
   });
 
-  testWidgets('строгий режим оставляет будильник предложения в раскладке', (
-    tester,
-  ) async {
+  testWidgets('строгий режим показывает предложение нативно', (tester) async {
     engine = WorkDayEngine(
       settings: const RhythmSettings(strictMode: true),
       reminders: notifications,
@@ -109,14 +107,15 @@ void main() {
     );
     clock.advance(const Duration(minutes: 25));
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
 
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.restOffered);
-    // Уведомление о предложении вот-вот сработает: заменяя раскладку пустой,
-    // приложение обязано оставить именно его будильник и снять остальные.
+    // Раскладка при предложении сохраняет его будильник, чтобы он не пропал
+    // до показа; затем раннер заменяет его своим уведомлением с явным
+    // разрешением фонового запуска Activity.
     expect(platform.lastCancelAllKeepId, offered.id);
-    expect(platform.scheduled.map((notification) => notification.id), [
-      offered.id,
-    ]);
+    expect(platform.shownOffers.single.id, offered.id);
+    expect(platform.scheduled, isEmpty);
   });
 
   testWidgets('ответ на отдых в приложении снимает показанное напоминание', (

@@ -106,15 +106,19 @@ final class RestNotifications
   Future<ReminderStatus> requestFullScreenIntent() =>
       _guarded(_platform.requestFullScreenIntent, fallback: _unknownStatus);
 
+  static const String _offerTitle = 'Пора отдохнуть';
+
+  String _offerBody(RestReminder reminder) =>
+      '${restKindLabel(reminder.kind)} · '
+      '${formatHoursMinutes(reminder.duration)}';
+
   @override
   Future<void> schedule(RestReminder reminder) async {
     final exact = await _guarded<bool?>(
       () => _platform.schedule(
         id: _reminderId(reminder),
-        title: 'Пора отдохнуть',
-        body:
-            '${restKindLabel(reminder.kind)} · '
-            '${formatHoursMinutes(reminder.duration)}',
+        title: _offerTitle,
+        body: _offerBody(reminder),
         at: reminder.at,
         details: detailsFor(reminder),
         payload: restReminderPayload,
@@ -129,6 +133,30 @@ final class RestNotifications
       '${reminder.at.toIso8601String()} — '
       '${exact == true ? 'точное' : exact == false ? 'неточное' : 'не записано'}',
     );
+  }
+
+  /// Показать предложение через раннер с полноэкранным намерением, которое
+  /// явно разрешает фоновый запуск Activity. Запланированный будильник этого
+  /// предложения снимается, чтобы не было дубля. Нужно на Android: после
+  /// долгого фона уведомление плагина не поднимает Activity.
+  Future<void> showOffer(RestReminder reminder) async {
+    if (!_platform.supportsNativeOffer) {
+      return;
+    }
+    final id = _reminderId(reminder);
+    final channel = restNotificationChannel(reminder.kind);
+    await _ignoreFailures(() => _platform.cancel(id: id));
+    final shown = await _guarded<bool>(
+      () => _platform.showOfferNotification(
+        id: id,
+        channelId: channel.id,
+        title: _offerTitle,
+        body: _offerBody(reminder),
+        playSound: reminder.playSound,
+      ),
+      fallback: false,
+    );
+    diagnostics?.record('предложение показано нативно: ${shown ? 'да' : 'нет'}');
   }
 
   /// Номер тестового уведомления: не пересекается с номерами раскладки.

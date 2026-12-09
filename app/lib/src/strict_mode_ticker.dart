@@ -28,6 +28,7 @@ final class StrictModeTicker {
     this.holdsWindow = false,
     this.onSnapshot,
     this.onDiagnostic,
+    this.onOffer,
   }) : isRestScreenOpen = isRestScreenOpen ?? _noRestScreen,
        _hold = holdPort == null ? null : StrictHoldController(holdPort),
        _seenEvents = engine.document().journal.length;
@@ -64,6 +65,11 @@ final class StrictModeTicker {
 
   /// Диагностика: паузы тикера и события журнала. Null — журнал не ведётся.
   final void Function(String message)? onDiagnostic;
+
+  /// Новое предложение отдыха. Оболочка показывает его нативно, чтобы
+  /// уведомление с полноэкранным намерением подняло Activity и после долгого
+  /// фона. Вызывается один раз на предложение.
+  final void Function(WorkDaySnapshot snapshot, WorkDayEvent offer)? onOffer;
 
   Timer? _timer;
 
@@ -202,6 +208,7 @@ final class StrictModeTicker {
       // Отметка ставится до открытия: следующий тик не должен открыть второй
       // экран, даже если маршрут уже строится.
       _handledOffer = offer;
+      onOffer?.call(snapshot, offer.event);
       if (isRestScreenOpen()) {
         return;
       }

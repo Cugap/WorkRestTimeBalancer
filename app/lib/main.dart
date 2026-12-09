@@ -165,6 +165,7 @@ class _WorkRestAppState extends State<WorkRestApp> {
     );
     _backgroundService = StrictBackgroundController(
       port: widget.strictBackground ?? const NoopStrictBackground(),
+      onDiagnostic: widget.diagnosticsLog?.record,
     );
     _transfer = DocumentTransfer(
       engine: widget.session.engine,
@@ -188,6 +189,10 @@ class _WorkRestAppState extends State<WorkRestApp> {
         unawaited(_backgroundService.sync(snapshot));
       },
       onDiagnostic: widget.diagnosticsLog?.record,
+      // Новое предложение показывается нативно: PendingIntent раннера явно
+      // разрешает фоновый запуск Activity, и экран загорается после долгого
+      // фона, когда уведомление плагина Activity уже не поднимает.
+      onOffer: _showNativeOffer,
     );
 
     final diagnosticsLog = widget.diagnosticsLog;
@@ -253,6 +258,30 @@ class _WorkRestAppState extends State<WorkRestApp> {
   }
 
   void _save() => unawaited(widget.session.save());
+
+  /// Показать новое предложение через раннер. Запланированное уведомление
+  /// этого предложения снимается в адаптере, чтобы не было дубля.
+  void _showNativeOffer(WorkDaySnapshot snapshot, WorkDayEvent offer) {
+    final notifications = widget.notifications;
+    final kind = snapshot.restKind;
+    if (notifications == null || kind == null) {
+      return;
+    }
+    final duration =
+        snapshot.restDuration ??
+        offer.plannedDuration ??
+        const Duration(minutes: 3);
+    unawaited(
+      notifications.showOffer(
+        RestReminder(
+          at: offer.at,
+          kind: kind,
+          duration: duration,
+          playSound: snapshot.settings.soundEnabled,
+        ),
+      ),
+    );
+  }
 
   /// Привести удержание экрана к текущей фазе. Состояние меняется в явных
   /// точках оболочки (старт, возврат из фона, закрытие экрана отдыха), а на

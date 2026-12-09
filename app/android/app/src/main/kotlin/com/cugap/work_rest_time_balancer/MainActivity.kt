@@ -1,12 +1,16 @@
 package com.cugap.work_rest_time_balancer
 
+import android.app.ActivityOptions
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
 import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -82,6 +86,34 @@ class MainActivity : FlutterActivity() {
                         val enabled = call.arguments as? Boolean ?: false
                         result.success(setStrictBackgroundService(enabled))
                     }
+                    "showOfferNotification" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val id = (args?.get("id") as? Number)?.toInt()
+                        val channelId = args?.get("channelId") as? String
+                        val title = args?.get("title") as? String
+                        val body = args?.get("body") as? String
+                        val playSound = args?.get("playSound") as? Boolean ?: true
+                        if (
+                            id == null || channelId == null ||
+                            title == null || body == null
+                        ) {
+                            result.error(
+                                "bad_args",
+                                "showOfferNotification arguments are missing",
+                                null,
+                            )
+                        } else {
+                            result.success(
+                                showOfferNotification(
+                                    id,
+                                    channelId,
+                                    title,
+                                    body,
+                                    playSound,
+                                ),
+                            )
+                        }
+                    }
                     "setKeepScreenOn" -> {
                         // Флаг удержания экрана на время строгого предложения и
                         // отдыха. WAKE_LOCK и новые разрешения не нужны.
@@ -109,6 +141,70 @@ class MainActivity : FlutterActivity() {
      * На Android 12+ запуск foreground-сервиса из фона запрещён: в этом случае
      * возвращаем false, а оболочка повторит попытку при возврате в приложение.
      */
+    /**
+     * Показать напоминание о предложении с полноэкранным намерением.
+     *
+     * PendingIntent создаётся с явным разрешением фонового запуска Activity:
+     * после долгого фона Android иначе не поднимает Activity, и экран не
+     * загорается. Номер и канал те же, что у запланированного напоминания,
+     * поэтому замена не создаёт дубля.
+     */
+    private fun showOfferNotification(
+        id: Int,
+        channelId: String,
+        title: String,
+        body: String,
+        playSound: Boolean,
+    ): Boolean {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingFlags =
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val contentIntent = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        ) {
+            val options = ActivityOptions.makeBasic()
+            options.setPendingIntentCreatorBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+            )
+            PendingIntent.getActivity(
+                this,
+                id + offerRequestOffset,
+                openIntent,
+                pendingFlags,
+                options.toBundle(),
+            )
+        } else {
+            PendingIntent.getActivity(
+                this,
+                id + offerRequestOffset,
+                openIntent,
+                pendingFlags,
+            )
+        }
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.app_icon)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(contentIntent)
+            .setFullScreenIntent(contentIntent, true)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSilent(!playSound)
+            .build()
+        return try {
+            NotificationManagerCompat.from(this).notify(id, notification)
+            true
+        } catch (error: SecurityException) {
+            Log.w("WorkRest", "cannot show offer notification", error)
+            false
+        }
+    }
+
     private fun setStrictBackgroundService(enabled: Boolean): Boolean {
         val intent = Intent(this, StrictModeService::class.java)
         return try {
@@ -152,6 +248,10 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val channelName = "work_rest/android"
+
+        /// Сдвиг request code, чтобы PendingIntent уведомления не совпал с
+        /// PendingIntent нажатия, созданным плагином для того же номера.
+        const val offerRequestOffset = 100000
 
         /// Последнее запрошенное удержание экрана: переживает пересоздание
         /// Activity в том же процессе.

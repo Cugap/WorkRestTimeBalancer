@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/src/labels.dart';
 import 'package:work_rest_time_balancer/src/notifications/reminder_status.dart';
+import 'package:work_rest_time_balancer/src/notifications/rest_notification_platform.dart';
 import 'package:work_rest_time_balancer/src/notifications/rest_notifications.dart';
 
 import 'fake_rest_notification_platform.dart';
@@ -135,6 +136,21 @@ void main() {
         expect(platform.scheduled, isEmpty);
       },
     );
+
+    test('предложение показывается нативно вместо запланированного', () async {
+      await notifications.schedule(_short(_at(9, 25)));
+      final sent = platform.scheduled.single;
+
+      await notifications.showOffer(_short(_at(9, 25)));
+
+      expect(platform.cancelled, [sent.id]);
+      final shown = platform.shownOffers.single;
+      expect(shown.id, sent.id);
+      expect(shown.channelId, shortRestChannel.id);
+      expect(shown.title, isNotEmpty);
+      expect(shown.body, contains(restKindLabel(RestKind.short)));
+      expect(shown.playSound, isTrue);
+    });
 
     test('раскладка оставляет напоминание о предложенном отдыхе', () async {
       await notifications.schedule(_short(_at(9, 25)));
