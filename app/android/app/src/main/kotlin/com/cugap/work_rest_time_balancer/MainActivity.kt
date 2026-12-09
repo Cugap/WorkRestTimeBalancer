@@ -1,6 +1,6 @@
 package com.cugap.work_rest_time_balancer
 
-import android.app.ActivityOptions
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
@@ -9,8 +9,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
 import android.view.WindowManager
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -104,12 +102,43 @@ class MainActivity : FlutterActivity() {
                             )
                         } else {
                             result.success(
-                                showOfferNotification(
+                                OfferNotifications.show(
+                                    this@MainActivity,
                                     id,
                                     channelId,
                                     title,
                                     body,
                                     playSound,
+                                ),
+                            )
+                        }
+                    }
+                    "scheduleTestOfferNotification" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val id = (args?.get("id") as? Number)?.toInt()
+                        val channelId = args?.get("channelId") as? String
+                        val title = args?.get("title") as? String
+                        val body = args?.get("body") as? String
+                        val playSound = args?.get("playSound") as? Boolean ?: true
+                        val delayMs = (args?.get("delayMs") as? Number)?.toLong()
+                        if (
+                            id == null || channelId == null || title == null ||
+                            body == null || delayMs == null
+                        ) {
+                            result.error(
+                                "bad_args",
+                                "scheduleTestOfferNotification arguments are missing",
+                                null,
+                            )
+                        } else {
+                            result.success(
+                                scheduleTestOfferNotification(
+                                    id,
+                                    channelId,
+                                    title,
+                                    body,
+                                    playSound,
+                                    delayMs,
                                 ),
                             )
                         }
@@ -136,80 +165,66 @@ class MainActivity : FlutterActivity() {
         getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     /**
-     * Запустить или остановить foreground-сервис строгого режима.
+     * Запланировать тестовое полноэкранное напоминание через будильник.
      *
-     * На Android 12+ запуск foreground-сервиса из фона запрещён: в этом случае
-     * возвращаем false, а оболочка повторит попытку при возврате в приложение.
+     * Диагностика проверяет тот же нативный путь, что настоящее предложение:
+     * BroadcastReceiver [TestOfferReceiver] показывает уведомление, созданное
+     * общим билдером [OfferNotifications]. Без разрешения на точные будильники
+     * тест всё равно сработает, но система может отложить его.
      */
-    /**
-     * Показать напоминание о предложении с полноэкранным намерением.
-     *
-     * PendingIntent создаётся с явным разрешением фонового запуска Activity:
-     * после долгого фона Android иначе не поднимает Activity, и экран не
-     * загорается. Номер и канал те же, что у запланированного напоминания,
-     * поэтому замена не создаёт дубля.
-     */
-    private fun showOfferNotification(
+    private fun scheduleTestOfferNotification(
         id: Int,
         channelId: String,
         title: String,
         body: String,
         playSound: Boolean,
+        delayMs: Long,
     ): Boolean {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            // NEW_TASK обязателен для запуска Activity из уведомления, когда
-            // приложение в фоне; плагин получает его через
-            // getLaunchIntentForPackage, а свой Intent без него не поднимал окно.
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val intent = Intent(this, TestOfferReceiver::class.java).apply {
+            putExtra(OfferNotifications.extraId, id)
+            putExtra(OfferNotifications.extraChannelId, channelId)
+            putExtra(OfferNotifications.extraTitle, title)
+            putExtra(OfferNotifications.extraBody, body)
+            putExtra(OfferNotifications.extraPlaySound, playSound)
         }
-        val pendingFlags =
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val contentIntent = if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-        ) {
-            val options = ActivityOptions.makeBasic()
-            options.setPendingIntentCreatorBackgroundActivityStartMode(
-                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-            )
-            PendingIntent.getActivity(
-                this,
-                id + offerRequestOffset,
-                openIntent,
-                pendingFlags,
-                options.toBundle(),
-            )
-        } else {
-            PendingIntent.getActivity(
-                this,
-                id + offerRequestOffset,
-                openIntent,
-                pendingFlags,
-            )
-        }
-        val notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.drawable.app_icon)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setContentIntent(contentIntent)
-            .setFullScreenIntent(contentIntent, true)
-            .setAutoCancel(true)
-            .setOngoing(false)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setSilent(!playSound)
-            .build()
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            id + testRequestOffset,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val at = System.currentTimeMillis() + delayMs
+        val alarms = getSystemService(AlarmManager::class.java)
         return try {
-            NotificationManagerCompat.from(this).notify(id, notification)
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                !alarms.canScheduleExactAlarms()
+            ) {
+                alarms.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    at,
+                    pendingIntent,
+                )
+            } else {
+                alarms.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    at,
+                    pendingIntent,
+                )
+            }
             true
         } catch (error: SecurityException) {
-            Log.w("WorkRest", "cannot show offer notification", error)
+            Log.w("WorkRest", "cannot schedule test offer notification", error)
             false
         }
     }
 
+    /**
+     * Запустить или остановить foreground-сервис строгого режима.
+     *
+     * На Android 12+ запуск foreground-сервиса из фона запрещён: в этом случае
+     * возвращаем false, а оболочка повторит попытку при возврате в приложение.
+     */
     private fun setStrictBackgroundService(enabled: Boolean): Boolean {
         val intent = Intent(this, StrictModeService::class.java)
         return try {
@@ -254,9 +269,9 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val channelName = "work_rest/android"
 
-        /// Сдвиг request code, чтобы PendingIntent уведомления не совпал с
-        /// PendingIntent нажатия, созданным плагином для того же номера.
-        const val offerRequestOffset = 100000
+        /// Сдвиг request code тестового будильника: не пересекается ни с
+        /// уведомлением предложения, ни с PendingIntent плагина.
+        const val testRequestOffset = 200000
 
         /// Последнее запрошенное удержание экрана: переживает пересоздание
         /// Activity в том же процессе.

@@ -76,6 +76,11 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
 
   final List<ShownOffer> shownOffers = <ShownOffer>[];
 
+  /// Тестовые напоминания, запланированные нативным путём: предложение и
+  /// задержка.
+  final List<({ShownOffer offer, Duration delay})> scheduledTestOffers =
+      <({ShownOffer offer, Duration delay})>[];
+
   @override
   Future<bool> showOfferNotification({
     required int id,
@@ -93,6 +98,28 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
         playSound: playSound,
       ),
     );
+    return true;
+  }
+
+  @override
+  Future<bool> scheduleTestOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+    required Duration delay,
+  }) async {
+    scheduledTestOffers.add((
+      offer: ShownOffer(
+        id: id,
+        channelId: channelId,
+        title: title,
+        body: body,
+        playSound: playSound,
+      ),
+      delay: delay,
+    ));
     return true;
   }
 

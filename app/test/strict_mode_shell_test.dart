@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
+import 'package:work_rest_time_balancer/src/notifications/rest_notification_platform.dart';
 import 'package:work_rest_time_balancer/src/notifications/rest_notifications.dart';
 import 'package:work_rest_time_balancer/src/persistence.dart';
 import 'package:work_rest_time_balancer/src/rest_screen.dart';
@@ -155,6 +156,43 @@ void main() {
     expect(find.byType(RestScreen), findsOneWidget);
   });
 
+  testWidgets('строгий тикер показывает новое предложение нативно ровно один '
+      'раз', (tester) async {
+    final platform = FakeRestNotificationPlatform();
+    final notifications = RestNotifications(platform: platform);
+    await notifications.initialize();
+    final engine = WorkDayEngine(
+      settings: const RhythmSettings(strictMode: true),
+      reminders: notifications,
+    );
+    engine.startWorkDay(clock.now());
+
+    await tester.pumpWidget(
+      WorkRestApp(
+        session: WorkDaySession.inMemory(engine),
+        clock: clock,
+        notifications: notifications,
+      ),
+    );
+    await tester.pump();
+    hideApp(tester);
+    await tester.pump();
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(platform.shownOffers, hasLength(1));
+    expect(platform.shownOffers.single.channelId, shortRestChannel.id);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      platform.shownOffers,
+      hasLength(1),
+      reason: 'одно предложение — один нативный показ',
+    );
+  });
+
   testWidgets('экран, открытый уведомлением, не дублируется тикером; закрытый '
       'человеком экран не открывается до нового предложения', (tester) async {
     final platform = FakeRestNotificationPlatform();
@@ -232,18 +270,12 @@ void main() {
 
     clock.advance(const Duration(seconds: 15));
     await tester.pump(const Duration(seconds: 1));
-    expect(
-      engine.document().journal.last.type,
-      WorkDayEventType.restStarted,
-    );
+    expect(engine.document().journal.last.type, WorkDayEventType.restStarted);
     expect(screenOn.enabled, isTrue, reason: 'экран нужен во время отдыха');
 
     clock.advance(const Duration(minutes: 3));
     await tester.pump(const Duration(seconds: 1));
-    expect(
-      engine.document().journal.last.type,
-      WorkDayEventType.restFinished,
-    );
+    expect(engine.document().journal.last.type, WorkDayEventType.restFinished);
     expect(screenOn.enabled, isFalse, reason: 'отдых кончился');
   });
 

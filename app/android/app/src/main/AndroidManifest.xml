@@ -52,6 +52,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="strict_mode_timer" />
         </service>
+        <!-- Тест пробуждения из диагностики: отложенный будильник показывает
+             то же нативное уведомление, что настоящее предложение. -->
+        <receiver
+            android:exported="false"
+            android:name=".TestOfferReceiver" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

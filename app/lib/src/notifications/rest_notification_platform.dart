@@ -4,6 +4,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:work_rest_core/work_rest_core.dart';
 
+import '../android/android_runner.dart';
 import 'reminder_status.dart';
 
 /// Канал уведомлений одного вида отдыха. Каналы неизменяемы после создания,
@@ -112,6 +113,18 @@ abstract interface class RestNotificationPlatform {
     required bool playSound,
   });
 
+  /// Запланировать тестовое напоминание через тот же нативный путь, что у
+  /// настоящего предложения. Нужно диагностике: иначе тест проверял бы другой
+  /// PendingIntent и не отличал ошибку ритма от ограничения прошивки.
+  Future<bool> scheduleTestOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+    required Duration delay,
+  });
+
   /// Запланировать одно напоминание. На Android режим точности выбирается
   /// здесь же: без разрешения на точные будильники напоминание планируется
   /// неточным.
@@ -138,11 +151,9 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
   final FlutterLocalNotificationsPlugin _plugin;
 
   /// Канал Android-раннера: плагин уведомлений умеет только просить
-  /// full-screen intent, но не читать его состояние. Чтение делают нативные
-  /// методы Activity.
-  static const MethodChannel _androidChannel = MethodChannel(
-    'work_rest/android',
-  );
+  /// full-screen intent, но не читать его состояние. Чтение и нативный показ
+  /// делают методы Activity.
+  static const AndroidRunner _androidRunner = AndroidRunner();
 
   /// Плагин инициализирован и готов планировать. На Windows `initialize`
   /// возвращает `false`, если не удалось зарегистрировать AUMID: без этого
@@ -163,7 +174,8 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
       Map<int, DateTime>.unmodifiable(_scheduled);
 
   @override
-  bool get supportsNativeOffer => defaultTargetPlatform == TargetPlatform.android;
+  bool get supportsNativeOffer =>
+      defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Future<bool> showOfferNotification({
@@ -176,25 +188,35 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
     if (!supportsNativeOffer) {
       return false;
     }
-    try {
-      return await _androidChannel.invokeMethod<bool>(
-            'showOfferNotification',
-            <String, Object?>{
-              'id': id,
-              'channelId': channelId,
-              'title': title,
-              'body': body,
-              'playSound': playSound,
-            },
-          ) ??
-          false;
-    } on MissingPluginException catch (error) {
-      debugPrint('rest reminders: android channel unavailable: $error');
-      return false;
-    } on PlatformException catch (error) {
-      debugPrint('rest reminders: native offer failed: $error');
+    return _androidRunner.showOfferNotification(
+      id: id,
+      channelId: channelId,
+      title: title,
+      body: body,
+      playSound: playSound,
+    );
+  }
+
+  @override
+  Future<bool> scheduleTestOfferNotification({
+    required int id,
+    required String channelId,
+    required String title,
+    required String body,
+    required bool playSound,
+    required Duration delay,
+  }) async {
+    if (!supportsNativeOffer) {
       return false;
     }
+    return _androidRunner.scheduleTestOfferNotification(
+      id: id,
+      channelId: channelId,
+      title: title,
+      body: body,
+      playSound: playSound,
+      delay: delay,
+    );
   }
 
   /// Напоминание с таким запасом до срока считается показывающимся: Windows
@@ -346,39 +368,18 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
   /// Прочитать разрешение на полноэкранные уведомления. Плагин не отдаёт
   /// геттер, читаем через канал раннера; ниже Android 14 раннер отвечает true.
   Future<FullScreenIntentPermission> _readFullScreenIntent() async {
-    try {
-      final allowed = await _androidChannel.invokeMethod<bool>(
-        'canUseFullScreenIntent',
-      );
-      return switch (allowed) {
-        true => FullScreenIntentPermission.granted,
-        false => FullScreenIntentPermission.denied,
-        null => FullScreenIntentPermission.unknown,
-      };
-    } on MissingPluginException catch (error) {
-      debugPrint('rest reminders: android channel unavailable: $error');
-      return FullScreenIntentPermission.unknown;
-    } on PlatformException catch (error) {
-      debugPrint('rest reminders: android channel failed: $error');
-      return FullScreenIntentPermission.unknown;
-    }
+    final allowed = await _androidRunner.canUseFullScreenIntent();
+    return switch (allowed) {
+      true => FullScreenIntentPermission.granted,
+      false => FullScreenIntentPermission.denied,
+      null => FullScreenIntentPermission.unknown,
+    };
   }
 
   /// Прочитать, отключена ли оптимизация батареи. Плагин уведомлений этого не
   /// умеет, поэтому спрашиваем раннер; null — прочитать не удалось.
-  Future<bool?> _readBatteryOptimizationsIgnored() async {
-    try {
-      return await _androidChannel.invokeMethod<bool>(
-        'isIgnoringBatteryOptimizations',
-      );
-    } on MissingPluginException catch (error) {
-      debugPrint('rest reminders: android channel unavailable: $error');
-      return null;
-    } on PlatformException catch (error) {
-      debugPrint('rest reminders: android channel failed: $error');
-      return null;
-    }
-  }
+  Future<bool?> _readBatteryOptimizationsIgnored() =>
+      _androidRunner.isIgnoringBatteryOptimizations();
 
   @override
   Future<ReminderStatus> requestPermissions() async {
@@ -388,9 +389,10 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
       if (!(await android.canScheduleExactNotifications() ?? false)) {
         await android.requestExactAlarmsPermission();
       }
-      // На Android 14+ полноэкранное намерение требует отдельного согласия;
-      // без него остаётся обычное heads-up напоминание.
-      await android.requestFullScreenIntentPermission();
+      // Полноэкранное намерение на Android 14+ требует отдельного согласия.
+      // Его спрашивает кнопка в настройках, а не запуск приложения: иначе
+      // системный экран открывался бы при каждом старте даже без строгого
+      // режима.
       return readStatus();
     }
     return readStatus();
@@ -437,11 +439,7 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
       // о предложении потерялось бы. Показанные уведомления не трогаем: их
       // снимает только ответ человека или перезапуск.
       final shown = await _shownIds() ?? const <int>{};
-      await _cancelScheduledExcept(
-        scheduled,
-        keepId: keepId,
-        skipIds: shown,
-      );
+      await _cancelScheduledExcept(scheduled, keepId: keepId, skipIds: shown);
       return;
     }
     // Отменяются только ещё не показанные напоминания: доставленное

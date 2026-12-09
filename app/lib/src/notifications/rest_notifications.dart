@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
@@ -23,10 +23,8 @@ const String restReminderPayload = 'rest:offer';
 /// показывает экран настроек.
 final class RestNotifications
     implements RestReminderPort, ReminderStatusSource {
-  RestNotifications({
-    RestNotificationPlatform? platform,
-    this.diagnostics,
-  }) : _platform = platform ?? PluginRestNotificationPlatform();
+  RestNotifications({RestNotificationPlatform? platform, this.diagnostics})
+    : _platform = platform ?? PluginRestNotificationPlatform();
 
   final RestNotificationPlatform _platform;
 
@@ -131,7 +129,11 @@ final class RestNotifications
     diagnostics?.record(
       'запланировано ${reminder.kind.name} на '
       '${reminder.at.toIso8601String()} — '
-      '${exact == true ? 'точное' : exact == false ? 'неточное' : 'не записано'}',
+      '${exact == true
+          ? 'точное'
+          : exact == false
+          ? 'неточное'
+          : 'не записано'}',
     );
   }
 
@@ -156,7 +158,9 @@ final class RestNotifications
       ),
       fallback: false,
     );
-    diagnostics?.record('предложение показано нативно: ${shown ? 'да' : 'нет'}');
+    diagnostics?.record(
+      'предложение показано нативно: ${shown ? 'да' : 'нет'}',
+    );
   }
 
   /// Номер тестового уведомления: не пересекается с номерами раскладки.
@@ -165,19 +169,47 @@ final class RestNotifications
   /// Тестовое уведомление с полноэкранным намерением. Нужно, чтобы проверить
   /// пробуждение экрана, не дожидаясь отдыха: нажмите в диагностике,
   /// заблокируйте телефон и дождитесь уведомления.
+  ///
+  /// На Android тест идёт тем же нативным путём, что настоящее предложение
+  /// строгого режима. Плагинное уведомление здесь проверяло бы другой
+  /// PendingIntent, и зелёный тест не отличал бы ошибку ритма от ограничения
+  /// прошивки.
   Future<void> scheduleTestNotification({
     Duration delay = const Duration(seconds: 10),
   }) async {
     final at = DateTime.now().add(delay);
+    const title = 'Проверка напоминания';
+    const body =
+        'Заблокируйте телефон: экран должен загореться и открыть '
+        'приложение.';
+    final channel = shortRestChannel;
+    if (_platform.supportsNativeOffer) {
+      final scheduled = await _guarded<bool>(
+        () => _platform.scheduleTestOfferNotification(
+          id: testNotificationId,
+          channelId: channel.id,
+          title: title,
+          body: body,
+          playSound: true,
+          delay: delay,
+        ),
+        fallback: false,
+      );
+      diagnostics?.record(
+        'тестовое уведомление '
+        '${scheduled ? 'запланировано нативно' : 'не запланировано'} на '
+        '${at.toIso8601String()}',
+      );
+      return;
+    }
     diagnostics?.record(
       'тестовое уведомление запланировано на ${at.toIso8601String()}',
     );
     await _guarded<bool?>(
       () => _platform.schedule(
         id: testNotificationId,
-        title: 'Проверка напоминания',
-        body: 'Заблокируйте телефон: экран должен загореться и открыть '
-            'приложение.',
+        title: title,
+        body: body,
         at: at,
         details: detailsFor(
           RestReminder(
