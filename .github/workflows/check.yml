@@ -181,6 +181,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           $ErrorActionPreference = 'Stop'
+          . (Join-Path $PWD '.github/scripts/Invoke-NativeCommand.ps1')
 
           $sdkRoot = $env:ANDROID_HOME
           if (-not $sdkRoot) { $sdkRoot = $env:ANDROID_SDK_ROOT }
@@ -197,22 +198,11 @@ jobs:
           if (-not (Test-Path $apksigner)) {
               throw "apksigner not found at $apksigner."
           }
-          # Windows PowerShell 5.1 turns a native command's redirected stderr
-          # into a terminating error while $ErrorActionPreference is Stop, even
-          # on success. Capture output with Continue and check $LASTEXITCODE.
-          $previousErrorActionPreference = $ErrorActionPreference
-          $ErrorActionPreference = 'Continue'
-          try {
-              $signerOutput = & $apksigner verify --print-certs $apk 2>&1 | Out-String
-              $signerCode = $LASTEXITCODE
+          $signer = Invoke-NativeCommand -Command $apksigner -Arguments @('verify', '--print-certs', $apk)
+          if ($signer.ExitCode -ne 0) {
+              throw "apksigner verify failed with exit code $($signer.ExitCode).`n$($signer.Output)"
           }
-          finally {
-              $ErrorActionPreference = $previousErrorActionPreference
-          }
-          $global:LASTEXITCODE = 0
-          if ($signerCode -ne 0) {
-              throw "apksigner verify failed with exit code $signerCode.`n$signerOutput"
-          }
+          $signerOutput = $signer.Output
           $signerMatch = [regex]::Match($signerOutput, 'Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]+)')
           if (-not $signerMatch.Success) {
               throw "Could not find the signer SHA-256 digest in apksigner output.`n$signerOutput"
@@ -236,18 +226,15 @@ jobs:
 
           $keystorePath = Join-Path $env:RUNNER_TEMP 'upload-keystore.jks'
           $certificatePath = Join-Path $env:RUNNER_TEMP 'upload-certificate.der'
-          $previousErrorActionPreference = $ErrorActionPreference
-          $ErrorActionPreference = 'Continue'
-          try {
-              $keytoolOutput = & $keytool -exportcert -alias $env:ANDROID_KEY_ALIAS -keystore $keystorePath -storepass $env:ANDROID_KEYSTORE_PASSWORD -file $certificatePath 2>&1 | Out-String
-              $keytoolCode = $LASTEXITCODE
-          }
-          finally {
-              $ErrorActionPreference = $previousErrorActionPreference
-          }
-          $global:LASTEXITCODE = 0
-          if ($keytoolCode -ne 0) {
-              throw "keytool -exportcert failed with exit code $keytoolCode; the keystore, alias or password is wrong.`n$keytoolOutput"
+          $keytoolResult = Invoke-NativeCommand -Command $keytool -Arguments @(
+              '-exportcert',
+              '-alias', $env:ANDROID_KEY_ALIAS,
+              '-keystore', $keystorePath,
+              '-storepass', $env:ANDROID_KEYSTORE_PASSWORD,
+              '-file', $certificatePath
+          )
+          if ($keytoolResult.ExitCode -ne 0) {
+              throw "keytool -exportcert failed with exit code $($keytoolResult.ExitCode); the keystore, alias or password is wrong.`n$($keytoolResult.Output)"
           }
           $keystoreFingerprint = (Get-FileHash -Path $certificatePath -Algorithm SHA256).Hash.ToLowerInvariant()
 
@@ -263,6 +250,7 @@ jobs:
           Remove-Item -Path (Join-Path $PWD 'app/android/key.properties') -Force
 
       - name: Package release assets
+        id: package
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -295,6 +283,14 @@ jobs:
           $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
           [System.IO.File]::WriteAllText($sumsPath, (($lines -join "`n") + "`n"), $utf8NoBom)
 
+          # Asset names are built here and handed to the publish step, which
+          # must not rebuild them.
+          $assetOutputs = @(
+              "android_asset=$(Split-Path -Path $apkPath -Leaf)"
+              "windows_asset=$(Split-Path -Path $zipPath -Leaf)"
+          ) -join "`n"
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, $assetOutputs + "`n", $utf8NoBom)
+
           Write-Host 'Release assets:'
           Get-ChildItem -Path $releaseDir | ForEach-Object {
               Write-Host "  $($_.Name) ($($_.Length) bytes)"
@@ -304,6 +300,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          . (Join-Path $PWD '.github/scripts/Invoke-NativeCommand.ps1')
 
           $version = '${{ steps.version.outputs.version }}'
           $runNumber = $env:GITHUB_RUN_NUMBER
@@ -311,9 +308,10 @@ jobs:
           $repo = $env:GITHUB_REPOSITORY
           $tag = "v$version+build.$runNumber"
           $releaseDir = Join-Path $env:RUNNER_TEMP 'release'
+          # Names come from the package step; only the folder is local.
           $assets = @(
-              (Join-Path $releaseDir "work_rest_time_balancer-$version-build.$runNumber-android.apk"),
-              (Join-Path $releaseDir "work_rest_time_balancer-$version-build.$runNumber-windows-x64.zip"),
+              (Join-Path $releaseDir '${{ steps.package.outputs.android_asset }}'),
+              (Join-Path $releaseDir '${{ steps.package.outputs.windows_asset }}'),
               (Join-Path $releaseDir 'SHA256SUMS.txt')
           )
           foreach ($asset in $assets) {
@@ -324,16 +322,9 @@ jobs:
 
           # 1. Never move or overwrite an existing tag.
           $ref = "refs/tags/$tag"
-          $previousErrorActionPreference = $ErrorActionPreference
-          $ErrorActionPreference = 'Continue'
-          try {
-              $tagLines = @(git ls-remote --exit-code --tags origin $ref "$ref^{}" 2>$null)
-              $lsCode = $LASTEXITCODE
-          }
-          finally {
-              $ErrorActionPreference = $previousErrorActionPreference
-          }
-          $global:LASTEXITCODE = 0
+          $tagCheck = Invoke-NativeCommand -Command 'git' -Arguments @('ls-remote', '--exit-code', '--tags', 'origin', $ref, "$ref^{}") -DiscardStderr
+          $lsCode = $tagCheck.ExitCode
+          $tagLines = @($tagCheck.Output -split "`r?`n" | Where-Object { $_ -ne '' })
           $tagExists = $false
           if ($lsCode -eq 2) {
               Write-Host "Tag $tag does not exist yet."
@@ -358,16 +349,9 @@ jobs:
           }
 
           # 2. Is there a release for this tag already?
-          $previousErrorActionPreference = $ErrorActionPreference
-          $ErrorActionPreference = 'Continue'
-          try {
-              $viewOutput = gh release view $tag --repo $repo --json tagName 2>&1 | Out-String
-              $viewCode = $LASTEXITCODE
-          }
-          finally {
-              $ErrorActionPreference = $previousErrorActionPreference
-          }
-          $global:LASTEXITCODE = 0
+          $view = Invoke-NativeCommand -Command 'gh' -Arguments @('release', 'view', $tag, '--repo', $repo, '--json', 'tagName')
+          $viewCode = $view.ExitCode
+          $viewOutput = $view.Output
           if ($viewCode -eq 0) {
               $releaseExists = $true
               Write-Host "Release $tag already exists; updating it in place."
