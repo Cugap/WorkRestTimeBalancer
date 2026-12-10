@@ -93,8 +93,8 @@
 - [x] Существующие тесты, ожидающие 1/2/3 карточек или `exercises.single`,
       переписаны: `core/test/exercises_test.dart`,
       `core/test/long_rest_test.dart`, `core/test/meal_test.dart`,
-      `core/test/short_rest_test.dart`, `core/test/strict_mode_test.dart`,
-      `core/test/restore_test.dart`, `core/test/persistence_test.dart`,
+      `core/test/strict_mode_test.dart`, `core/test/restore_test.dart`,
+      `core/test/persistence_test.dart`,
       `app/test/rest_screen_test.dart`, `app/test/work_day_screen_test.dart`.
 - [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 

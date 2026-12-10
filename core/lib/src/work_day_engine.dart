@@ -1386,7 +1386,14 @@ final class WorkDayEngine {
       return null;
     }
     final planned = _restPlannedDuration ?? restDuration(kind, _settings);
-    return restRotationDurationFor(kind, planned);
+    return restRotationDurationForPlanned(kind, planned);
+  }
+
+  /// Время от [start] до [moment], не отрицательное: момент раньше начала
+  /// считается началом.
+  static Duration _elapsedSince(DateTime start, DateTime moment) {
+    final elapsed = moment.difference(start);
+    return elapsed.isNegative ? Duration.zero : elapsed;
   }
 
   /// Текущее упражнение ротации на момент [now], остаток до его смены и
@@ -1405,10 +1412,7 @@ final class WorkDayEngine {
     if (startedAt == null || rotation == null || _restExercises.isEmpty) {
       return (current: null, remaining: null, next: null);
     }
-    var elapsed = now.difference(startedAt);
-    if (elapsed.isNegative) {
-      elapsed = Duration.zero;
-    }
+    final elapsed = _elapsedSince(startedAt, now);
     if (elapsed >= rotation) {
       return (current: null, remaining: null, next: null);
     }
@@ -1509,10 +1513,7 @@ final class WorkDayEngine {
     if (startIndex == null || startedAt == null || catalog.isEmpty) {
       return;
     }
-    var elapsed = endedAt.difference(startedAt);
-    if (elapsed.isNegative) {
-      elapsed = Duration.zero;
-    }
+    final elapsed = _elapsedSince(startedAt, endedAt);
     // Началось столько упражнений, сколько слотов начинается раньше [elapsed].
     // Упражнение, чей слот начинается ровно в момент конца, человеку уже не
     // показывалось: оно остаётся первым непоказанным. За концом плана начались

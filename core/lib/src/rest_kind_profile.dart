@@ -12,17 +12,19 @@ const Duration mealRotationDuration = Duration(minutes: 5);
 /// Единственное место, где плановая длительность отдыха превращается в
 /// длительность ротации: профиль вида отдыха и движок спрашивают его, а не
 /// повторяют правило обеда.
-Duration restRotationDurationFor(RestKind kind, Duration plannedDuration) =>
-    kind == RestKind.meal && plannedDuration > mealRotationDuration
+Duration restRotationDurationForPlanned(
+  RestKind kind,
+  Duration plannedDuration,
+) => kind == RestKind.meal && plannedDuration > mealRotationDuration
     ? mealRotationDuration
     : plannedDuration;
 
-/// Что вид отдыха значит для ритма и экрана.
+/// Числа и правила вида отдыха для ритма.
 ///
-/// Всё, что зависит от вида отдыха, определено в этом файле: таблица ниже
-/// задаёт длительности и приоритет, а [restRotationDurationFor] — правило
-/// ротации. Остальной код спрашивает их, а не повторяет `switch` по
-/// [RestKind].
+/// Таблица ниже задаёт длительности и приоритет, а
+/// [restRotationDurationForPlanned] — правило ротации. Остальной код
+/// спрашивает их, а не повторяет `switch` по [RestKind]. Тексты экрана,
+/// зависящие от вида отдыха, здесь не описываются.
 final class RestKindProfile {
   const RestKindProfile({
     required this.duration,
@@ -45,20 +47,24 @@ final class RestKindProfile {
 final Map<RestKind, RestKindProfile> _profiles = {
   RestKind.short: RestKindProfile(
     duration: (settings) => settings.shortRestDuration,
-    rotationDuration: (settings) =>
-        restRotationDurationFor(RestKind.short, settings.shortRestDuration),
+    rotationDuration: (settings) => restRotationDurationForPlanned(
+      RestKind.short,
+      settings.shortRestDuration,
+    ),
     priority: 2,
   ),
   RestKind.long: RestKindProfile(
     duration: (settings) => settings.longRestDuration,
-    rotationDuration: (settings) =>
-        restRotationDurationFor(RestKind.long, settings.longRestDuration),
+    rotationDuration: (settings) => restRotationDurationForPlanned(
+      RestKind.long,
+      settings.longRestDuration,
+    ),
     priority: 1,
   ),
   RestKind.meal: RestKindProfile(
     duration: (settings) => settings.mealDuration,
     rotationDuration: (settings) =>
-        restRotationDurationFor(RestKind.meal, settings.mealDuration),
+        restRotationDurationForPlanned(RestKind.meal, settings.mealDuration),
     priority: 0,
   ),
 };
@@ -72,7 +78,7 @@ Duration restDuration(RestKind kind, RhythmSettings settings) =>
 
 /// Длительность ротации упражнений [kind] по настройкам [settings].
 ///
-/// Профиль вида отдыха делегирует расчёт [restRotationDurationFor].
+/// Профиль вида отдыха делегирует расчёт [restRotationDurationForPlanned].
 Duration restRotationDuration(RestKind kind, RhythmSettings settings) =>
     restKindProfile(kind).rotationDuration(settings);
 
