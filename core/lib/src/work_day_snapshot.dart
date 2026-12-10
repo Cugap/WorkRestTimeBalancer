@@ -14,6 +14,9 @@ final class WorkDaySnapshot {
     required this.remainingPostponements,
     required List<WorkDayEvent> events,
     List<Exercise> exercises = const <Exercise>[],
+    this.currentExercise,
+    this.remainingExercise,
+    this.nextExercise,
     this.startedAt,
     this.finishedAt,
     this.workWindowEndsAt,
@@ -88,8 +91,26 @@ final class WorkDaySnapshot {
 
   /// Упражнения текущего отдыха: короткий отдых показывает ровно одно,
   /// длинный — два из разных категорий, обед — три, по одному из каждой
-  /// категории. Вне отдыха список пуст.
+  /// категории. Вне отдыха список пуст. Это полный план отдыха: ротация
+  /// проигрывает его по времени от [restStartedAt] к [remainingRest].
   final List<Exercise> exercises;
+
+  /// Упражнение, которое ротация показывает сейчас: слот плана, в который
+  /// попадает время, прошедшее от [restStartedAt] до момента снимка. Null вне
+  /// отдыха и после последнего упражнения плана; экран не заводит свой таймер,
+  /// поэтому снимок, открытый посреди отдыха или после перезапуска, показывает
+  /// правильное упражнение.
+  final Exercise? currentExercise;
+
+  /// Сколько осталось текущему упражнению ([currentExercise]) до смены; null,
+  /// когда текущего упражнения нет. Никогда не отрицательно. В отличие от
+  /// [remainingRest], относится к слоту плана: последнее упражнение может
+  /// закончиться раньше отдыха.
+  final Duration? remainingExercise;
+
+  /// Следующее упражнение плана после [currentExercise]; null, если текущее
+  /// последнее или ротации нет.
+  final Exercise? nextExercise;
 
   /// Событие о завершении последнего отдыха текущего рабочего дня с причиной
   /// и плановой/фактической длительностью; null, пока отдых не завершался.

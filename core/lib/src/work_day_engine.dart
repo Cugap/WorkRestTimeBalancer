@@ -709,6 +709,7 @@ final class WorkDayEngine {
   /// Текущее состояние на момент [now].
   WorkDaySnapshot snapshot(DateTime now) {
     now = _syncWithClock(now);
+    final rotation = _rotationAt(now);
 
     final snapshot = WorkDaySnapshot(
       phase: _visiblePhase,
@@ -727,6 +728,9 @@ final class WorkDayEngine {
       remainingRest: _remainingRest(now),
       remainingPostponements: maxPostponements - _postponesUsed,
       exercises: _restExercises,
+      currentExercise: rotation.current,
+      remainingExercise: rotation.remaining,
+      nextExercise: rotation.next,
       lastRestFinished: _lastRestFinished,
       events: _events,
     );
@@ -1359,6 +1363,42 @@ final class WorkDayEngine {
     }
     final remaining = endsAt.difference(now);
     return remaining.isNegative ? Duration.zero : remaining;
+  }
+
+  /// Текущее упражнение ротации на момент [now], остаток до его смены и
+  /// следующее упражнение плана. Считается по времени от начала отдыха, а не
+  /// по тикам экрана: снимок посреди отдыха или после перезапуска показывает то
+  /// же упражнение. Вне отдыха и после последнего упражнения плана — null.
+  ({Exercise? current, Duration? remaining, Exercise? next}) _rotationAt(
+    DateTime now,
+  ) {
+    if (_phase != WorkDayPhase.resting) {
+      return (current: null, remaining: null, next: null);
+    }
+    final startedAt = _restStartedAt;
+    if (startedAt == null || _restExercises.isEmpty) {
+      return (current: null, remaining: null, next: null);
+    }
+    var elapsed = now.difference(startedAt);
+    if (elapsed.isNegative) {
+      elapsed = Duration.zero;
+    }
+    var slotStart = Duration.zero;
+    for (var index = 0; index < _restExercises.length; index++) {
+      final exercise = _restExercises[index];
+      final slotEnd = slotStart + exercise.duration;
+      if (elapsed < slotEnd) {
+        return (
+          current: exercise,
+          remaining: slotEnd - elapsed,
+          next: index + 1 < _restExercises.length
+              ? _restExercises[index + 1]
+              : null,
+        );
+      }
+      slotStart = slotEnd;
+    }
+    return (current: null, remaining: null, next: null);
   }
 
   List<WorkDayCommand> _availableCommands(DateTime now) {
