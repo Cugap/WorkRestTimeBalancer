@@ -360,7 +360,10 @@ void main() {
     final snapshot = engine.snapshot(clock.now());
     expect(snapshot.phase, WorkDayPhase.resting);
     expect(snapshot.restKind, RestKind.meal);
-    expect(snapshot.exercises, hasLength(3));
+    // Обед ротирует первый план на 5 минут: карточка текущего упражнения не
+    // пуста, а список — весь план ротации.
+    expect(snapshot.currentExercise, isNotNull);
+    expect(snapshot.exercises, isNotEmpty);
     expect(phase(WorkDayPhase.resting), findsOneWidget);
     expect(find.byKey(const ValueKey('rest-kind')), findsOneWidget);
     expect(command(WorkDayCommand.startMeal), findsNothing);

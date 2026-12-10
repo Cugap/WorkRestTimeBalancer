@@ -30,6 +30,10 @@ WorkDayEngine _offeredShortRest() => _strictEngine()
 RestReminder _short(DateTime at) =>
     RestReminder.planned(at: at, kind: RestKind.short, settings: _strict);
 
+/// Суммарная длительность плана: ротация покрывает ею отдых.
+Duration _covered(List<Exercise> exercises) =>
+    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
+
 /// Дать движку передать раскладку и снятие в порт: записи идут цепочкой
 /// микротасок, поэтому достаточно опустошить очередь.
 Future<void> _planApplied() => Future<void>.delayed(Duration.zero);
@@ -83,7 +87,11 @@ void main() {
       expect(started.restKind, RestKind.short);
       expect(started.untilAutoStart, isNull);
       expect(started.remainingRest, const Duration(minutes: 3));
-      expect(started.exercises, hasLength(1));
+      expect(started.currentExercise, started.exercises.first);
+      expect(
+        _covered(started.exercises),
+        greaterThanOrEqualTo(const Duration(minutes: 3)),
+      );
       expect(
         started.events.last,
         WorkDayEvent.restStarted(
@@ -109,7 +117,11 @@ void main() {
       expect(started.restKind, RestKind.long);
       expect(started.restDuration, const Duration(minutes: 10));
       expect(started.remainingRest, const Duration(minutes: 10));
-      expect(started.exercises, hasLength(2));
+      expect(started.exercises.length, greaterThan(2));
+      expect(
+        _covered(started.exercises),
+        greaterThanOrEqualTo(const Duration(minutes: 10)),
+      );
       expect(
         started.events.last,
         WorkDayEvent.restStarted(
@@ -135,7 +147,11 @@ void main() {
       expect(started.restKind, RestKind.meal);
       expect(started.restDuration, const Duration(minutes: 60));
       expect(started.remainingRest, const Duration(minutes: 60));
-      expect(started.exercises, hasLength(3));
+      expect(started.exercises.length, greaterThan(3));
+      expect(
+        _covered(started.exercises),
+        greaterThanOrEqualTo(const Duration(minutes: 5)),
+      );
       expect(
         started.events.last,
         WorkDayEvent.restStarted(

@@ -7,6 +7,32 @@ import 'package:work_rest_time_balancer/src/rest_screen.dart';
 
 import 'fake_clock.dart';
 
+/// Набор с известными длительностями: короткий отдых на минуту — ровно две
+/// карточки по 30 секунд.
+const List<Exercise> _catalog = [
+  Exercise(
+    id: 'eyes-a',
+    name: 'Глаза А',
+    description: 'Описание А',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-a',
+    name: 'Руки А',
+    description: 'Описание Б',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-a',
+    name: 'Тело А',
+    description: 'Описание В',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.body,
+  ),
+];
+
 void main() {
   late FakeClock clock;
   late WorkDayEngine engine;
@@ -123,9 +149,8 @@ void main() {
     expect(key('rest-command-postponeRest'), findsOneWidget);
   });
 
-  testWidgets('экран отдыха показывает таймер и ровно одно упражнение', (
-    tester,
-  ) async {
+  testWidgets('экран отдыха показывает таймер и одну карточку текущего '
+      'упражнения', (tester) async {
     await pumpApp(tester);
     await offerRest(tester);
     await openRestScreen(tester);
@@ -134,17 +159,92 @@ void main() {
 
     final snapshot = engine.snapshot(clock.now());
     expect(snapshot.phase, WorkDayPhase.resting);
-    expect(snapshot.exercises, hasLength(1));
+    // План короткого отдыха длиннее одной карточки: ротация идёт весь отдых.
+    expect(snapshot.exercises.length, greaterThan(1));
+    final current = snapshot.currentExercise!;
 
-    final exercise = snapshot.exercises.single;
     expect(find.byType(RestScreen), findsOneWidget);
     expect(key('rest-screen-countdown'), findsOneWidget);
-    expect(find.byKey(ValueKey('exercise-${exercise.id}')), findsOneWidget);
-    expect(find.byKey(const ValueKey('exercise-name-1')), findsNothing);
+    expect(key('exercise-current'), findsOneWidget);
+    expect(find.byType(Card), findsOneWidget);
+    expect(
+      tester.widget<Text>(key('exercise-current-name')).data,
+      current.name,
+    );
+    expect(
+      tester.widget<Text>(key('exercise-current-description')).data,
+      current.description,
+    );
+    expect(
+      tester.widget<Text>(key('exercise-current-duration')).data,
+      '${exerciseCategoryLabel(current.category)} · '
+      '${formatExerciseDuration(current.duration)}',
+    );
+    expect(key('exercise-current-countdown'), findsOneWidget);
     expect(key('rest-command-finishRest'), findsOneWidget);
+    // Старые карточки списка больше не показываются.
+    expect(find.byKey(ValueKey('exercise-${current.id}')), findsNothing);
+    expect(find.byKey(const ValueKey('exercise-name-1')), findsNothing);
   });
 
-  testWidgets('длинный отдых показывает вид, длительность и два упражнения', (
+  testWidgets('отсчёт текущего упражнения убывает, карточка сменяется сама', (
+    tester,
+  ) async {
+    engine = WorkDayEngine(
+      settings: const RhythmSettings(
+        shortRestInterval: Duration(minutes: 1),
+        shortRestDuration: Duration(seconds: 60),
+        longRestInterval: Duration(hours: 12),
+      ),
+      catalog: _catalog,
+    );
+    await pumpApp(tester);
+    await tap(tester, key('command-start'));
+    clock.advance(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await openRestScreen(tester);
+    await tap(tester, key('rest-command-startRest'));
+
+    expect(tester.widget<Text>(key('exercise-current-name')).data, 'Глаза А');
+    expect(
+      tester.widget<Text>(key('exercise-current-countdown')).data,
+      '00:30',
+    );
+    expect(key('exercise-next'), findsOneWidget);
+    expect(
+      tester.widget<Text>(key('exercise-next')).data,
+      'Далее: Руки А · 30 с',
+    );
+
+    clock.advance(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      tester.widget<Text>(key('exercise-current-countdown')).data,
+      '00:15',
+    );
+    expect(tester.widget<Text>(key('exercise-current-name')).data, 'Глаза А');
+
+    clock.advance(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(tester.widget<Text>(key('exercise-current-name')).data, 'Руки А');
+    expect(
+      tester.widget<Text>(key('exercise-current-countdown')).data,
+      '00:30',
+    );
+    // Второе упражнение последнее в плане: «Далее» больше нет.
+    expect(key('exercise-next'), findsNothing);
+
+    clock.advance(const Duration(seconds: 30));
+    await tester.pump(const Duration(seconds: 1));
+    await completeRouteAnimation(tester);
+
+    expect(find.byType(RestScreen), findsNothing);
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.running);
+  });
+
+  testWidgets('длинный отдых показывает вид, длительность и карточку плана', (
     tester,
   ) async {
     engine = WorkDayEngine(
@@ -173,27 +273,32 @@ void main() {
     final snapshot = engine.snapshot(clock.now());
     expect(snapshot.phase, WorkDayPhase.resting);
     expect(snapshot.restKind, RestKind.long);
-    expect(snapshot.exercises, hasLength(2));
+    // План покрывает все 10 минут и не умещается в одну старую пару.
+    expect(snapshot.exercises.length, greaterThan(2));
+    expect(snapshot.currentExercise, isNotNull);
+    expect(snapshot.nextExercise, isNotNull);
+
+    expect(key('rest-screen-countdown'), findsOneWidget);
+    expect(key('exercise-current'), findsOneWidget);
+    expect(find.byType(Card), findsOneWidget);
+    expect(key('exercise-next'), findsOneWidget);
     expect(
-      snapshot.exercises.first.category,
-      isNot(snapshot.exercises.last.category),
+      tester.widget<Text>(key('exercise-next')).data,
+      'Далее: ${snapshot.nextExercise!.name} · '
+      '${formatExerciseDuration(snapshot.nextExercise!.duration)}',
     );
-    for (final exercise in snapshot.exercises) {
-      expect(find.byKey(ValueKey('exercise-${exercise.id}')), findsOneWidget);
-    }
-    expect(key('exercise-name-1'), findsOneWidget);
 
     await tester.scrollUntilVisible(key('rest-command-finishRest'), 300);
     expect(key('rest-command-finishRest'), findsOneWidget);
   });
 
-  testWidgets('обед предлагается отдельным видом и показывает три упражнения', (
+  testWidgets('обед показывает одну карточку из плана первых 5 минут', (
     tester,
   ) async {
     engine = WorkDayEngine(
-      settings: RhythmSettings(
-        shortRestInterval: const Duration(hours: 12),
-        longRestInterval: const Duration(hours: 12),
+      settings: const RhythmSettings(
+        shortRestInterval: Duration(hours: 12),
+        longRestInterval: Duration(hours: 12),
       ),
     );
     await pumpApp(tester);
@@ -219,16 +324,50 @@ void main() {
     final resting = engine.snapshot(clock.now());
     expect(resting.phase, WorkDayPhase.resting);
     expect(resting.restKind, RestKind.meal);
-    expect(
-      resting.exercises.map((exercise) => exercise.category).toSet(),
-      ExerciseCategory.values.toSet(),
-    );
+    expect(resting.exercises.length, greaterThan(3));
+    expect(resting.currentExercise, isNotNull);
 
     expect(key('rest-screen-countdown'), findsOneWidget);
-    for (final exercise in resting.exercises) {
-      expect(find.byKey(ValueKey('exercise-${exercise.id}')), findsOneWidget);
-    }
-    expect(find.byKey(const ValueKey('exercise-name-2')), findsOneWidget);
+    expect(key('exercise-current'), findsOneWidget);
+    expect(find.byType(Card), findsOneWidget);
+    expect(key('exercise-next'), findsOneWidget);
+    expect(key('rest-command-finishRest'), findsOneWidget);
+  });
+
+  testWidgets('через 5 минут обеда ротация заканчивается спокойным экраном', (
+    tester,
+  ) async {
+    engine = WorkDayEngine(
+      settings: const RhythmSettings(
+        shortRestInterval: Duration(hours: 12),
+        longRestInterval: Duration(hours: 12),
+      ),
+    );
+    await pumpApp(tester);
+    await tap(tester, key('command-start'));
+
+    clock.advance(const Duration(hours: 4));
+    await tester.pump(const Duration(seconds: 1));
+    await openRestScreen(tester);
+    await tap(tester, key('rest-command-startRest'));
+
+    clock.advance(const Duration(minutes: 5));
+    await tester.pump(const Duration(seconds: 1));
+
+    final snapshot = engine.snapshot(clock.now());
+    expect(snapshot.phase, WorkDayPhase.resting);
+    expect(snapshot.currentExercise, isNull);
+    expect(snapshot.remainingRest, const Duration(minutes: 55));
+
+    expect(find.byType(RestScreen), findsOneWidget);
+    expect(key('exercise-current'), findsNothing);
+    expect(key('exercise-next'), findsNothing);
+    expect(key('rest-rotation-finished'), findsOneWidget);
+    expect(
+      find.text('Разминка закончена — время отдохнуть и поесть'),
+      findsOneWidget,
+    );
+    expect(key('rest-screen-countdown'), findsOneWidget);
     expect(key('rest-command-finishRest'), findsOneWidget);
   });
 
@@ -258,13 +397,11 @@ void main() {
   );
 
   testWidgets('закрытие экрана не прерывает отдых, повторное открытие '
-      'возвращает к нему', (tester) async {
+      'показывает то же упражнение', (tester) async {
     await pumpApp(tester);
     await offerRest(tester);
     await openRestScreen(tester);
     await tap(tester, key('rest-command-startRest'));
-
-    final exercise = engine.snapshot(clock.now()).exercises.single;
 
     await tap(tester, key('rest-screen-close'));
 
@@ -284,7 +421,10 @@ void main() {
     expect(snapshot.phase, WorkDayPhase.resting);
     expect(snapshot.remainingRest, const Duration(minutes: 2));
     expect(key('rest-screen-countdown'), findsOneWidget);
-    expect(find.byKey(ValueKey('exercise-${exercise.id}')), findsOneWidget);
+    expect(
+      tester.widget<Text>(key('exercise-current-name')).data,
+      snapshot.currentExercise!.name,
+    );
   });
 
   testWidgets('в предложении строгого режима экран отдыха показывает отсчёт '
@@ -322,6 +462,7 @@ void main() {
     expect(key('rest-screen-strict-mode'), findsNothing);
     expect(key('rest-screen-strict-countdown'), findsNothing);
     expect(key('rest-screen-countdown'), findsOneWidget);
+    expect(key('exercise-current'), findsOneWidget);
     expect(key('rest-command-finishRest'), findsOneWidget);
   });
 

@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:work_rest_core/src/rest_kind_profile.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
 DateTime _at(int hour, [int minute = 0, int second = 0]) =>
@@ -17,6 +18,10 @@ WorkDayEngine _mealOnlyEngine({
     longRestInterval: const Duration(hours: 12),
   ),
 );
+
+/// Суммарная длительность плана: ротация обеда покрывает первые 5 минут.
+Duration _covered(List<Exercise> exercises) =>
+    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
 
 void main() {
   group('предложение обеда', () {
@@ -81,19 +86,31 @@ void main() {
       );
     });
 
-    test('обед показывает три упражнения — по одному из каждой категории', () {
+    test('обед ротирует первые 5 минут без повторов и чередует категории', () {
       final engine = _mealOnlyEngine()..startWorkDay(_at(9));
       engine.snapshot(_at(13));
       engine.startRest(_at(13));
 
       final exercises = engine.snapshot(_at(13)).exercises;
 
-      expect(exercises, hasLength(3));
+      expect(exercises.length, greaterThan(3));
+      expect(_covered(exercises), greaterThanOrEqualTo(mealRotationDuration));
       expect(
         exercises.map((exercise) => exercise.category).toSet(),
         ExerciseCategory.values.toSet(),
       );
-      expect(exercises.map((exercise) => exercise.id).toSet(), hasLength(3));
+      expect(
+        exercises.map((exercise) => exercise.id).toSet(),
+        hasLength(exercises.length),
+        reason: 'внутри одного отдыха повторов нет',
+      );
+      for (var index = 1; index < exercises.length; index++) {
+        expect(
+          exercises[index].category,
+          isNot(exercises[index - 1].category),
+          reason: 'соседние упражнения из разных категорий',
+        );
+      }
     });
 
     test('выбор упражнений обеда детерминирован', () {
@@ -120,13 +137,14 @@ void main() {
       )..startWorkDay(_at(9));
       engine.snapshot(_at(9, 25));
       engine.startRest(_at(9, 25));
-      final previous = engine.snapshot(_at(9, 25)).exercises.single;
+      final previous = engine.snapshot(_at(9, 25)).currentExercise!;
       engine.finishRest(_at(9, 26));
 
       expect(engine.startMeal(_at(9, 30)), isA<WorkDayCommandAccepted>());
       final exercises = engine.snapshot(_at(9, 30)).exercises;
 
-      expect(exercises, hasLength(3));
+      expect(exercises.length, greaterThan(3));
+      expect(_covered(exercises), greaterThanOrEqualTo(mealRotationDuration));
       expect(exercises, isNot(contains(previous)));
       expect(
         exercises.map((exercise) => exercise.category).toSet(),
@@ -289,7 +307,11 @@ void main() {
       expect(started.restKind, RestKind.meal);
       expect(started.restDuration, const Duration(minutes: 60));
       expect(started.remainingRest, const Duration(minutes: 60));
-      expect(started.exercises, hasLength(3));
+      expect(started.currentExercise, isNotNull);
+      expect(
+        _covered(started.exercises),
+        greaterThanOrEqualTo(mealRotationDuration),
+      );
       expect(
         started.events.last,
         WorkDayEvent.restStarted(

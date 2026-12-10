@@ -26,24 +26,21 @@ WorkDayEngine _restore(PersistedDocument document) =>
 
 void main() {
   group('восстановление рабочего дня', () {
-    test(
-      'идущий день продолжается с остатком окна и неизменным отсчётом до '
-      'отдыха',
-      () {
-        final engine = WorkDayEngine(settings: _noRests);
-        engine.startWorkDay(_at(9));
+    test('идущий день продолжается с остатком окна и неизменным отсчётом до '
+        'отдыха', () {
+      final engine = WorkDayEngine(settings: _noRests);
+      engine.startWorkDay(_at(9));
 
-        final restored = _restore(engine.document());
-        final snapshot = restored.snapshot(_at(10));
+      final restored = _restore(engine.document());
+      final snapshot = restored.snapshot(_at(10));
 
-        expect(snapshot.phase, WorkDayPhase.running);
-        expect(snapshot.untilNextRest, const Duration(hours: 3));
-        expect(snapshot.remainingInWorkWindow, const Duration(hours: 8));
-        expect(snapshot.startedAt, _at(9));
-        expect(snapshot.workWindowEndsAt, _at(18));
-        expect(snapshot.events, [WorkDayEvent.started(_at(9))]);
-      },
-    );
+      expect(snapshot.phase, WorkDayPhase.running);
+      expect(snapshot.untilNextRest, const Duration(hours: 3));
+      expect(snapshot.remainingInWorkWindow, const Duration(hours: 8));
+      expect(snapshot.startedAt, _at(9));
+      expect(snapshot.workWindowEndsAt, _at(18));
+      expect(snapshot.events, [WorkDayEvent.started(_at(9))]);
+    });
 
     test('день на паузе остаётся на паузе и не считает время', () {
       final engine = WorkDayEngine(settings: _noRests);
@@ -108,13 +105,19 @@ void main() {
       expect(engine.snapshot(_at(9, 25)).phase, WorkDayPhase.restOffered);
       engine.startRest(_at(9, 25));
 
+      final before = engine.snapshot(_at(9, 26));
       final restored = _restore(engine.document());
       final duringRest = restored.snapshot(_at(9, 26));
 
       expect(duringRest.phase, WorkDayPhase.resting);
       expect(duringRest.restKind, RestKind.short);
       expect(duringRest.remainingRest, const Duration(minutes: 2));
-      expect(duringRest.exercises, hasLength(1));
+      // План ротации сохранён в документе: 3 минуты отдыха покрываются
+      // несколькими упражнениями, и после перезапуска идёт то же упражнение с
+      // тем же остатком.
+      expect(duringRest.exercises, isNotEmpty);
+      expect(duringRest.currentExercise, before.currentExercise);
+      expect(duringRest.remainingExercise, before.remainingExercise);
 
       final afterRest = restored.snapshot(_at(9, 28));
 
@@ -232,10 +235,7 @@ void main() {
           ),
           isEmpty,
         );
-        expect(
-          snapshot.events.last.at,
-          _at(9, 35),
-        );
+        expect(snapshot.events.last.at, _at(9, 35));
       },
     );
 
