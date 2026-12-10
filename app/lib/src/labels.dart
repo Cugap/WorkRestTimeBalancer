@@ -26,6 +26,14 @@ String formatClock(Duration duration) {
   return hours == 0 ? minutesAndSeconds : '$hours:$minutesAndSeconds';
 }
 
+/// Настенное время: часы и минуты в 24-часовом формате, с ведущими нулями и
+/// без секунд.
+String formatWallClock(DateTime moment) {
+  final hours = moment.hour.toString().padLeft(2, '0');
+  final minutes = moment.minute.toString().padLeft(2, '0');
+  return '$hours:$minutes';
+}
+
 /// Секунды до автостарта предложения в строгом режиме. Округление вверх:
 /// первая секунда показывает полные 15, а не 14 из-за долей секунды между
 /// снимком и сборкой кадра; дальше счёт убывает по мере приближения дедлайна.
