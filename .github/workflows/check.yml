@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # cnativeapi (via tray_manager) builds a native asset for the test host,
       # so flutter test needs the GTK/X11/Xi pkg-config files on Linux.
@@ -25,7 +25,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev libxi-dev
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: '3.47.9'
           channel: stable
@@ -42,6 +42,9 @@ jobs:
     # Pull requests and pushes to other branches run the check job only.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-latest
+    # Releases pause until a required reviewer approves the deployment, so a
+    # compromised push to main cannot publish a release on its own.
+    environment: release
     permissions:
       contents: write
     concurrency:
@@ -53,7 +56,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Validate signing secrets
         shell: pwsh
@@ -127,7 +130,7 @@ jobs:
           )
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: '3.47.9'
           channel: stable
