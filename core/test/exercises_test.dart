@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
+import 'rotation_plan_support.dart';
+
 /// Движок с коротким ритмом и рабочим окном на все сутки: тесты набора
 /// упражнений проходят много отдыхов и не должны упираться в конец окна.
 WorkDayEngine _engine() => WorkDayEngine(
@@ -12,10 +14,6 @@ WorkDayEngine _engine() => WorkDayEngine(
     longRestInterval: const Duration(hours: 12),
   ),
 );
-
-/// Суммарная длительность плана: ротация должна покрыть ею свою границу.
-Duration _covered(List<Exercise> exercises) =>
-    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
 
 void main() {
   group('набор упражнений', () {
@@ -95,7 +93,7 @@ void main() {
       expect(snapshot.exercises, isNotEmpty);
       expect(snapshot.exercises.first, exerciseCatalog.first);
       expect(
-        _covered(snapshot.exercises),
+        coveredDuration(snapshot.exercises),
         greaterThanOrEqualTo(const Duration(seconds: 20)),
       );
       expect(snapshot.currentExercise, exerciseCatalog.first);

@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
+import 'rotation_plan_support.dart';
+
 DateTime _at(int hour, [int minute = 0, int second = 0]) =>
     DateTime(2026, 3, 4, hour, minute, second);
 
@@ -29,10 +31,6 @@ WorkDayEngine _offeredShortRest() => _strictEngine()
 
 RestReminder _short(DateTime at) =>
     RestReminder.planned(at: at, kind: RestKind.short, settings: _strict);
-
-/// Суммарная длительность плана: ротация покрывает ею отдых.
-Duration _covered(List<Exercise> exercises) =>
-    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
 
 /// Дать движку передать раскладку и снятие в порт: записи идут цепочкой
 /// микротасок, поэтому достаточно опустошить очередь.
@@ -89,7 +87,7 @@ void main() {
       expect(started.remainingRest, const Duration(minutes: 3));
       expect(started.currentExercise, started.exercises.first);
       expect(
-        _covered(started.exercises),
+        coveredDuration(started.exercises),
         greaterThanOrEqualTo(const Duration(minutes: 3)),
       );
       expect(
@@ -119,7 +117,7 @@ void main() {
       expect(started.remainingRest, const Duration(minutes: 10));
       expect(started.exercises.length, greaterThan(2));
       expect(
-        _covered(started.exercises),
+        coveredDuration(started.exercises),
         greaterThanOrEqualTo(const Duration(minutes: 10)),
       );
       expect(
@@ -149,7 +147,7 @@ void main() {
       expect(started.remainingRest, const Duration(minutes: 60));
       expect(started.exercises.length, greaterThan(3));
       expect(
-        _covered(started.exercises),
+        coveredDuration(started.exercises),
         greaterThanOrEqualTo(const Duration(minutes: 5)),
       );
       expect(
