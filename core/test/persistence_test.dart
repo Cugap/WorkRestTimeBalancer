@@ -391,6 +391,70 @@ void main() {
     });
   });
 
+  group('курсор начала ротации', () {
+    WorkDayEngine restingEngine() {
+      final engine = WorkDayEngine(
+        settings: const RhythmSettings(
+          shortRestInterval: Duration(minutes: 25),
+          longRestInterval: Duration(hours: 12),
+        ),
+      );
+      engine.startWorkDay(_at(9));
+      engine.snapshot(_at(9, 25));
+      engine.startRest(_at(9, 25));
+      return engine;
+    }
+
+    test('курсор начала ротации переживает запись и чтение', () {
+      final source = restingEngine().document();
+      expect(source.day!.restExerciseStartIndex, 0);
+
+      final json = source.toJson();
+      expect(
+        (json['day']! as Map<String, Object?>)['restExerciseStartIndex'],
+        0,
+      );
+
+      final restored = PersistedDocument.fromJsonString(jsonEncode(json));
+
+      expect(restored.day, source.day);
+      expect(restored.day!.restExerciseStartIndex, 0);
+    });
+
+    test('документ без restExerciseStartIndex читается с null', () {
+      final json = restingEngine().document().toJson();
+      (json['day']! as Map<String, Object?>)
+        ..remove('restExerciseStartIndex')
+        ..['nextExerciseIndex'] = 5;
+
+      final restored = PersistedDocument.fromJsonString(jsonEncode(json));
+
+      expect(restored.day!.restExerciseStartIndex, isNull);
+      expect(restored.day!.nextExerciseIndex, 5);
+    });
+
+    test('состояния с разным курсором начала не равны', () {
+      WorkDayState stateWith(int? startIndex) => WorkDayState(
+        lastObservedAt: _at(9, 25),
+        phase: WorkDayPhase.resting,
+        restExerciseStartIndex: startIndex,
+        nextExerciseIndex: 3,
+      );
+
+      expect(stateWith(0), stateWith(0));
+      expect(stateWith(0).hashCode, stateWith(0).hashCode);
+      expect(stateWith(0), isNot(stateWith(null)));
+      expect(stateWith(0), isNot(stateWith(1)));
+    });
+
+    test('конец отдыха сбрасывает курсор начала ротации', () {
+      final engine = restingEngine();
+      engine.finishRest(_at(9, 26));
+
+      expect(engine.document().day!.restExerciseStartIndex, isNull);
+    });
+  });
+
   group('порт хранения', () {
     test('фейковый порт возвращает записанный документ', () async {
       final store = FakeStore();

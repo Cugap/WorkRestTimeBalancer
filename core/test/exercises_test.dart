@@ -13,6 +13,10 @@ WorkDayEngine _engine() => WorkDayEngine(
   ),
 );
 
+/// Суммарная длительность плана: ротация должна покрыть ею свою границу.
+Duration _covered(List<Exercise> exercises) =>
+    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
+
 void main() {
   group('набор упражнений', () {
     test('набор поставляется с приложением: 40–80 упражнений', () {
@@ -76,8 +80,8 @@ void main() {
     });
   });
 
-  group('выбор упражнения на коротком отдыхе', () {
-    test('короткий отдых показывает ровно одно упражнение из набора', () {
+  group('план упражнений короткого отдыха', () {
+    test('план покрывает весь короткий отдых и начинается с курсора', () {
       final engine = _engine();
       var now = DateTime(2026, 3, 4);
       engine.startWorkDay(now);
@@ -88,29 +92,76 @@ void main() {
       final snapshot = engine.snapshot(now);
 
       expect(snapshot.phase, WorkDayPhase.resting);
-      expect(snapshot.exercises, hasLength(1));
-      expect(exerciseCatalog, contains(snapshot.exercises.single));
+      expect(snapshot.exercises, isNotEmpty);
+      expect(snapshot.exercises.first, exerciseCatalog.first);
+      expect(
+        _covered(snapshot.exercises),
+        greaterThanOrEqualTo(const Duration(seconds: 20)),
+      );
+      expect(snapshot.currentExercise, exerciseCatalog.first);
+      // Первое упражнение длиннее 20-секундного отдыха: остаток обрезан его
+      // концом, а не полной длительностью упражнения.
+      expect(snapshot.remainingExercise, const Duration(seconds: 20));
     });
 
-    test('вне отдыха упражнений нет', () {
+    test('текущее упражнение меняется по истечении его длительности', () {
+      // Короткий отдых 90 секунд: первые три упражнения набора идут по 30.
+      final engine = WorkDayEngine(
+        settings: RhythmSettings(
+          shortRestInterval: const Duration(minutes: 1),
+          shortRestDuration: const Duration(seconds: 90),
+          longRestInterval: const Duration(hours: 12),
+        ),
+      );
+      var now = DateTime(2026, 3, 4, 9);
+      engine.startWorkDay(now);
+      now = now.add(const Duration(minutes: 1));
+      engine.snapshot(now);
+      engine.startRest(now);
+
+      final started = engine.snapshot(now);
+      expect(started.currentExercise, exerciseCatalog[0]);
+      expect(started.remainingExercise, const Duration(seconds: 30));
+      expect(started.nextExercise, exerciseCatalog[1]);
+
+      final afterFirst = engine.snapshot(now.add(const Duration(seconds: 30)));
+      expect(afterFirst.currentExercise, exerciseCatalog[1]);
+      expect(afterFirst.remainingExercise, const Duration(seconds: 30));
+      expect(afterFirst.nextExercise, exerciseCatalog[2]);
+      expect(afterFirst.exercises, hasLength(3));
+
+      final afterSecond = engine.snapshot(now.add(const Duration(seconds: 60)));
+      expect(afterSecond.currentExercise, exerciseCatalog[2]);
+      expect(afterSecond.remainingExercise, const Duration(seconds: 30));
+      expect(afterSecond.nextExercise, isNull);
+    });
+
+    test('вне отдыха упражнений и ротации нет', () {
       final engine = _engine();
       var now = DateTime(2026, 3, 4);
       engine.startWorkDay(now);
 
-      expect(engine.snapshot(now).exercises, isEmpty);
+      final notStarted = engine.snapshot(now);
+      expect(notStarted.exercises, isEmpty);
+      expect(notStarted.currentExercise, isNull);
+      expect(notStarted.remainingExercise, isNull);
+      expect(notStarted.nextExercise, isNull);
 
       now = now.add(const Duration(minutes: 1));
-      expect(engine.snapshot(now).phase, WorkDayPhase.restOffered);
-      expect(engine.snapshot(now).exercises, isEmpty);
+      final offered = engine.snapshot(now);
+      expect(offered.phase, WorkDayPhase.restOffered);
+      expect(offered.exercises, isEmpty);
 
       engine.startRest(now);
       engine.finishRest(now);
 
-      expect(engine.snapshot(now).phase, WorkDayPhase.running);
-      expect(engine.snapshot(now).exercises, isEmpty);
+      final afterRest = engine.snapshot(now);
+      expect(afterRest.phase, WorkDayPhase.running);
+      expect(afterRest.exercises, isEmpty);
+      expect(afterRest.currentExercise, isNull);
     });
 
-    test('упражнения идут по кругу: каждый отдых берёт следующее', () {
+    test('естественный конец отдыха сдвигает курсор за план', () {
       final engine = _engine();
       var now = DateTime(2026, 3, 4);
       engine.startWorkDay(now);
@@ -120,8 +171,9 @@ void main() {
         now = now.add(const Duration(minutes: 1));
         engine.snapshot(now);
         engine.startRest(now);
-        shown.add(engine.snapshot(now).exercises.single);
-        engine.finishRest(now);
+        shown.add(engine.snapshot(now).currentExercise!);
+        now = now.add(const Duration(seconds: 20));
+        expect(engine.snapshot(now).phase, WorkDayPhase.running);
       }
 
       expect(shown, exerciseCatalog.take(3));
@@ -137,8 +189,9 @@ void main() {
         now = now.add(const Duration(minutes: 1));
         engine.snapshot(now);
         engine.startRest(now);
-        shown.add(engine.snapshot(now).exercises.single);
-        engine.finishRest(now);
+        shown.add(engine.snapshot(now).currentExercise!);
+        now = now.add(const Duration(seconds: 20));
+        engine.snapshot(now);
       }
 
       expect(shown.sublist(0, exerciseCatalog.length), exerciseCatalog);
@@ -154,8 +207,9 @@ void main() {
         now = now.add(const Duration(minutes: 1));
         engine.snapshot(now);
         engine.startRest(now);
-        final exercise = engine.snapshot(now).exercises.single;
-        engine.finishRest(now);
+        final exercise = engine.snapshot(now).currentExercise!;
+        now = now.add(const Duration(seconds: 20));
+        engine.snapshot(now);
         return exercise;
       }
 
@@ -180,7 +234,7 @@ void main() {
       engine.snapshot(now);
       engine.startRest(now);
 
-      expect(engine.snapshot(now).exercises.single, exerciseCatalog.first);
+      expect(engine.snapshot(now).currentExercise, exerciseCatalog.first);
     });
   });
 }

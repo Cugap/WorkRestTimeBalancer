@@ -191,8 +191,30 @@ class _RestScreenState extends State<RestScreen> with ScreenTicker<RestScreen> {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 32),
-                    for (final (index, exercise) in snapshot.exercises.indexed)
-                      _ExerciseCard(index: index, exercise: exercise),
+                    if (snapshot.currentExercise != null) ...[
+                      _CurrentExerciseCard(
+                        exercise: snapshot.currentExercise!,
+                        remaining: snapshot.remainingExercise ?? Duration.zero,
+                      ),
+                      if (snapshot.nextExercise != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          'Далее: ${snapshot.nextExercise!.name} · '
+                          '${formatExerciseDuration(snapshot.nextExercise!.duration)}',
+                          key: const ValueKey('exercise-next'),
+                          style: theme.textTheme.bodyLarge,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ] else
+                      Text(
+                        restKind == RestKind.meal
+                            ? 'Разминка закончена — время отдохнуть и поесть'
+                            : 'Разминка закончена — можно отдохнуть',
+                        key: const ValueKey('rest-rotation-finished'),
+                        style: theme.textTheme.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
                     const SizedBox(height: 32),
                     FilledButton(
                       key: const ValueKey('rest-command-finishRest'),
@@ -245,18 +267,21 @@ class _RestScreenState extends State<RestScreen> with ScreenTicker<RestScreen> {
   }
 }
 
-class _ExerciseCard extends StatelessWidget {
-  const _ExerciseCard({required this.index, required this.exercise});
+/// Карточка текущего упражнения ротации: название, описание, категория,
+/// длительность и отсчёт до смены. Отсчёт приходит из снимка ядра, поэтому
+/// экран не заводит собственный таймер.
+class _CurrentExerciseCard extends StatelessWidget {
+  const _CurrentExerciseCard({required this.exercise, required this.remaining});
 
-  final int index;
   final Exercise exercise;
+  final Duration remaining;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return Card(
-      key: ValueKey('exercise-${exercise.id}'),
+      key: const ValueKey('exercise-current'),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -264,21 +289,27 @@ class _ExerciseCard extends StatelessWidget {
           children: [
             Text(
               exercise.name,
-              key: ValueKey('exercise-name-$index'),
+              key: const ValueKey('exercise-current-name'),
               style: theme.textTheme.headlineSmall,
             ),
             const SizedBox(height: 12),
             Text(
               exercise.description,
-              key: ValueKey('exercise-description-$index'),
+              key: const ValueKey('exercise-current-description'),
               style: theme.textTheme.bodyLarge,
             ),
             const SizedBox(height: 12),
             Text(
               '${exerciseCategoryLabel(exercise.category)} · '
               '${formatExerciseDuration(exercise.duration)}',
-              key: ValueKey('exercise-duration-$index'),
+              key: const ValueKey('exercise-current-duration'),
               style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              formatClock(remaining),
+              key: const ValueKey('exercise-current-countdown'),
+              style: theme.textTheme.displaySmall,
             ),
           ],
         ),

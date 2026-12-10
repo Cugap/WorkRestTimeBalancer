@@ -4,8 +4,8 @@ import 'package:work_rest_core/work_rest_core.dart';
 DateTime _at(int hour, [int minute = 0, int second = 0]) =>
     DateTime(2026, 3, 4, hour, minute, second);
 
-/// Набор с известными длительностями: длинный отдых берёт первые два
-/// упражнения разных категорий.
+/// Набор с известными длительностями: цикл из трёх упражнений занимает 2
+/// минуты, поэтому план длинного отдыха детерминирован.
 const List<Exercise> _catalog = [
   Exercise(
     id: 'eyes-one',
@@ -36,9 +36,13 @@ WorkDayEngine _longOnlyEngine() => WorkDayEngine(
   catalog: _catalog,
 );
 
-/// Движок, в котором длинные отдыхи не мешают проверять короткий.
+/// Движок с коротким отдыхом на 90 секунд: план из трёх упражнений (120 с)
+/// обрезается концом отдыха.
 WorkDayEngine _shortOnlyEngine() => WorkDayEngine(
-  settings: RhythmSettings(longRestInterval: const Duration(hours: 12)),
+  settings: RhythmSettings(
+    longRestInterval: const Duration(hours: 12),
+    shortRestDuration: const Duration(seconds: 90),
+  ),
   catalog: _catalog,
 );
 
@@ -52,7 +56,9 @@ void main() {
       final snapshot = engine.snapshot(_at(10, 30));
 
       expect(snapshot.phase, WorkDayPhase.resting);
-      expect(snapshot.exercises, hasLength(2));
+      // 10 минут при цикле набора в 2 минуты — пять полных кругов.
+      expect(snapshot.exercises, hasLength(15));
+      expect(snapshot.exercises.take(3).toList(), _catalog);
       expect(snapshot.currentExercise, _catalog[0]);
       expect(snapshot.remainingExercise, const Duration(seconds: 30));
       expect(snapshot.nextExercise, _catalog[1]);
@@ -67,7 +73,7 @@ void main() {
 
       expect(snapshot.currentExercise, _catalog[1]);
       expect(snapshot.remainingExercise, const Duration(seconds: 40));
-      expect(snapshot.nextExercise, isNull);
+      expect(snapshot.nextExercise, _catalog[2]);
     });
 
     test('после последнего упражнения ротация закончилась, план сохранён', () {
@@ -75,14 +81,21 @@ void main() {
       engine.snapshot(_at(10, 30));
       engine.startRest(_at(10, 30));
 
-      final snapshot = engine.snapshot(_at(10, 31, 10));
+      final lastSecond = engine.snapshot(_at(10, 39, 59));
 
-      expect(snapshot.phase, WorkDayPhase.resting);
-      expect(snapshot.currentExercise, isNull);
-      expect(snapshot.remainingExercise, isNull);
-      expect(snapshot.nextExercise, isNull);
-      expect(snapshot.exercises, hasLength(2));
-      expect(snapshot.remainingRest, const Duration(minutes: 8, seconds: 50));
+      expect(lastSecond.phase, WorkDayPhase.resting);
+      expect(lastSecond.currentExercise, _catalog[2]);
+      expect(lastSecond.remainingExercise, const Duration(seconds: 1));
+      expect(lastSecond.nextExercise, isNull);
+      expect(lastSecond.exercises, hasLength(15));
+
+      final afterRest = engine.snapshot(_at(10, 40));
+
+      expect(afterRest.phase, WorkDayPhase.running);
+      expect(afterRest.currentExercise, isNull);
+      expect(afterRest.remainingExercise, isNull);
+      expect(afterRest.nextExercise, isNull);
+      expect(afterRest.exercises, isEmpty);
     });
 
     test('вне отдыха все поля ротации null, упражнений нет', () {
@@ -142,25 +155,31 @@ void main() {
       expect(later.remainingExercise, const Duration(seconds: 10));
     });
 
-    test('короткий отдых: после единственного упражнения ротация пуста', () {
+    test('короткий отдых: последнее упражнение обрезается его концом', () {
       final engine = _shortOnlyEngine()..startWorkDay(_at(9));
       engine.snapshot(_at(9, 25));
       engine.startRest(_at(9, 25));
 
       final started = engine.snapshot(_at(9, 25));
+      expect(started.exercises, hasLength(3));
       expect(started.currentExercise, _catalog[0]);
       expect(started.remainingExercise, const Duration(seconds: 30));
-      expect(started.nextExercise, isNull);
+      expect(started.nextExercise, _catalog[1]);
 
-      final afterExercise = engine.snapshot(_at(9, 25, 30));
-      expect(afterExercise.phase, WorkDayPhase.resting);
-      expect(afterExercise.currentExercise, isNull);
-      expect(afterExercise.remainingExercise, isNull);
-      expect(afterExercise.nextExercise, isNull);
-      expect(
-        afterExercise.remainingRest,
-        const Duration(minutes: 2, seconds: 30),
-      );
+      // Отдых длится 90 секунд: третье упражнение начинается на 70-й секунде
+      // и обрезается концом ротации на 90-й, а не идёт все свои 50 секунд.
+      final lastSlot = engine.snapshot(_at(9, 26, 20));
+      expect(lastSlot.phase, WorkDayPhase.resting);
+      expect(lastSlot.currentExercise, _catalog[2]);
+      expect(lastSlot.remainingExercise, const Duration(seconds: 10));
+      expect(lastSlot.nextExercise, isNull);
+      expect(lastSlot.remainingRest, const Duration(seconds: 10));
+
+      final afterRest = engine.snapshot(_at(9, 26, 30));
+      expect(afterRest.phase, WorkDayPhase.running);
+      expect(afterRest.currentExercise, isNull);
+      expect(afterRest.remainingExercise, isNull);
+      expect(afterRest.nextExercise, isNull);
     });
   });
 }

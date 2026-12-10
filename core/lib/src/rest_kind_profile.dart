@@ -1,6 +1,10 @@
 import 'rest_kind.dart';
 import 'rhythm_settings.dart';
 
+/// Предел ротации на обеде: обед — время поесть и отдохнуть, поэтому
+/// упражнения идут только первые 5 минут (или весь обед, если он короче).
+const Duration mealRotationDuration = Duration(minutes: 5);
+
 /// Что вид отдыха значит для ритма и экрана.
 ///
 /// Таблица ниже — единственное место, где вид отдыха превращается в числа:
@@ -8,15 +12,16 @@ import 'rhythm_settings.dart';
 final class RestKindProfile {
   const RestKindProfile({
     required this.duration,
-    required this.exerciseCount,
+    required this.rotationDuration,
     required this.priority,
   });
 
   /// Плановая длительность отдыха по действующим настройкам.
   final Duration Function(RhythmSettings settings) duration;
 
-  /// Сколько упражнений показывается на отдыхе.
-  final int exerciseCount;
+  /// Сколько длится ротация упражнений по действующим настройкам: короткий и
+  /// длинный отдых ротируются целиком, обед — не дольше [mealRotationDuration].
+  final Duration Function(RhythmSettings settings) rotationDuration;
 
   /// Порядок при совпадении моментов: меньше — важнее. Обед вытесняет длинный
   /// отдых, длинный — короткий, поэтому отдыхи не идут очередью.
@@ -26,30 +31,33 @@ final class RestKindProfile {
 final Map<RestKind, RestKindProfile> _profiles = {
   RestKind.short: RestKindProfile(
     duration: (settings) => settings.shortRestDuration,
-    exerciseCount: 1,
+    rotationDuration: (settings) => settings.shortRestDuration,
     priority: 2,
   ),
   RestKind.long: RestKindProfile(
     duration: (settings) => settings.longRestDuration,
-    exerciseCount: 2,
+    rotationDuration: (settings) => settings.longRestDuration,
     priority: 1,
   ),
   RestKind.meal: RestKindProfile(
     duration: (settings) => settings.mealDuration,
-    exerciseCount: 3,
+    rotationDuration: (settings) => settings.mealDuration < mealRotationDuration
+        ? settings.mealDuration
+        : mealRotationDuration,
     priority: 0,
   ),
 };
 
-/// Свойства [kind]: длительность, число упражнений и приоритет.
+/// Свойства [kind]: длительности и приоритет.
 RestKindProfile restKindProfile(RestKind kind) => _profiles[kind]!;
 
 /// Плановая длительность [kind] по настройкам [settings].
 Duration restDuration(RestKind kind, RhythmSettings settings) =>
     restKindProfile(kind).duration(settings);
 
-/// Сколько упражнений показывает [kind].
-int restExerciseCount(RestKind kind) => restKindProfile(kind).exerciseCount;
+/// Длительность ротации упражнений [kind] по настройкам [settings].
+Duration restRotationDuration(RestKind kind, RhythmSettings settings) =>
+    restKindProfile(kind).rotationDuration(settings);
 
 /// Порядок выбора [kind] при совпадении моментов: обед, длинный, короткий.
 int restPriority(RestKind kind) => restKindProfile(kind).priority;
