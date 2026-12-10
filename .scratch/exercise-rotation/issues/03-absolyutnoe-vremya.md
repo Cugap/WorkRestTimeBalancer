@@ -11,31 +11,31 @@
 
 **Blocked by:** нет.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] В `app/lib/src/labels.dart` добавлена `formatWallClock(DateTime)`:
+- [x] В `app/lib/src/labels.dart` добавлена `formatWallClock(DateTime)`:
       24-часовой формат `ЧЧ:ММ`, часы и минуты с ведущими нулями, без секунд.
-- [ ] В `app/lib/src/work_day_screen.dart` строка `next-rest-countdown` и
+- [x] В `app/lib/src/work_day_screen.dart` строка `next-rest-countdown` и
       использование `untilNextRest` удалены; при
       `snapshot.phase == WorkDayPhase.running && snapshot.nextRestAt != null`
       показывается «Следующий отдых в <formatWallClock(nextRestAt)>» с ключом
       `next-rest-time`.
-- [ ] В `paused` строка скрыта, хотя `nextRestAt` не null; после
+- [x] В `paused` строка скрыта, хотя `nextRestAt` не null; после
       возобновления возвращается: короткий и длинный отдых сдвинуты на
       длительность паузы, обед остаётся настенным временем.
-- [ ] В `notStarted`, `finished`, `restOffered` и `resting` строки нет:
+- [x] В `notStarted`, `finished`, `restOffered` и `resting` строки нет:
       `nextRestAt` там null.
-- [ ] `untilNextRest` остаётся в снимке и ядре; экран его больше не
+- [x] `untilNextRest` остаётся в снимке и ядре; экран его больше не
       использует, ядро не меняется.
-- [ ] Виджет-тесты: в `running` видна строка с точным временем из
+- [x] Виджет-тесты: в `running` видна строка с точным временем из
       `nextRestAt` (например, старт в 09:00 — «Следующий отдых в 09:25»); на
       паузе строки нет; в `restOffered`/`resting`/`notStarted`/`finished`
       строки нет; после пропуска и после конца отдыха появляется новая строка.
-- [ ] Существующие тесты `next-rest-countdown` переписаны:
+- [x] Существующие тесты `next-rest-countdown` переписаны:
       `app/test/work_day_screen_test.dart`. Тест «пока до отдыха есть время,
       строка показывается» теперь проверяет скрытие на паузе.
-- [ ] Юнит-тест `formatWallClock` на ведущие нули (например, 09:05).
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] Юнит-тест `formatWallClock` на ведущие нули (например, 09:05).
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
 
@@ -45,3 +45,5 @@
   строка и другая семантика.
 - `untilNextRest` удалять из ядра в этой фиче не нужно: поле может понадобиться
   другим потребителям и тестам, а экранный показ — единственное, что меняется.
+- 2026-12-10: реализовано в PR #13 (ветка `feature/exercise-rotation`);
+  `.\check.ps1` — `core: OK`, `app: OK`.

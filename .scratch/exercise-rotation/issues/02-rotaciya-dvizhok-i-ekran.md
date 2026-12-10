@@ -12,62 +12,62 @@
 
 **Blocked by:** 01 — функция плана и поля снимка.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Вид отдыха
 
-- [ ] `RestKindProfile` (`core/lib/src/rest_kind_profile.dart`) теряет
+- [x] `RestKindProfile` (`core/lib/src/rest_kind_profile.dart`) теряет
       `exerciseCount`. Вместо него — `rotationDuration(settings)`:
       короткий отдых — `shortRestDuration`, длинный — `longRestDuration`,
       обед — `min(mealRotationDuration, mealDuration)`.
-- [ ] Добавлена константа `mealRotationDuration = Duration(minutes: 5)` и
+- [x] Добавлена константа `mealRotationDuration = Duration(minutes: 5)` и
       функция `restRotationDuration(kind, settings)`; `restExerciseCount`
       удалена, все вызовы обновлены.
-- [ ] `restDuration` и `priority` не меняются.
+- [x] `restDuration` и `priority` не меняются.
 
 ## Движок
 
-- [ ] `_beginRest` (`core/lib/src/work_day_engine.dart`) строит план через
+- [x] `_beginRest` (`core/lib/src/work_day_engine.dart`) строит план через
       `planExercises` от `_nextExerciseIndex` на
       `restRotationDuration(kind, _settings)`; план сохраняется в
       `_restExercises`, `_nextExerciseIndex` сдвигается за план.
-- [ ] В начале отдыха запоминается `_restExerciseStartIndex` — курсор на
+- [x] В начале отдыха запоминается `_restExerciseStartIndex` — курсор на
       первое упражнение плана.
-- [ ] При любом конце отдыха (`_endRest`, завершение рабочего дня во время
+- [x] При любом конце отдыха (`_endRest`, завершение рабочего дня во время
       отдыха, конец рабочего окна) курсор пересчитывается: считается, сколько
       упражнений реально началось с `_restStartedAt` до момента конца, и
       `_nextExerciseIndex = (startIndex + startedCount) % catalog.length`.
       При естественном конце это совпадает с плановым курсором; при досрочном
       следующий отдых начинается с первого непоказанного.
-- [ ] Если `_restExerciseStartIndex` неизвестен (старый документ), перемотка
+- [x] Если `_restExerciseStartIndex` неизвестен (старый документ), перемотка
       не применяется: остаётся сохранённый курсор.
-- [ ] План и его длительность фиксируются на момент начала отдыха: изменение
+- [x] План и его длительность фиксируются на момент начала отдыха: изменение
       настроек идущий отдых не переписывает.
-- [ ] `WorkDayState` (`core/lib/src/persisted_document.dart`) получает
+- [x] `WorkDayState` (`core/lib/src/persisted_document.dart`) получает
       необязательное поле `restExerciseStartIndex`:
       `toJson`/`fromJson` (поле может отсутствовать), `==`, `hashCode`,
       `WorkDayEngine._state`/`_applyState`, сброс в `_clearRest` и
       `startWorkDay`.
-- [ ] `WorkDayState.restExercises` теперь содержит полный план; старые
+- [x] `WorkDayState.restExercises` теперь содержит полный план; старые
       документы с 1/2/3 упражнениями читаются, план у них просто короче.
       `formatVersion` не меняется.
 
 ## Снимок и экран отдыха
 
-- [ ] Поля снимка из тикета 01 (`currentExercise`, `remainingExercise`,
+- [x] Поля снимка из тикета 01 (`currentExercise`, `remainingExercise`,
       `nextExercise`) заполняются из нового плана; вне отдыха и после конца
       ротации — null; `exercises` — полный план.
-- [ ] `app/lib/src/rest_screen.dart`: вместо списка карточек — одна карточка
+- [x] `app/lib/src/rest_screen.dart`: вместо списка карточек — одна карточка
       `currentExercise` с названием, описанием, категорией и длительностью
       (как раньше) и отсчётом `remainingExercise`.
-- [ ] Под карточкой — «Далее: <название> · <длительность>», если
+- [x] Под карточкой — «Далее: <название> · <длительность>», если
       `nextExercise != null`.
-- [ ] Когда `resting` и `currentExercise == null`, вместо карточки:
+- [x] Когда `resting` и `currentExercise == null`, вместо карточки:
       - обед: «Разминка закончена — время отдохнуть и поесть»;
       - остальные: «Разминка закончена — можно отдохнуть».
-- [ ] Общий отсчёт отдыха, кнопка «Закончить сейчас», закрытие и удержание
+- [x] Общий отсчёт отдыха, кнопка «Закончить сейчас», закрытие и удержание
       экрана не меняются.
-- [ ] Ключи для тестов: `exercise-current`,
+- [x] Ключи для тестов: `exercise-current`,
       `exercise-current-name`, `exercise-current-description`,
       `exercise-current-duration`, `exercise-current-countdown`,
       `exercise-next`, `rest-rotation-finished`; `rest-screen-countdown` и
@@ -75,28 +75,28 @@
 
 ## Проверка
 
-- [ ] Ядро: короткий отдых — текущее упражнение меняется по истечении
+- [x] Ядро: короткий отдых — текущее упражнение меняется по истечении
       длительности; длинный — план покрывает весь отдых, повторов нет;
       обед — через 5 минут `currentExercise == null`, `remainingRest > 0`;
       досрочное завершение — следующий отдых начинается с первого
       непоказанного; естественное завершение — курсор за планом; перезапуск
       посреди отдыха — текущее упражнение и остаток те же; старый документ без
       `restExerciseStartIndex` читается.
-- [ ] Ядро: для производственного каталога соседние упражнения плана — из
+- [x] Ядро: для производственного каталога соседние упражнения плана — из
       разных категорий; при плане не длиннее каталога повторов нет.
-- [ ] Экран отдыха: показывается ровно одна карточка; отсчёт убывает; через
+- [x] Экран отдыха: показывается ровно одна карточка; отсчёт убывает; через
       длительность текущего упражнения появляется следующее; «Далее» ведёт на
       следующее упражнение; обед после 5 минут показывает спокойный текст;
       повторное открытие экрана посреди отдыха показывает то же текущее
       упражнение; существующие тесты закрытия/удержания/строгого режима
       остаются зелёными.
-- [ ] Существующие тесты, ожидающие 1/2/3 карточек или `exercises.single`,
+- [x] Существующие тесты, ожидающие 1/2/3 карточек или `exercises.single`,
       переписаны: `core/test/exercises_test.dart`,
       `core/test/long_rest_test.dart`, `core/test/meal_test.dart`,
       `core/test/short_rest_test.dart`, `core/test/strict_mode_test.dart`,
       `core/test/restore_test.dart`, `core/test/persistence_test.dart`,
       `app/test/rest_screen_test.dart`, `app/test/work_day_screen_test.dart`.
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
 
@@ -109,3 +109,5 @@
   упражнений, а не от полного плана: иначе один короткий отдых съедал бы
   десятки непоказанных упражнений.
 - Журнал событий не меняется: ротация не пишет отдельных событий.
+- 2026-12-10: реализовано в PR #13 (ветка `feature/exercise-rotation`);
+  `.\check.ps1` — `core: OK`, `app: OK`.

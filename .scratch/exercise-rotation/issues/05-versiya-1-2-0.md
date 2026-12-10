@@ -9,15 +9,17 @@
 
 **Blocked by:** 01, 02, 03, 04.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `app/pubspec.yaml` содержит `version: 1.2.0+1`.
-- [ ] Других правок версии нет: CI берёт `1.2.0` из pubspec и передаёт
+- [x] `app/pubspec.yaml` содержит `version: 1.2.0+1`.
+- [x] Других правок версии нет: CI берёт `1.2.0` из pubspec и передаёт
       `-BuildNumber ${{ github.run_number }}`; суффикс `+1` остаётся для
       локальных сборок.
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
 
 - Тег и имена файлов Релиза строятся из версии pubspec (ADR-0009).
 - Один PR на всю фичу даёт один Релиз `v1.2.0+build.<run_number>`.
+- 2026-12-10: реализовано в PR #13 (ветка `feature/exercise-rotation`);
+  `.\check.ps1` — `core: OK`, `app: OK`.
