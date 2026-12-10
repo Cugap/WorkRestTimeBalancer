@@ -15,8 +15,41 @@ WorkDayEngine _engine() => WorkDayEngine(
 
 void main() {
   group('набор упражнений', () {
-    test('набор поставляется с приложением: 25–40 упражнений', () {
-      expect(exerciseCatalog.length, inInclusiveRange(25, 40));
+    test('набор поставляется с приложением: 40–80 упражнений', () {
+      expect(exerciseCatalog.length, inInclusiveRange(40, 80));
+    });
+
+    test('в каждой категории ровно 20 упражнений', () {
+      for (final category in ExerciseCategory.values) {
+        final count = exerciseCatalog
+            .where((exercise) => exercise.category == category)
+            .length;
+
+        expect(count, 20, reason: 'категория ${category.name}');
+      }
+    });
+
+    test('id упражнения начинается с имени его категории', () {
+      for (final exercise in exerciseCatalog) {
+        expect(
+          exercise.id,
+          startsWith('${exercise.category.name}-'),
+          reason: exercise.id,
+        );
+      }
+    });
+
+    test('соседние упражнения из разных категорий, включая замыкание', () {
+      for (var i = 0; i < exerciseCatalog.length; i++) {
+        final current = exerciseCatalog[i];
+        final next = exerciseCatalog[(i + 1) % exerciseCatalog.length];
+
+        expect(
+          next.category,
+          isNot(current.category),
+          reason: '${current.id} → ${next.id}',
+        );
+      }
     });
 
     test('у упражнения есть название, описание, длительность и категория', () {
