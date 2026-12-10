@@ -287,12 +287,12 @@ const List<Exercise> exerciseCatalog = <Exercise>[
     category: ExerciseCategory.body,
   ),
   Exercise(
-    id: 'eyes-near-far',
-    name: 'Ближе-дальше',
+    id: 'eyes-finger-track',
+    name: 'Слежение за пальцем',
     description:
-        'Посмотрите на кончик указательного пальца перед собой, затем '
-        'переведите взгляд на самый далёкий предмет за окном. Повторяйте '
-        'плавно, не напрягая глаза.',
+        'Вытяните руку с поднятым указательным пальцем и медленно '
+        'перемещайте им в разные стороны перед собой, не поворачивая головы. '
+        'Плавно следите за пальцем только глазами.',
     duration: Duration(seconds: 30),
     category: ExerciseCategory.eyes,
   ),

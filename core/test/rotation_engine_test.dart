@@ -4,12 +4,10 @@ import 'package:test/test.dart';
 import 'package:work_rest_core/src/rest_kind_profile.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
+import 'rotation_plan_support.dart';
+
 DateTime _at(int hour, [int minute = 0, int second = 0]) =>
     DateTime(2026, 3, 4, hour, minute, second);
-
-/// Суммарная длительность плана: ротация покрывает ею свою границу.
-Duration _covered(List<Exercise> exercises) =>
-    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
 
 /// Движок с коротким отдыхом заданной длительности и редкими другими
 /// отдыхами: проще считать, какое упражнение показать следующим.
@@ -192,7 +190,7 @@ void main() {
 
       final plan = engine.snapshot(_at(9, 10)).exercises;
       expect(plan, isNotEmpty);
-      expect(_covered(plan), greaterThanOrEqualTo(mealRotationDuration));
+      expect(coveredDuration(plan), greaterThanOrEqualTo(mealRotationDuration));
 
       final beforeEnd = engine.snapshot(_at(9, 14, 59));
       expect(beforeEnd.currentExercise, isNotNull);
@@ -223,23 +221,8 @@ void main() {
         expect(engine.startRest(_at(10, 30)), isA<WorkDayCommandAccepted>());
         final exercises = engine.snapshot(_at(10, 30)).exercises;
 
-        expect(
-          _covered(exercises),
-          greaterThanOrEqualTo(const Duration(minutes: 15)),
-        );
+        expectRotationPlan(exercises, window: const Duration(minutes: 15));
         expect(exercises.length, lessThanOrEqualTo(45));
-        expect(
-          exercises.map((exercise) => exercise.id).toSet(),
-          hasLength(exercises.length),
-          reason: 'план не длиннее каталога, повторов нет',
-        );
-        for (var index = 1; index < exercises.length; index++) {
-          expect(
-            exercises[index].category,
-            isNot(exercises[index - 1].category),
-            reason: '${exercises[index - 1].id} → ${exercises[index].id}',
-          );
-        }
       },
     );
 
@@ -248,13 +231,7 @@ void main() {
       engine.startMeal(_at(9, 10));
       final exercises = engine.snapshot(_at(9, 10)).exercises;
 
-      expect(
-        exercises.map((exercise) => exercise.id).toSet(),
-        hasLength(exercises.length),
-      );
-      for (var index = 1; index < exercises.length; index++) {
-        expect(exercises[index].category, isNot(exercises[index - 1].category));
-      }
+      expectRotationPlan(exercises, window: mealRotationDuration);
     });
   });
 }

@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
+import 'rotation_plan_support.dart';
+
 DateTime _at(int hour, [int minute = 0, int second = 0]) =>
     DateTime(2026, 3, 4, hour, minute, second);
 
@@ -16,10 +18,6 @@ Exercise _exercise(String id, ExerciseCategory category) => Exercise(
   duration: const Duration(seconds: 30),
   category: category,
 );
-
-/// Суммарная длительность плана: ротация покрывает ею весь отдых.
-Duration _covered(List<Exercise> exercises) =>
-    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
 
 void main() {
   group('предложение длинного отдыха', () {
@@ -61,19 +59,12 @@ void main() {
       expect(started.restDuration, const Duration(minutes: 10));
       expect(started.remainingRest, const Duration(minutes: 10));
       expect(started.exercises.length, greaterThan(2));
-      expect(
-        _covered(started.exercises),
-        greaterThanOrEqualTo(const Duration(minutes: 10)),
+      expectRotationPlan(
+        started.exercises,
+        window: const Duration(minutes: 10),
       );
       expect(started.currentExercise, started.exercises.first);
       expect(started.nextExercise, started.exercises[1]);
-      // План длиннее каталога не бывает: 10 минут при упражнениях от 20 секунд
-      // дают не больше 30 слотов на 60 упражнений.
-      expect(
-        started.exercises.map((exercise) => exercise.id).toSet(),
-        hasLength(started.exercises.length),
-        reason: 'внутри одного отдыха повторов нет',
-      );
       expect(
         started.events.last,
         WorkDayEvent.restStarted(
@@ -265,7 +256,7 @@ void main() {
 
       expect(engine.startRest(_at(10, 40)), isA<WorkDayCommandAccepted>());
       expect(
-        _covered(engine.snapshot(_at(10, 40)).exercises),
+        coveredDuration(engine.snapshot(_at(10, 40)).exercises),
         greaterThanOrEqualTo(const Duration(minutes: 10)),
       );
     });
@@ -372,24 +363,9 @@ void main() {
       final exercises = engine.snapshot(_at(10, 33)).exercises;
 
       expect(exercises.length, greaterThan(2));
-      expect(
-        _covered(exercises),
-        greaterThanOrEqualTo(const Duration(minutes: 10)),
-      );
+      expectRotationPlan(exercises, window: const Duration(minutes: 10));
       expect(exercises.first, isNot(shortExercise));
       expect(exerciseCatalog, containsAll(exercises));
-      expect(
-        exercises.map((exercise) => exercise.id).toSet(),
-        hasLength(exercises.length),
-        reason: 'внутри одного отдыха повторов нет',
-      );
-      for (var index = 1; index < exercises.length; index++) {
-        expect(
-          exercises[index].category,
-          isNot(exercises[index - 1].category),
-          reason: 'соседние упражнения из разных категорий',
-        );
-      }
     });
 
     test('план идёт подряд по каталогу и детерминирован', () {

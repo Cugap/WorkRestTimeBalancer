@@ -386,7 +386,7 @@ final class WorkDayEngine {
     _restPlannedDuration = restDuration(kind, _settings);
     _restEndsAt = now.add(_restPlannedDuration!);
     _restStartedAt = now;
-    _restExercises = _exercisesFor(kind);
+    _restExercises = _planRotationFor(kind);
     _restOffered = false;
     _restOfferedAt = null;
     _openReminder = null;
@@ -1386,9 +1386,7 @@ final class WorkDayEngine {
       return null;
     }
     final planned = _restPlannedDuration ?? restDuration(kind, _settings);
-    return kind == RestKind.meal && planned > mealRotationDuration
-        ? mealRotationDuration
-        : planned;
+    return restRotationDurationFor(kind, planned);
   }
 
   /// Текущее упражнение ротации на момент [now], остаток до его смены и
@@ -1414,25 +1412,37 @@ final class WorkDayEngine {
     if (elapsed >= rotation) {
       return (current: null, remaining: null, next: null);
     }
+    final slot = _rotationSlotAt(elapsed);
+    if (slot == null) {
+      return (current: null, remaining: null, next: null);
+    }
+    // Последнее упражнение плана может выйти за конец ротации: остаток
+    // считается до её границы, а не до полной длительности упражнения.
+    final end = slot.end > rotation ? rotation : slot.end;
+    return (
+      current: _restExercises[slot.index],
+      remaining: end - elapsed,
+      next: slot.index + 1 < _restExercises.length
+          ? _restExercises[slot.index + 1]
+          : null,
+    );
+  }
+
+  /// Слот плана ротации, в который попадает [elapsed] от начала отдыха:
+  /// индекс упражнения, начало и конец слота. Null — [elapsed] за концом плана
+  /// или план пуст.
+  ({int index, Duration start, Duration end})? _rotationSlotAt(
+    Duration elapsed,
+  ) {
     var slotStart = Duration.zero;
     for (var index = 0; index < _restExercises.length; index++) {
-      final exercise = _restExercises[index];
-      final slotEnd = slotStart + exercise.duration;
+      final slotEnd = slotStart + _restExercises[index].duration;
       if (elapsed < slotEnd) {
-        // Последнее упражнение плана может выйти за конец ротации: остаток
-        // считается до её границы, а не до полной длительности упражнения.
-        final end = slotEnd > rotation ? rotation : slotEnd;
-        return (
-          current: exercise,
-          remaining: end - elapsed,
-          next: index + 1 < _restExercises.length
-              ? _restExercises[index + 1]
-              : null,
-        );
+        return (index: index, start: slotStart, end: slotEnd);
       }
       slotStart = slotEnd;
     }
-    return (current: null, remaining: null, next: null);
+    return null;
   }
 
   List<WorkDayCommand> _availableCommands(DateTime now) {
@@ -1474,7 +1484,7 @@ final class WorkDayEngine {
   /// каталогу от курсора, пока не покроют [restRotationDuration]. План
   /// фиксируется на момент начала отдыха, а курсор круга переходит за него,
   /// поэтому следующий отдых не начинается с уже показанного.
-  List<Exercise> _exercisesFor(RestKind kind) {
+  List<Exercise> _planRotationFor(RestKind kind) {
     _restExerciseStartIndex = _nextExerciseIndex;
     final plan = planExercises(
       catalog: catalog,
@@ -1503,17 +1513,16 @@ final class WorkDayEngine {
     if (elapsed.isNegative) {
       elapsed = Duration.zero;
     }
-    var slotStart = Duration.zero;
-    var startedCount = 0;
-    for (final exercise in _restExercises) {
-      // Упражнение, начавшееся ровно в момент конца, человеку уже не
-      // показывалось: оно остаётся первым непоказанным.
-      if (slotStart >= elapsed) {
-        break;
-      }
-      startedCount++;
-      slotStart += exercise.duration;
-    }
+    // Началось столько упражнений, сколько слотов начинается раньше [elapsed].
+    // Упражнение, чей слот начинается ровно в момент конца, человеку уже не
+    // показывалось: оно остаётся первым непоказанным. За концом плана начались
+    // все упражнения.
+    final slot = _rotationSlotAt(elapsed);
+    final startedCount = slot == null
+        ? _restExercises.length
+        : elapsed > slot.start
+        ? slot.index + 1
+        : slot.index;
     _nextExerciseIndex = (startIndex + startedCount) % catalog.length;
   }
 

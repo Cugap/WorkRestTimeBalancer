@@ -2,6 +2,8 @@ import 'package:test/test.dart';
 import 'package:work_rest_core/src/rest_kind_profile.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
+import 'rotation_plan_support.dart';
+
 DateTime _at(int hour, [int minute = 0, int second = 0]) =>
     DateTime(2026, 3, 4, hour, minute, second);
 
@@ -18,10 +20,6 @@ WorkDayEngine _mealOnlyEngine({
     longRestInterval: const Duration(hours: 12),
   ),
 );
-
-/// Суммарная длительность плана: ротация обеда покрывает первые 5 минут.
-Duration _covered(List<Exercise> exercises) =>
-    exercises.fold(Duration.zero, (sum, exercise) => sum + exercise.duration);
 
 void main() {
   group('предложение обеда', () {
@@ -94,23 +92,11 @@ void main() {
       final exercises = engine.snapshot(_at(13)).exercises;
 
       expect(exercises.length, greaterThan(3));
-      expect(_covered(exercises), greaterThanOrEqualTo(mealRotationDuration));
+      expectRotationPlan(exercises, window: mealRotationDuration);
       expect(
         exercises.map((exercise) => exercise.category).toSet(),
         ExerciseCategory.values.toSet(),
       );
-      expect(
-        exercises.map((exercise) => exercise.id).toSet(),
-        hasLength(exercises.length),
-        reason: 'внутри одного отдыха повторов нет',
-      );
-      for (var index = 1; index < exercises.length; index++) {
-        expect(
-          exercises[index].category,
-          isNot(exercises[index - 1].category),
-          reason: 'соседние упражнения из разных категорий',
-        );
-      }
     });
 
     test('выбор упражнений обеда детерминирован', () {
@@ -144,7 +130,10 @@ void main() {
       final exercises = engine.snapshot(_at(9, 30)).exercises;
 
       expect(exercises.length, greaterThan(3));
-      expect(_covered(exercises), greaterThanOrEqualTo(mealRotationDuration));
+      expect(
+        coveredDuration(exercises),
+        greaterThanOrEqualTo(mealRotationDuration),
+      );
       expect(exercises, isNot(contains(previous)));
       expect(
         exercises.map((exercise) => exercise.category).toSet(),
@@ -309,7 +298,7 @@ void main() {
       expect(started.remainingRest, const Duration(minutes: 60));
       expect(started.currentExercise, isNotNull);
       expect(
-        _covered(started.exercises),
+        coveredDuration(started.exercises),
         greaterThanOrEqualTo(mealRotationDuration),
       );
       expect(
