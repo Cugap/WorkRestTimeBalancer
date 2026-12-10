@@ -1,7 +1,8 @@
 import 'exercise.dart';
 
-/// Локальный набор упражнений (30 штук). Категории чередуются, поэтому
-/// упражнения по кругу не повторяют одну и ту же часть тела подряд.
+/// Локальный набор упражнений (60 штук). Категории чередуются, поэтому
+/// упражнения по кругу не повторяют одну и ту же часть тела подряд. Новые
+/// упражнения добавлены в конец десятью циклами «глаза → руки → тело».
 const List<Exercise> exerciseCatalog = <Exercise>[
   Exercise(
     id: 'eyes-palming',
@@ -256,6 +257,277 @@ const List<Exercise> exerciseCatalog = <Exercise>[
         'Пройдитесь на месте, высоко поднимая колени и свободно размахивая '
         'руками.',
     duration: Duration(seconds: 40),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-squeeze',
+    name: 'Зажмуривание',
+    description:
+        'Плотно зажмурьтесь на несколько секунд, затем медленно откройте '
+        'глаза и расслабьте веки.',
+    duration: Duration(seconds: 20),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-shake',
+    name: 'Встряхните кисти',
+    description:
+        'Поднимите руки и свободно встряхните кистями, будто стряхиваете '
+        'воду. Пальцы пусть остаются расслабленными.',
+    duration: Duration(seconds: 20),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-nod',
+    name: 'Кивки головой',
+    description:
+        'Медленно кивайте головой вверх и вниз, будто соглашаетесь. Движение '
+        'делайте плавно, без рывков.',
+    duration: Duration(seconds: 20),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-finger-track',
+    name: 'Слежение за пальцем',
+    description:
+        'Вытяните руку с поднятым указательным пальцем и медленно '
+        'перемещайте им в разные стороны перед собой, не поворачивая головы. '
+        'Плавно следите за пальцем только глазами.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-fingertip-press',
+    name: 'Кончики пальцев вместе',
+    description:
+        'Соедините кончики пальцев обеих рук перед грудью и мягко надавите '
+        'ими друг на друга. Задержитесь на несколько секунд и расслабьтесь.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-side-bend',
+    name: 'Наклоны в стороны',
+    description:
+        'Сидя на стуле, наклоняйте корпус то вправо, то влево, скользя рукой '
+        'по боку. Спину держите прямой.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-diagonals',
+    name: 'Диагонали',
+    description:
+        'Переводите взгляд из правого верхнего угла в левый нижний, затем из '
+        'левого верхнего в правый нижний. Голову держите неподвижно.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-prayer',
+    name: 'Ладони вместе',
+    description:
+        'Сложите ладони вместе перед грудью и мягко прижмите их друг к '
+        'другу. Задержитесь и опустите руки.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-calf-raise',
+    name: 'Подъёмы на носки',
+    description:
+        'Встаньте и медленно поднимитесь на носки, задержитесь на пару '
+        'секунд и опуститесь. Повторите несколько раз.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-brows',
+    name: 'Брови вверх',
+    description:
+        'Поднимите брови как можно выше и широко откройте глаза, задержитесь '
+        'на пару секунд и расслабьтесь.',
+    duration: Duration(seconds: 20),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-claw',
+    name: 'Когти',
+    description:
+        'Согните пальцы внутрь, не сжимая их в кулак, задержитесь на пару '
+        'секунд и расслабьте кисти.',
+    duration: Duration(seconds: 20),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-hands-behind',
+    name: 'Руки за спиной',
+    description:
+        'Встаньте и сцепите руки за спиной, мягко отводя плечи назад. '
+        'Задержитесь и расслабьтесь.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-peripheral',
+    name: 'Боковое зрение',
+    description:
+        'Смотрите прямо перед собой и замечайте предметы по краям поля '
+        'зрения, не переводя взгляд. Подержите так несколько секунд.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-finger-walk',
+    name: 'Пальцы шагают',
+    description:
+        'Поставьте пальцы на стол и «пошагайте» ими вперёд, переставляя по '
+        'одному. Затем вернитесь назад.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-blades',
+    name: 'Лопатки вместе',
+    description:
+        'Сведите лопатки к позвоночнику, задержитесь на пару секунд и '
+        'отпустите. Плечи не поднимайте.',
+    duration: Duration(seconds: 20),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-soft-focus',
+    name: 'Мягкий взгляд',
+    description:
+        'Расслабьте глаза и смотрите на дальнюю точку мягким, '
+        'расфокусированным взглядом. Дышите спокойно и не щурьтесь.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-forearm-rotate',
+    name: 'Повороты предплечий',
+    description:
+        'Согните руки в локтях и вращайте предплечьями, будто закручиваете и '
+        'откручиваете лампочки. Двигаются только предплечья.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-hip-circles',
+    name: 'Круги бёдрами',
+    description:
+        'Поставьте руки на пояс и медленно описывайте бёдрами круги в одну '
+        'сторону, затем в другую.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-room-scan',
+    name: 'Осмотрите комнату',
+    description:
+        'Медленно переводите взгляд по комнате, задерживаясь на предметах '
+        'разных цветов. Голова остаётся на месте.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-hooks',
+    name: 'Крючки',
+    description:
+        'Согните пальцы крючком, сцепите их с пальцами другой руки и мягко '
+        'потяните руки в разные стороны.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-leg-raise',
+    name: 'Подъём ноги',
+    description:
+        'Сидя, выпрямите одну ногу вперёд и задержите её на весу. Опустите и '
+        'повторите другой ногой.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-slow-blink',
+    name: 'Медленное моргание',
+    description:
+        'Закрывайте глаза медленно, на два-три счёта, и так же медленно '
+        'открывайте. Повторите несколько раз.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-wrist-side',
+    name: 'Кисти в стороны',
+    description:
+        'Вытяните руки вперёд и наклоняйте кисти к мизинцам, задерживаясь в '
+        'крайней точке. Затем повторите в другую сторону.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-ankle-circles',
+    name: 'Круги стопами',
+    description:
+        'Приподнимите стопы над полом и вращайте ими по кругу в одну '
+        'сторону, затем в другую.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-color-hunt',
+    name: 'Найдите цвет',
+    description:
+        'Выберите любой цвет и, не поворачивая головы, найдите взглядом все '
+        'предметы этого цвета вокруг.',
+    duration: Duration(seconds: 30),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-finger-taps',
+    name: 'Постучите пальцами',
+    description:
+        'Положите руки на стол и по очереди постучите каждым пальцем по '
+        'столешнице, как по клавишам.',
+    duration: Duration(seconds: 20),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-shoulder-stretch',
+    name: 'Рука за плечо',
+    description:
+        'Заведите правую руку за левое плечо и мягко притяните её левой '
+        'рукой к груди. Затем поменяйте руки.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.body,
+  ),
+  Exercise(
+    id: 'eyes-closed-directions',
+    name: 'Направления с закрытыми глазами',
+    description:
+        'Закройте глаза и по очереди направляйте взгляд вверх, вниз, влево и '
+        'вправо. Веки остаются расслабленными.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.eyes,
+  ),
+  Exercise(
+    id: 'hands-elbow-bend',
+    name: 'Согните локти',
+    description:
+        'Вытяните руки вперёд и сгибайте локти, подводя кисти к плечам. '
+        'Затем медленно разогните руки.',
+    duration: Duration(seconds: 25),
+    category: ExerciseCategory.hands,
+  ),
+  Exercise(
+    id: 'body-arm-circles',
+    name: 'Круги руками',
+    description:
+        'Вытяните руки в стороны и описывайте ими большие круги сначала '
+        'вперёд, затем назад.',
+    duration: Duration(seconds: 25),
     category: ExerciseCategory.body,
   ),
 ];

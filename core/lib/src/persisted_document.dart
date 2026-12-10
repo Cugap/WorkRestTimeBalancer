@@ -64,6 +64,7 @@ final class WorkDayState {
     this.postponesUsed = 0,
     List<Exercise> restExercises = const <Exercise>[],
     this.nextExerciseIndex = 0,
+    this.restExerciseStartIndex,
   }) : restExercises = List.unmodifiable(restExercises);
 
   /// Последний момент, который движок уже видел. После восстановления он
@@ -93,6 +94,11 @@ final class WorkDayState {
   final List<Exercise> restExercises;
   final int nextExerciseIndex;
 
+  /// Курсор на первое упражнение плана идущего отдыха; null — отдых не идёт
+  /// или план не фиксировался этим выпуском (старый документ). По нему при
+  /// досрочном конце отдыха видно, с какого упражнения начать следующий.
+  final int? restExerciseStartIndex;
+
   Map<String, Object?> toJson() => {
     'lastObservedAt': lastObservedAt?.toIso8601String(),
     'phase': phase.name,
@@ -118,6 +124,7 @@ final class WorkDayState {
       for (final exercise in restExercises) _exerciseToJson(exercise),
     ],
     'nextExerciseIndex': nextExerciseIndex,
+    'restExerciseStartIndex': restExerciseStartIndex,
   };
 
   @override
@@ -144,7 +151,8 @@ final class WorkDayState {
       other.workIntervalStartedAt == workIntervalStartedAt &&
       other.postponesUsed == postponesUsed &&
       _sameExercises(other.restExercises) &&
-      other.nextExerciseIndex == nextExerciseIndex;
+      other.nextExerciseIndex == nextExerciseIndex &&
+      other.restExerciseStartIndex == restExerciseStartIndex;
 
   @override
   int get hashCode => Object.hash(
@@ -167,7 +175,12 @@ final class WorkDayState {
     restStartedAt,
     restPlannedDuration,
     workIntervalStartedAt,
-    Object.hash(postponesUsed, restExercises.length, nextExerciseIndex),
+    Object.hash(
+      postponesUsed,
+      restExercises.length,
+      nextExerciseIndex,
+      restExerciseStartIndex,
+    ),
   );
 
   bool _sameExercises(List<Exercise> other) {
@@ -208,6 +221,7 @@ final class WorkDayState {
         _exerciseFromJson(_map(item, 'restExercises[]')),
     ],
     nextExerciseIndex: _intOrNull(json, 'nextExerciseIndex') ?? 0,
+    restExerciseStartIndex: _intOrNull(json, 'restExerciseStartIndex'),
   );
 }
 

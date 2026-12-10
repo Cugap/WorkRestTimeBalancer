@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
+import 'rotation_plan_support.dart';
+
 DateTime _at(int hour, [int minute = 0, int second = 0]) =>
     DateTime(2026, 3, 4, hour, minute, second);
 
@@ -45,7 +47,7 @@ void main() {
       );
     });
 
-    test('длинный отдых идёт 10 минут и показывает два упражнения', () {
+    test('длинный отдых идёт 10 минут и ротирует план весь отдых', () {
       final engine = _longOnlyEngine()..startWorkDay(_at(9));
       engine.snapshot(_at(10, 30));
 
@@ -56,7 +58,13 @@ void main() {
       expect(started.restKind, RestKind.long);
       expect(started.restDuration, const Duration(minutes: 10));
       expect(started.remainingRest, const Duration(minutes: 10));
-      expect(started.exercises, hasLength(2));
+      expect(started.exercises.length, greaterThan(2));
+      expectRotationPlan(
+        started.exercises,
+        window: const Duration(minutes: 10),
+      );
+      expect(started.currentExercise, started.exercises.first);
+      expect(started.nextExercise, started.exercises[1]);
       expect(
         started.events.last,
         WorkDayEvent.restStarted(
@@ -247,7 +255,10 @@ void main() {
       expect(afterLimit.remainingPostponements, 0);
 
       expect(engine.startRest(_at(10, 40)), isA<WorkDayCommandAccepted>());
-      expect(engine.snapshot(_at(10, 40)).exercises, hasLength(2));
+      expect(
+        coveredDuration(engine.snapshot(_at(10, 40)).exercises),
+        greaterThanOrEqualTo(const Duration(minutes: 10)),
+      );
     });
   });
 
@@ -333,12 +344,13 @@ void main() {
   });
 
   group('упражнения длинного отдыха', () {
-    test('два упражнения из разных категорий, без повтора предыдущего', () {
+    test('план покрывает отдых, чередует категории и не повторяет '
+        'предыдущий отдых', () {
       final engine = WorkDayEngine();
       engine.startWorkDay(_at(9));
       engine.snapshot(_at(9, 25));
       engine.startRest(_at(9, 25));
-      final shortExercise = engine.snapshot(_at(9, 25)).exercises.single;
+      final shortExercise = engine.snapshot(_at(9, 25)).currentExercise!;
       engine.finishRest(_at(9, 28));
 
       engine.snapshot(_at(9, 53));
@@ -350,22 +362,23 @@ void main() {
 
       final exercises = engine.snapshot(_at(10, 33)).exercises;
 
-      expect(exercises, hasLength(2));
+      expect(exercises.length, greaterThan(2));
+      expectRotationPlan(exercises, window: const Duration(minutes: 10));
       expect(exercises.first, isNot(shortExercise));
-      expect(exercises.first.category, isNot(exercises.last.category));
       expect(exerciseCatalog, containsAll(exercises));
     });
 
-    test('пара набирается из разных категорий по кругу детерминированно', () {
+    test('план идёт подряд по каталогу и детерминирован', () {
       final catalog = [
         _exercise('eyes-one', ExerciseCategory.eyes),
         _exercise('eyes-two', ExerciseCategory.eyes),
         _exercise('hands-one', ExerciseCategory.hands),
       ];
-      List<String> longRestPair() {
+      List<String> longRestPlan() {
         final engine = WorkDayEngine(
           settings: RhythmSettings(
             shortRestInterval: const Duration(hours: 12),
+            longRestDuration: const Duration(seconds: 90),
           ),
           catalog: catalog,
         )..startWorkDay(_at(9));
@@ -378,9 +391,10 @@ void main() {
             .toList();
       }
 
-      // Второе упражнение той же категории пропускается, выбор повторяем.
-      expect(longRestPair(), ['eyes-one', 'hands-one']);
-      expect(longRestPair(), ['eyes-one', 'hands-one']);
+      // Каталог идёт подряд, даже если соседние упражнения одной категории:
+      // чередование категорий обеспечивает производственный набор, а не выбор.
+      expect(longRestPlan(), ['eyes-one', 'eyes-two', 'hands-one']);
+      expect(longRestPlan(), longRestPlan());
     });
   });
 }

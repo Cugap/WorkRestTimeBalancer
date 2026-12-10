@@ -360,16 +360,15 @@ class _WorkDayScreenState extends State<WorkDayScreen>
                   ),
                   const SizedBox(height: 16),
                 ],
-                // Ноль означает, что отдых уже предложен: отсчёт до него — не
-                // ориентир, а ложный ноль. Предложение переживает паузу, где
-                // фаза уже не restOffered, поэтому условие — положительный
-                // остаток, а не фаза.
-                if (snapshot.untilNextRest != null &&
-                    snapshot.untilNextRest! > Duration.zero) ...[
+                // Абсолютное время следующего отдыха — только в идущем дне:
+                // на паузе момент ещё не сдвинут и станет ложным при
+                // возобновлении, а в предложении и во время отдыха его нет.
+                if (snapshot.phase == WorkDayPhase.running &&
+                    snapshot.nextRestAt != null) ...[
                   Text(
-                    'До следующего отдыха: '
-                    '${formatClock(snapshot.untilNextRest!)}',
-                    key: const ValueKey('next-rest-countdown'),
+                    'Следующий отдых в '
+                    '${formatWallClock(snapshot.nextRestAt!)}',
+                    key: const ValueKey('next-rest-time'),
                     style: theme.textTheme.bodyLarge,
                   ),
                   const SizedBox(height: 8),

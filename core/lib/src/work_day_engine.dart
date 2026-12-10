@@ -153,6 +153,11 @@ final class WorkDayEngine {
   List<Exercise> _restExercises = const <Exercise>[];
   WorkDayEvent? _lastRestFinished;
   int _nextExerciseIndex = 0;
+
+  /// Курсор на первое упражнение плана идущего отдыха. При досрочном конце
+  /// отдыха по нему видно, с какого упражнения начать следующий. Null — отдых
+  /// не идёт или документ старый: тогда перемотка не применяется.
+  int? _restExerciseStartIndex;
   final List<WorkDayEvent> _events = <WorkDayEvent>[];
 
   /// Последний момент, который движок уже обработал. Нижняя граница времени:
@@ -235,6 +240,7 @@ final class WorkDayEngine {
     postponesUsed: _postponesUsed,
     restExercises: _restExercises,
     nextExerciseIndex: _nextExerciseIndex,
+    restExerciseStartIndex: _restExerciseStartIndex,
   );
 
   void _applyState(WorkDayState state) {
@@ -265,6 +271,7 @@ final class WorkDayEngine {
     _postponesUsed = state.postponesUsed;
     _restExercises = state.restExercises;
     _nextExerciseIndex = state.nextExerciseIndex;
+    _restExerciseStartIndex = state.restExerciseStartIndex;
     _lastObservedAt = state.lastObservedAt;
     _closedSince = state.lastObservedAt;
     _lastRestFinished = _lastRestFinishedInJournal();
@@ -316,6 +323,7 @@ final class WorkDayEngine {
     _restEndsAt = null;
     _restStartedAt = null;
     _restExercises = const <Exercise>[];
+    _restExerciseStartIndex = null;
     _lastRestFinished = null;
     _workIntervalStartedAt = now;
     _pausedAt = null;
@@ -378,7 +386,7 @@ final class WorkDayEngine {
     _restPlannedDuration = restDuration(kind, _settings);
     _restEndsAt = now.add(_restPlannedDuration!);
     _restStartedAt = now;
-    _restExercises = _exercisesFor(kind);
+    _restExercises = _planRotationFor(kind);
     _restOffered = false;
     _restOfferedAt = null;
     _openReminder = null;
@@ -602,6 +610,7 @@ final class WorkDayEngine {
         RestFinishReason.workDayEnded,
       );
       _lastRestFinished = restFinished;
+      _rewindExerciseCursor(now);
       _clearRest();
       _events.add(restFinished);
     }
@@ -709,6 +718,7 @@ final class WorkDayEngine {
   /// Текущее состояние на момент [now].
   WorkDaySnapshot snapshot(DateTime now) {
     now = _syncWithClock(now);
+    final rotation = _rotationAt(now);
 
     final snapshot = WorkDaySnapshot(
       phase: _visiblePhase,
@@ -727,6 +737,9 @@ final class WorkDayEngine {
       remainingRest: _remainingRest(now),
       remainingPostponements: maxPostponements - _postponesUsed,
       exercises: _restExercises,
+      currentExercise: rotation.current,
+      remainingExercise: rotation.remaining,
+      nextExercise: rotation.next,
       lastRestFinished: _lastRestFinished,
       events: _events,
     );
@@ -1139,6 +1152,7 @@ final class WorkDayEngine {
     final kind = _currentRestKind!;
     final actualDuration = endedAt.difference(_restStartedAt ?? endedAt);
     final restFinished = _restFinishedEvent(endedAt, reason);
+    _rewindExerciseCursor(endedAt);
     _clearRest();
     _lastRestFinished = restFinished;
 
@@ -1201,6 +1215,7 @@ final class WorkDayEngine {
     _restStartedAt = null;
     _restPlannedDuration = null;
     _restExercises = const <Exercise>[];
+    _restExerciseStartIndex = null;
     _currentRestKind = null;
   }
 
@@ -1361,6 +1376,79 @@ final class WorkDayEngine {
     return remaining.isNegative ? Duration.zero : remaining;
   }
 
+  /// Конец ротации от начала отдыха, зафиксированный при его старте. Короткий
+  /// и длинный отдых ротируются целиком, обед — первые [mealRotationDuration].
+  /// У старого документа без плановой длительности берётся расчёт по текущим
+  /// настройкам.
+  Duration? get _restRotationLimit {
+    final kind = _currentRestKind;
+    if (kind == null) {
+      return null;
+    }
+    final planned = _restPlannedDuration ?? restDuration(kind, _settings);
+    return restRotationDurationForPlanned(kind, planned);
+  }
+
+  /// Время от [start] до [moment], не отрицательное: момент раньше начала
+  /// считается началом.
+  static Duration _elapsedSince(DateTime start, DateTime moment) {
+    final elapsed = moment.difference(start);
+    return elapsed.isNegative ? Duration.zero : elapsed;
+  }
+
+  /// Текущее упражнение ротации на момент [now], остаток до его смены и
+  /// следующее упражнение плана. Считается по времени от начала отдыха, а не
+  /// по тикам экрана: снимок посреди отдыха или после перезапуска показывает то
+  /// же упражнение. Последнее упражнение обрезается концом ротации. Вне отдыха
+  /// и после конца ротации — null.
+  ({Exercise? current, Duration? remaining, Exercise? next}) _rotationAt(
+    DateTime now,
+  ) {
+    if (_phase != WorkDayPhase.resting) {
+      return (current: null, remaining: null, next: null);
+    }
+    final startedAt = _restStartedAt;
+    final rotation = _restRotationLimit;
+    if (startedAt == null || rotation == null || _restExercises.isEmpty) {
+      return (current: null, remaining: null, next: null);
+    }
+    final elapsed = _elapsedSince(startedAt, now);
+    if (elapsed >= rotation) {
+      return (current: null, remaining: null, next: null);
+    }
+    final slot = _rotationSlotAt(elapsed);
+    if (slot == null) {
+      return (current: null, remaining: null, next: null);
+    }
+    // Последнее упражнение плана может выйти за конец ротации: остаток
+    // считается до её границы, а не до полной длительности упражнения.
+    final end = slot.end > rotation ? rotation : slot.end;
+    return (
+      current: _restExercises[slot.index],
+      remaining: end - elapsed,
+      next: slot.index + 1 < _restExercises.length
+          ? _restExercises[slot.index + 1]
+          : null,
+    );
+  }
+
+  /// Слот плана ротации, в который попадает [elapsed] от начала отдыха:
+  /// индекс упражнения, начало и конец слота. Null — [elapsed] за концом плана
+  /// или план пуст.
+  ({int index, Duration start, Duration end})? _rotationSlotAt(
+    Duration elapsed,
+  ) {
+    var slotStart = Duration.zero;
+    for (var index = 0; index < _restExercises.length; index++) {
+      final slotEnd = slotStart + _restExercises[index].duration;
+      if (elapsed < slotEnd) {
+        return (index: index, start: slotStart, end: slotEnd);
+      }
+      slotStart = slotEnd;
+    }
+    return null;
+  }
+
   List<WorkDayCommand> _availableCommands(DateTime now) {
     return switch (_visiblePhase) {
       WorkDayPhase.notStarted =>
@@ -1396,17 +1484,47 @@ final class WorkDayEngine {
   bool get _canStartMealManually =>
       !_mealTaken && _currentRestKind != RestKind.meal;
 
-  /// Взять упражнения для отдыха вида [kind]: сколько и каких решают набор и
-  /// таблица вида отдыха, а курсор круга остаётся в состоянии движка, поэтому
-  /// следующий отдых не начинается с того же упражнения.
-  List<Exercise> _exercisesFor(RestKind kind) {
-    final picked = pickExercises(
+  /// Построить план ротации для отдыха вида [kind]: упражнения идут подряд по
+  /// каталогу от курсора, пока не покроют [restRotationDuration]. План
+  /// фиксируется на момент начала отдыха, а курсор круга переходит за него,
+  /// поэтому следующий отдых не начинается с уже показанного.
+  List<Exercise> _planRotationFor(RestKind kind) {
+    _restExerciseStartIndex = _nextExerciseIndex;
+    final plan = planExercises(
       catalog: catalog,
       startIndex: _nextExerciseIndex,
-      count: restExerciseCount(kind),
+      duration: restRotationDuration(kind, _settings),
     );
-    _nextExerciseIndex = picked.nextIndex;
-    return picked.exercises;
+    _nextExerciseIndex = plan.nextIndex;
+    return plan.exercises;
+  }
+
+  /// Перемотать курсор круга на первое непоказанное упражнение плана.
+  ///
+  /// [endedAt] — момент конца отдыха. Считается, сколько упражнений плана
+  /// реально началось с [_restStartedAt]; следующее за последним начавшимся —
+  /// первое непоказанное. При естественном конце это весь план, при досрочном
+  /// — только показанная часть: один короткий отдых не съедает десятки
+  /// непоказанных упражнений. Старый документ без [_restExerciseStartIndex]
+  /// курсор не перематывает: сохранённое значение остаётся как есть.
+  void _rewindExerciseCursor(DateTime endedAt) {
+    final startIndex = _restExerciseStartIndex;
+    final startedAt = _restStartedAt;
+    if (startIndex == null || startedAt == null || catalog.isEmpty) {
+      return;
+    }
+    final elapsed = _elapsedSince(startedAt, endedAt);
+    // Началось столько упражнений, сколько слотов начинается раньше [elapsed].
+    // Упражнение, чей слот начинается ровно в момент конца, человеку уже не
+    // показывалось: оно остаётся первым непоказанным. За концом плана начались
+    // все упражнения.
+    final slot = _rotationSlotAt(elapsed);
+    final startedCount = slot == null
+        ? _restExercises.length
+        : elapsed > slot.start
+        ? slot.index + 1
+        : slot.index;
+    _nextExerciseIndex = (startIndex + startedCount) % catalog.length;
   }
 
   Duration _remainingInWorkWindow(DateTime now) {
