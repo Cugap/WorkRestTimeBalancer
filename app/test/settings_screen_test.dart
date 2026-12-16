@@ -784,6 +784,301 @@ void main() {
     },
   );
 
+  group('настройки платформы', () {
+    FakeDesktopPreferences linuxDesktop({bool trayAvailable = false}) =>
+        FakeDesktopPreferences(
+          supportsStrictMode: false,
+          trayAvailable: trayAvailable,
+        );
+
+    testWidgets('на Linux строгий режим неактивен и честно объяснён', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final desktop = linuxDesktop();
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
+      expect(strict.onChanged, isNull);
+      expect(strict.value, isFalse);
+      expect(
+        find.text('На Linux строгий режим пока недоступен'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('15 секунд'), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('на Linux без хоста трея переключатель трея неактивен и '
+        'объяснён, автозапуск доступен', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final desktop = linuxDesktop(trayAvailable: false);
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      final trayTile = key('settings-minimize-to-tray');
+      final tray = tester.widget<SwitchListTile>(trayTile);
+      expect(tray.onChanged, isNull);
+      expect(tray.value, isFalse);
+      expect(
+        find.descendant(
+          of: trayTile,
+          matching: find.textContaining('StatusNotifierItem'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('AppIndicator'), findsOneWidget);
+      expect(find.textContaining('GNOME'), findsOneWidget);
+      expect(
+        find.textContaining('панели задач'),
+        findsNothing,
+        reason: 'на Linux подпись не обещает механику Windows',
+      );
+      expect(find.textContaining('Показать скрытые значки'), findsNothing);
+
+      final autostart = tester.widget<SwitchListTile>(
+        key('settings-launch-at-startup'),
+      );
+      expect(
+        autostart.onChanged,
+        isNotNull,
+        reason: 'автозапуск работает и без хоста трея',
+      );
+      expect(find.textContaining('при входе в систему'), findsOneWidget);
+      expect(find.textContaining('Windows'), findsNothing);
+
+      await tap(tester, key('settings-launch-at-startup'));
+      expect(desktop.launchAtStartup, isTrue);
+      expect(settings().launchAtStartup, isTrue);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('на Linux с хостом трея переключатель трея доступен, подписи '
+        'без Windows', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final desktop = linuxDesktop(trayAvailable: true);
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      final trayTile = key('settings-minimize-to-tray');
+      final tray = tester.widget<SwitchListTile>(trayTile);
+      expect(tray.onChanged, isNotNull);
+      expect(
+        find.descendant(
+          of: trayTile,
+          matching: find.textContaining('области уведомлений'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('панели задач'), findsNothing);
+      expect(find.textContaining('Показать скрытые значки'), findsNothing);
+      expect(find.textContaining('при входе в систему'), findsOneWidget);
+      expect(find.textContaining('Windows'), findsNothing);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-strict-mode')).onChanged,
+        isNull,
+      );
+
+      await tap(tester, trayTile);
+      expect(desktop.closeToTray, isTrue);
+      expect(settings().minimizeToTray, isTrue);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('на Linux импорт strictMode выключает его и объясняет', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(
+          strictMode: true,
+          notificationsEnabled: false,
+        ),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = linuxDesktop(trayAvailable: true);
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(
+        saved.strictMode,
+        isFalse,
+        reason:
+            'на Linux строгий режим выключается даже при выключенных '
+            'напоминаниях',
+      );
+      expect(saved.strictModeActive, isFalse);
+      expect(saved.notificationsEnabled, isFalse);
+      expect(desktop.closeToTray, isNull);
+      expect(key('settings-desktop-error'), findsOneWidget);
+      final strictError = tester.widget<Text>(key('settings-desktop-error'));
+      expect(strictError.data, contains('На Linux строгий режим'));
+      expect(strictError.data, contains('после импорта'));
+      final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
+      expect(strict.value, isFalse);
+      expect(strict.onChanged, isNull);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('на Linux импорт minimizeToTray без хоста трея выключает его '
+        'и объясняет', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(
+          minimizeToTray: true,
+          launchAtStartup: true,
+        ),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = linuxDesktop(trayAvailable: false);
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(saved.minimizeToTray, isFalse);
+      expect(saved.launchAtStartup, isTrue);
+      expect(key('settings-desktop-error'), findsOneWidget);
+      final trayError = tester.widget<Text>(key('settings-desktop-error'));
+      expect(trayError.data, contains('StatusNotifierItem'));
+      expect(trayError.data, contains('сворачивание в трей'));
+      expect(trayError.data, contains('после импорта'));
+      final tray = tester.widget<SwitchListTile>(
+        key('settings-minimize-to-tray'),
+      );
+      expect(tray.value, isFalse);
+      expect(tray.onChanged, isNull);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('на Linux импорт strictMode и minimizeToTray без трея '
+        'выключает оба и объясняет', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(
+          strictMode: true,
+          minimizeToTray: true,
+        ),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = linuxDesktop(trayAvailable: false);
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(saved.strictMode, isFalse);
+      expect(saved.minimizeToTray, isFalse);
+      expect(saved.notificationsEnabled, isTrue);
+      expect(key('settings-desktop-error'), findsOneWidget);
+      final bothError = tester.widget<Text>(key('settings-desktop-error'));
+      expect(bothError.data, contains('На Linux строгий режим'));
+      expect(bothError.data, contains('сворачивание в трей'));
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('на Windows подписи и активность переключателей прежние', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final desktop = FakeDesktopPreferences();
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
+      expect(strict.onChanged, isNotNull);
+      expect(
+        find.text(
+          'Через 15 секунд предложенный отдых начнётся сам: '
+          'приложение выйдет на передний план и удержит внимание '
+          'на отдыхе в пределах возможностей системы',
+        ),
+        findsOneWidget,
+      );
+      final tray = tester.widget<SwitchListTile>(
+        key('settings-minimize-to-tray'),
+      );
+      expect(tray.onChanged, isNotNull);
+      expect(
+        find.text(
+          'Выключено: крестик закрывает приложение. '
+          'Включено: свёрнутое или закрытое окно '
+          'прячется в трей, ритм и напоминания '
+          'продолжаются, а значок живёт в области '
+          'уведомлений — если его не видно, откройте '
+          '«Показать скрытые значки» на панели задач',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Приложение стартует автоматически при входе в Windows. '
+          'Без автозапуска после перезагрузки строгий режим не '
+          'работает, пока приложение не запустят вручную',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('На Linux'), findsNothing);
+      expect(find.textContaining('StatusNotifierItem'), findsNothing);
+
+      await tap(tester, key('settings-strict-mode'));
+
+      final saved = settings();
+      expect(saved.strictMode, isTrue);
+      expect(saved.notificationsEnabled, isTrue);
+      expect(saved.minimizeToTray, isTrue);
+      expect(desktop.closeToTray, isTrue);
+      final lockedTray = tester.widget<SwitchListTile>(
+        key('settings-minimize-to-tray'),
+      );
+      expect(lockedTray.value, isTrue);
+      expect(lockedTray.onChanged, isNull);
+      expect(find.textContaining('нужен запущенный процесс'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
   testWidgets('импорт пары «строгий включён, напоминания выключены» не ломает '
       'экран', (tester) async {
     final imported = PersistedDocument(
@@ -839,12 +1134,21 @@ void main() {
   });
 }
 
-/// Windows-интеграции, которые тест может включать и «отклонять».
+/// Десктопные интеграции, которые тест может включать, ограничивать и
+/// «отклонять». По умолчанию — прежняя Windows-оболочка: всё поддержано.
 final class FakeDesktopPreferences implements DesktopPreferences {
-  FakeDesktopPreferences({this.supported = true, this.accepts = true});
+  FakeDesktopPreferences({
+    this.supported = true,
+    this.accepts = true,
+    bool? supportsStrictMode,
+    bool? trayAvailable,
+  }) : _supportsStrictMode = supportsStrictMode ?? supported,
+       _trayAvailable = trayAvailable ?? supported;
 
   final bool supported;
   bool accepts;
+  final bool _supportsStrictMode;
+  final bool _trayAvailable;
   bool? closeToTray;
   bool? launchAtStartup;
 
@@ -852,14 +1156,14 @@ final class FakeDesktopPreferences implements DesktopPreferences {
   bool get isSupported => supported;
 
   @override
-  bool get supportsStrictMode => supported;
+  bool get supportsStrictMode => _supportsStrictMode;
 
   @override
-  bool get trayAvailable => supported;
+  bool get trayAvailable => _trayAvailable;
 
   @override
   Future<bool> setCloseToTray(bool enabled) async {
-    if (!accepts) {
+    if (!accepts || !_trayAvailable) {
       return false;
     }
     closeToTray = enabled;

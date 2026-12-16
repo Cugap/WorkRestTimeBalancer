@@ -344,6 +344,11 @@ final class PlatformTray implements TrayPort {
 
 /// Возможности оболочки, нужные экрану настроек. Порт отделён, чтобы экран
 /// проверялся без трея и автозапуска.
+///
+/// Оболочка есть на Windows и Linux, а признаки говорят о возможностях
+/// платформы, а не о её имени: `isSupported` — есть ли десктопные интеграции
+/// вообще, `supportsStrictMode` — есть ли удержание окна строгого режима,
+/// `trayAvailable` — доступен ли трей сейчас.
 abstract interface class DesktopPreferences {
   /// Десктопные интеграции доступны: Windows и Linux.
   bool get isSupported;
@@ -370,8 +375,11 @@ abstract interface class TrayMenuRefresher {
 /// Трей и поведение окна на Windows и Linux.
 ///
 /// Ядро о трее не знает: ритм и напоминания идут как обычно, а трей только
-/// прячет окно и даёт открыть приложение или завершить рабочий день. Ошибки
-/// платформы логируются: интеграции не должны срывать работу приложения.
+/// прячет окно и даёт открыть приложение или завершить рабочий день. На Linux
+/// оболочка при старте выключает в ядре настройки, которые платформа не
+/// поддерживает (строгий режим и сворачивание в трей без хоста
+/// StatusNotifierItem), и сохраняет сессию. Ошибки платформы логируются:
+/// интеграции не должны срывать работу приложения.
 final class DesktopShell
     with TrayListener
     implements DesktopPreferences, TrayMenuRefresher, StrictHoldPort {
@@ -382,6 +390,7 @@ final class DesktopShell
     TargetPlatform? platform,
     TrayHostProbe? trayHostProbe,
     TrayPort? tray,
+    this.saveSession,
   }) : _platform = platform,
        autostart = autostart ?? defaultAutostart(platform),
        _trayHostProbe = trayHostProbe ?? defaultTrayHostProbe,
@@ -402,6 +411,11 @@ final class DesktopShell
   final TargetPlatform? _platform;
   final TrayHostProbe _trayHostProbe;
   final TrayPort _tray;
+
+  /// Сохранить сессию после того, как оболочка выключила недоступную
+  /// платформе настройку при старте. Null — сохранять некуда (тесты и
+  /// свободная оболочка).
+  final Future<void> Function()? saveSession;
 
   /// Канал раннера: поведение окна при закрытии задаёт он.
   static const MethodChannel _windowChannel = MethodChannel(
@@ -489,8 +503,10 @@ final class DesktopShell
   /// Старт на Linux: сначала проверяется хост StatusNotifierItem. Без него
   /// трей не поднимается и закрытие окна не перехватывается — иначе закрытое
   /// окно нечем было бы вернуть. Автозапуск синхронизируется в любом случае.
+  /// Недоступные платформе настройки выключаются в ядре до их применения.
   Future<void> _startLinux(RhythmSettings settings) async {
     _trayAvailable = await _checkTrayHost();
+    settings = await _disableUnavailableSettings(settings);
     await _attempt(
       'autostart',
       () => autostart.setEnabled(settings.launchAtStartup),
@@ -504,6 +520,9 @@ final class DesktopShell
       // Значок мог успеть появиться до ошибки меню или подписки: убираем
       // частично поднятый трей, чтобы не оставить висящий значок.
       await _attempt('tray cleanup', _tray.destroy);
+      // Трей так и не поднялся: сохранённое сворачивание в трей выключаем,
+      // иначе оно останется в документе обещанием несуществующего трея.
+      await _disableUnavailableSettings(settings);
       return;
     }
     // Перехват закрытия включается только после успешного подъёма трея.
@@ -513,6 +532,37 @@ final class DesktopShell
       desired,
     );
     _closeToTray = desired && applied;
+  }
+
+  /// Выключить в ядре настройки, недоступные платформе сейчас: строгий режим
+  /// без удержания окна и сворачивание в трей без хоста. Ядро о платформах не
+  /// знает, поэтому оболочка сама обновляет настройки и просит сохранить
+  /// сессию, чтобы выключенное не вернулось после перезапуска.
+  Future<RhythmSettings> _disableUnavailableSettings(
+    RhythmSettings settings,
+  ) async {
+    final updated = settings.copyWith(
+      strictMode: supportsStrictMode ? null : false,
+      minimizeToTray: trayAvailable ? null : false,
+    );
+    if (updated == settings) {
+      return settings;
+    }
+    final now = clock.now();
+    final result = engine.updateSettings(now, updated);
+    if (result is! WorkDayCommandAccepted) {
+      debugPrint('desktop: cannot disable unavailable settings: $result');
+      return settings;
+    }
+    final save = saveSession;
+    if (save != null) {
+      try {
+        await save();
+      } on Object catch (error) {
+        debugPrint('desktop: cannot save settings: $error');
+      }
+    }
+    return engine.snapshot(now).settings;
   }
 
   Future<bool> _checkTrayHost() async {
@@ -640,7 +690,8 @@ final class DesktopShell
 
   /// Удержать окно на время строгого отдыха. Решение принимает раннер:
   /// полноэкранный topmost-режим, перехват закрытия и сворачивания.
-  /// Строгого режима вне Windows нет, а ошибка канала не должна срывать отдых.
+  /// Удержания нет на платформах без `supportsStrictMode` (Linux, Android), а
+  /// ошибка канала не должна срывать отдых.
   @override
   Future<void> setHold(bool hold) async {
     if (!supportsStrictMode) {
