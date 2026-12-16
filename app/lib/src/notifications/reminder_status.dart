@@ -46,6 +46,8 @@ final class ReminderStatus {
     required this.notificationsAllowed,
     this.fullScreenIntent = FullScreenIntentPermission.unknown,
     this.batteryOptimizationsIgnored,
+    this.onlyWhileRunning = false,
+    this.oemBackgroundHint = false,
   });
 
   /// Разрешены точные будильники: напоминание приходит в назначенную минуту.
@@ -63,13 +65,25 @@ final class ReminderStatus {
   /// может заморозить фоновый процесс, и строгий отдых не начнётся сам.
   final bool? batteryOptimizationsIgnored;
 
+  /// Напоминания приходят, только пока приложение запущено: после выхода
+  /// приложения система их не разбудит. По умолчанию false — как на Android и
+  /// Windows, где напоминания планирует система.
+  final bool onlyWhileRunning;
+
+  /// Показывать подсказку про автозапуск, фоновую активность и показ на
+  /// экране блокировки в прошивках Android (realme, Xiaomi и другие). На
+  /// Windows и Linux таких настроек прошивки нет, поэтому по умолчанию false.
+  final bool oemBackgroundHint;
+
   @override
   bool operator ==(Object other) =>
       other is ReminderStatus &&
       other.exactAlarms == exactAlarms &&
       other.notificationsAllowed == notificationsAllowed &&
       other.fullScreenIntent == fullScreenIntent &&
-      other.batteryOptimizationsIgnored == batteryOptimizationsIgnored;
+      other.batteryOptimizationsIgnored == batteryOptimizationsIgnored &&
+      other.onlyWhileRunning == onlyWhileRunning &&
+      other.oemBackgroundHint == oemBackgroundHint;
 
   @override
   int get hashCode => Object.hash(
@@ -77,13 +91,17 @@ final class ReminderStatus {
     notificationsAllowed,
     fullScreenIntent,
     batteryOptimizationsIgnored,
+    onlyWhileRunning,
+    oemBackgroundHint,
   );
 
   @override
   String toString() =>
       'ReminderStatus(exact: $exactAlarms, allowed: $notificationsAllowed, '
       'fullScreenIntent: $fullScreenIntent, '
-      'batteryOptimizationsIgnored: $batteryOptimizationsIgnored)';
+      'batteryOptimizationsIgnored: $batteryOptimizationsIgnored, '
+      'onlyWhileRunning: $onlyWhileRunning, '
+      'oemBackgroundHint: $oemBackgroundHint)';
 }
 
 /// Источник состояния разрешений напоминаний. Экран настроек читает его и

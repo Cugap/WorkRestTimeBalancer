@@ -171,6 +171,9 @@ final class FakeRestNotificationPlatform implements RestNotificationPlatform {
       exactAlarms: status.exactAlarms,
       notificationsAllowed: status.notificationsAllowed,
       fullScreenIntent: FullScreenIntentPermission.granted,
+      batteryOptimizationsIgnored: status.batteryOptimizationsIgnored,
+      onlyWhileRunning: status.onlyWhileRunning,
+      oemBackgroundHint: status.oemBackgroundHint,
     );
     return readStatus();
   }

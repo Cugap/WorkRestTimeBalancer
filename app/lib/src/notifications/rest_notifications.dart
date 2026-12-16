@@ -6,11 +6,19 @@ import 'package:work_rest_core/work_rest_core.dart';
 
 import '../diagnostics/diagnostics_log.dart';
 import '../labels.dart';
+import 'linux_rest_notification_platform.dart';
 import 'reminder_status.dart';
 import 'rest_notification_platform.dart';
 
 /// Payload напоминания: нажатие на любое напоминание открывает экран отдыха.
 const String restReminderPayload = 'rest:offer';
+
+/// Платформа напоминаний по умолчанию для текущей ОС: на Linux таймеры живут
+/// в процессе, а Android и Windows планируют уведомления через плагин.
+RestNotificationPlatform defaultRestNotificationPlatform() =>
+    defaultTargetPlatform == TargetPlatform.linux
+    ? LinuxRestNotificationPlatform()
+    : PluginRestNotificationPlatform();
 
 /// Напоминания средствами платформы: адаптер порта ядра
 /// [RestReminderPort] на `flutter_local_notifications`.
@@ -24,7 +32,7 @@ const String restReminderPayload = 'rest:offer';
 final class RestNotifications
     implements RestReminderPort, ReminderStatusSource {
   RestNotifications({RestNotificationPlatform? platform, this.diagnostics})
-    : _platform = platform ?? PluginRestNotificationPlatform();
+    : _platform = platform ?? defaultRestNotificationPlatform();
 
   final RestNotificationPlatform _platform;
 
@@ -255,9 +263,10 @@ final class RestNotifications
   /// Номер уведомления, которым запустили приложение; null — обычный запуск.
   int? _launchedReminderId;
 
-  /// Детали уведомления для Android и Windows. Звук задаётся отдельно на
-  /// каждой платформе: на Android он глушится на уровне самого уведомления
-  /// (канал создан со звуком), на Windows — элементом `<audio silent="true">`.
+  /// Детали уведомления для Android, Windows и Linux. Звук задаётся отдельно
+  /// на каждой платформе: на Android он глушится на уровне самого уведомления
+  /// (канал создан со звуком), на Windows — элементом `<audio silent="true">`,
+  /// на Linux — подсказкой `suppress-sound`.
   @visibleForTesting
   NotificationDetails detailsFor(RestReminder reminder) {
     final channel = restNotificationChannel(reminder.kind);
@@ -285,6 +294,7 @@ final class RestNotifications
         // Без звука toast молчит; со звуком остаётся звук по умолчанию.
         audio: reminder.playSound ? null : WindowsNotificationAudio.silent(),
       ),
+      linux: LinuxNotificationDetails(suppressSound: !reminder.playSound),
     );
   }
 

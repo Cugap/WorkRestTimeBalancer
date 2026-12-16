@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
+import 'package:work_rest_time_balancer/src/desktop/autostart.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
 import 'package:work_rest_time_balancer/src/notifications/rest_notification_platform.dart';
 import 'package:work_rest_time_balancer/src/notifications/rest_notifications.dart';
@@ -21,6 +24,15 @@ final class _FakeTrayMenu implements TrayMenuRefresher {
 
   @override
   Future<void> refresh() async => refreshes++;
+}
+
+/// Автозапуск, который ничего не пишет в систему.
+final class _NoopAutostart implements AutostartPort {
+  @override
+  Future<bool> isEnabled() async => false;
+
+  @override
+  Future<bool> setEnabled(bool enabled) async => true;
 }
 
 void main() {
@@ -347,6 +359,65 @@ void main() {
     );
     expect(port.calls, [true]);
     expect(key('rest-screen-close'), findsNothing);
+  });
+
+  testWidgets('на Linux строгий тикер не удерживает окно и не переоткрывает '
+      'экран отдыха', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    const windowChannel = MethodChannel('work_rest/desktop');
+    final channelCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(windowChannel, (call) async {
+          channelCalls.add(call);
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(windowChannel, null);
+    });
+    final engine = WorkDayEngine(
+      settings: const RhythmSettings(strictMode: true),
+    );
+    final shell = DesktopShell(
+      engine: engine,
+      clock: clock,
+      platform: TargetPlatform.linux,
+      autostart: _NoopAutostart(),
+      trayHostProbe: () async => false,
+    );
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, desktop: shell),
+    );
+    await tester.tap(key('command-start'));
+    await tester.pump();
+
+    clock.advance(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.byType(RestScreen), findsOneWidget);
+
+    await tester.tap(key('rest-screen-close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(RestScreen), findsNothing);
+
+    clock.advance(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.resting);
+    expect(
+      find.byType(RestScreen),
+      findsNothing,
+      reason: 'на Linux окно не удерживается, экран работы остаётся',
+    );
+    expect(
+      channelCalls.where((call) => call.method == 'setStrictHold'),
+      isEmpty,
+      reason: 'Linux не удерживает окно строгого режима',
+    );
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('удержание окна включается на автостарте и снимается кнопкой '

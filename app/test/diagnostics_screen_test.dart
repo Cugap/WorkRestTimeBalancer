@@ -87,6 +87,48 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'диагностика честно показывает напоминания только при запущенном приложении',
+    (tester) async {
+      final clock = FakeClock(DateTime(2026, 3, 4, 9));
+      final engine = WorkDayEngine();
+      final log = DiagnosticsLog(
+        store: FakeDiagnosticsStore(),
+        now: () => clock.now(),
+      );
+      final controller = DiagnosticsController(
+        engine: engine,
+        clock: clock,
+        log: log,
+        reminderStatus: const FakeStatus(
+          ReminderStatus(
+            exactAlarms: true,
+            notificationsAllowed: true,
+            onlyWhileRunning: true,
+          ),
+        ),
+        tickerRunning: () => false,
+        lastTickAt: () => null,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: DiagnosticsScreen(controller: controller)),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.text('Напоминания работают только при запущенном приложении'),
+        findsOneWidget,
+      );
+      expect(find.text('Точные будильники: есть'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('diagnostics-exact-alarms')),
+        findsNothing,
+      );
+    },
+  );
 }
 
 /// Источник доступов для диагностики.

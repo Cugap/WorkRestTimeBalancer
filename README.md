@@ -1,6 +1,6 @@
 # WorkRestTimeBalancer
 
-Приложение для баланса работы и отдыха в течение рабочего дня (Android, Windows).
+Приложение для баланса работы и отдыха в течение рабочего дня для Android, Windows и Linux.
 
 ## Структура
 
@@ -38,13 +38,25 @@ flutter analyze
 
 # запуск на Windows
 flutter run -d windows
+
+# запуск на Linux
+flutter run -d linux
 ```
+
+На Linux для запуска и сборки нужен toolchain Flutter для десктопа: GTK 3,
+`clang`, `cmake`, `ninja` и `pkg-config` (полный список — в разделе
+[«Требования»](#требования)). Проверьте окружение командой `flutter doctor -v`:
+у пункта Linux toolchain должна стоять галочка. Скрипты `check.ps1` и `build.ps1`
+на Linux запускаются через PowerShell 7: `pwsh ./check.ps1` и
+`pwsh ./build.ps1 ...`.
 
 ## Сборка
 
-Собираются две платформы: Android и Windows. iOS выведен из MVP (см.
-[docs/adr/0006-bez-ios-v-mvp.md](./docs/adr/0006-bez-ios-v-mvp.md)).
-Готовые сборки обеих платформ складываются в одну папку `dist\` в корне
+Собираются три платформы: Android, Windows и Linux. iOS выведен из MVP (см.
+[docs/adr/0006-bez-ios-v-mvp.md](./docs/adr/0006-bez-ios-v-mvp.md)), а Linux
+добавлен третьей целевой платформой (см.
+[docs/adr/0012-linux-kak-celevaya-platforma.md](./docs/adr/0012-linux-kak-celevaya-platforma.md)).
+Готовые сборки всех трёх платформ складываются в одну папку `dist\` в корне
 репозитория.
 
 ### Одной командой
@@ -52,24 +64,39 @@ flutter run -d windows
 Из корня репозитория:
 
 ```powershell
-.\build.ps1                               # release: Android + Windows
-.\build.ps1 -Mode debug                   # debug-сборки обеих платформ
+.\build.ps1                               # release: Android + Windows на Windows, Linux на Linux
+.\build.ps1 -Mode debug                   # debug-сборки выбранных платформ
 .\build.ps1 -Target android               # только Android
 .\build.ps1 -Target windows               # только Windows
+.\build.ps1 -Target linux                 # только Linux (на Linux-хосте)
 .\build.ps1 -Target android -SplitPerAbi  # отдельные APK под ABI (release)
 .\build.ps1 -BuildName 1.0.0 -BuildNumber 999  # версия без правки pubspec
 ```
 
+На Windows `-Target all` (и значение по умолчанию) собирает Android и Windows,
+на Linux — только Linux. `-Target linux` собирается только на Linux-хосте:
+Flutter не кросс-компилирует Linux с Windows, и на не-Linux хосте скрипт
+завершается понятной ошибкой до вызова Flutter. На Linux команды запускаются
+через PowerShell 7:
+
+```bash
+pwsh ./build.ps1 -Target linux
+pwsh ./build.ps1 -Target linux -Mode debug
+pwsh ./build.ps1 -BuildName 1.0.0 -BuildNumber 999
+```
+
 Скрипт делает `flutter pub get`, собирает выбранные платформы и перезаписывает
-`dist\android` и `dist\windows`. Для Android он всегда добавляет
+`dist\android`, `dist\windows` и `dist\linux`. Для Android он всегда добавляет
 `-P kotlin.incremental=false` — обход известного падения Gradle на инкрементальном
 Kotlin-кеше (см. «Решение проблем»).
 
 `-BuildName` и `-BuildNumber` передаются в `flutter build apk` и
 `flutter build windows` и переопределяют `version` из `app/pubspec.yaml`: на
 Android это `versionName` и `versionCode`, на Windows — версия файла (номер
-сборки идёт в четвёртую часть). Без этих параметров берётся `version` из
-pubspec. Ту же схему использует CI — см. [«Релизы»](#релизы).
+сборки идёт в четвёртую часть). Для Linux те же параметры передаются в
+`flutter build linux` как `--build-name` и `--build-number`. Без этих параметров
+берётся `version` из pubspec. Ту же схему использует CI — см.
+[«Релизы»](#релизы).
 
 Результат:
 
@@ -82,10 +109,16 @@ dist\
       work_rest_time_balancer.exe
       data\
       *.dll
+  linux\
+    work_rest_time_balancer\
+      work_rest_time_balancer
+      data\
+      lib\
 ```
 
-Windows-сборку копируйте целиком: `.exe` не работает без соседних `data\` и DLL.
-Папка `dist\` в репозиторий не попадает.
+Windows- и Linux-сборку копируйте целиком: `.exe` не работает без соседних
+`data\` и DLL, а Linux-бинарник — без соседних `data/` и `lib/`. Папка `dist\` в
+репозиторий не попадает.
 
 ### Требования
 
@@ -96,6 +129,8 @@ Windows-сборку копируйте целиком: `.exe` не работа
 | JDK | 17+; Flutter берёт JBR из Android Studio, пока путь не задан через `flutter config --jdk-dir`. `java` из PATH не используется |
 | Visual Studio | workload «Desktop development with C++» и Windows 10 SDK — только для сборки под Windows |
 | Windows | включённый режим разработчика — иначе `flutter pub get` не создаст symlink-ссылки плагинов (см. «Решение проблем») |
+| Linux-сборка | Ubuntu 22.04 (glibc 2.35) как база Сборки, только x86_64; пакеты `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libx11-dev`, `libxi-dev`, `liblzma-dev`, `libstdc++-12-dev` |
+| PowerShell 7 | `pwsh` — для `build.ps1` и `check.ps1` на Linux |
 
 Одного взгляда на окружение достаточно:
 
@@ -103,7 +138,8 @@ Windows-сборку копируйте целиком: `.exe` не работа
 flutter doctor -v
 ```
 
-У Android toolchain и Visual Studio должны стоять галочки.
+У Android toolchain, Visual Studio и Linux toolchain должны стоять галочки для
+тех платформ, на которых вы работаете.
 
 ### Android
 
@@ -238,27 +274,68 @@ flutter run -d windows                   # запуск с горячей пер
 [`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md):
 удержание окна из трея, все мониторы, «Закончить сейчас» и ограничения.
 
+### Linux
+
+```bash
+# из корня репозитория: собрать и положить bundle в dist/linux/work_rest_time_balancer
+pwsh ./build.ps1 -Target linux
+
+# либо вручную из app/
+cd app
+flutter pub get
+
+flutter build linux --debug    # app/build/linux/x64/debug/bundle/work_rest_time_balancer
+flutter build linux --release  # app/build/linux/x64/release/bundle/work_rest_time_balancer
+
+flutter run -d linux           # запуск с горячей перезагрузкой
+```
+
+Linux-сборка собирается только на Linux-хосте; `-Target linux` на Windows
+завершается ошибкой до вызова Flutter. `build.ps1` копирует bundle в
+`dist/linux/work_rest_time_balancer/` и выставляет главному файлу бит
+исполняемости. Копируйте папку целиком: бинарник не работает без соседних
+`data/` и `lib/`.
+
+Зависимости сборки на Ubuntu 22.04:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+  libx11-dev libxi-dev liblzma-dev libstdc++-12-dev
+```
+
+База Сборки — Ubuntu 22.04 (glibc 2.35), архитектура x86_64: дистрибутивы со
+старой glibc и ARM64 в первой версии не поддерживаются. На Linux `build.ps1`
+требует PowerShell 7 (`pwsh`); как и на других платформах, `build.ps1` умеет
+`-BuildName` и `-BuildNumber`.
+
+Ограничения Linux, установка из Релиза и ручная проверка описаны ниже — в
+разделе «Установка → Linux» и
+[`docs/agents/linux-verification.md`](./docs/agents/linux-verification.md).
+
 ## Релизы
 
 **Релиз** — это [Сборка](#сборка), опубликованная в
 [GitHub Releases](https://github.com/Cugap/WorkRestTimeBalancer/releases): тег,
-автоматические заметки и файлы для Android и Windows. Публикует Релизы workflow
-[`.github/workflows/check.yml`](./.github/workflows/check.yml); папка `dist\` —
-это ещё не Релиз. Термины «Релиз» и «Сборка» различаются в
+автоматические заметки и файлы для Android, Windows и Linux. Публикует Релизы
+workflow [`.github/workflows/check.yml`](./.github/workflows/check.yml); папка
+`dist\` — это ещё не Релиз. Термины «Релиз» и «Сборка» различаются в
 [GLOSSARY.md](./GLOSSARY.md).
 
 ### Когда создаётся Релиз
 
 Релиз создаётся автоматически после push в `main`, если в push есть изменения в
-`app/**` или `core/**` и job `check` завершился зелёным. Job `release`
-(`windows-latest`) собирает обе платформы, проверяет подпись APK и публикует
-Релиз. Красный `check.ps1` Релиз не выпускает.
+`app/**` или `core/**` и job `check` завершился зелёным. Затем job `build-linux`
+(`ubuntu-22.04`) собирает Linux-`tar.gz` и загружает его artifact-ом, а job
+`release` (`windows-latest`) собирает Android и Windows, проверяет подпись APK,
+скачивает Linux-artifact и публикует Релиз с тремя Сборками. Красный `check.ps1`
+Релиз не выпускает.
 
 Вручную — Actions → Check → Run workflow на ветке `main` (`workflow_dispatch`).
-Проверка и сборка проходят заново, а Релиз получает новый номер сборки. Ручной
-запуск нужен, если автоматический не сработал, для перевыпуска или для проверки
-изменений в самом workflow; на другой ветке `workflow_dispatch` выполняет только
-`check`.
+Проверка и сборка Linux и остальных платформ проходят заново, а Релиз получает
+новый номер сборки. Ручной запуск нужен, если автоматический не сработал, для
+перевыпуска или для проверки изменений в самом workflow; на другой ветке
+`workflow_dispatch` выполняет только `check`.
 
 Push, меняющий только `docs/**`, `.scratch/**`, `.github/**`, `build.ps1` или
 `check.ps1`, workflow не запускает и Релиз не создаёт: триггер ограничен путями
@@ -300,17 +377,23 @@ workflow: после переименования нумерация начнё�
 ### Файлы в Релизе
 
 Скачивать файлы — со страницы последнего Релиза: GitHub → Releases → Latest →
-Assets. В Релизе ровно три файла:
+Assets. В Релизе ровно четыре файла:
 
 | Файл | Что внутри |
 | --- | --- |
 | `work_rest_time_balancer-<version>-build.<run_number>-android.apk` | Универсальный APK для всех ABI, подписанный upload-ключом |
 | `work_rest_time_balancer-<version>-build.<run_number>-windows-x64.zip` | Папка `work_rest_time_balancer/` целиком: `.exe`, `data/`, DLL |
-| `SHA256SUMS.txt` | SHA-256 обоих файлов в формате `<hash>  <filename>` |
+| `work_rest_time_balancer-<version>-build.<run_number>-linux-x64.tar.gz` | Папка `work_rest_time_balancer/` целиком: исполняемый файл, `data/`, `lib/`; бит исполняемости сохранён |
+| `SHA256SUMS.txt` | SHA-256 всех трёх архивов в формате `<hash>  <filename>` |
+
+Linux-архив собирается в job `build-linux` (`ubuntu-22.04`, база glibc 2.35,
+x86_64) и публикуется из job `release` вместе с остальными файлами. В корне
+архива лежит папка `work_rest_time_balancer/`.
 
 Например, для `v1.0.0+build.42`:
-`work_rest_time_balancer-1.0.0-build.42-android.apk` и
-`work_rest_time_balancer-1.0.0-build.42-windows-x64.zip`.
+`work_rest_time_balancer-1.0.0-build.42-android.apk`,
+`work_rest_time_balancer-1.0.0-build.42-windows-x64.zip` и
+`work_rest_time_balancer-1.0.0-build.42-linux-x64.tar.gz`.
 
 Релиз публикуется сразу, не черновиком и не pre-release, и помечается как
 latest. Заметки генерирует GitHub (`--generate-notes`): список PR и коммитов с
@@ -319,11 +402,12 @@ latest. Заметки генерирует GitHub (`--generate-notes`): спи�
 
 ### Проверка контрольных сумм
 
-Скачайте все три файла в одну папку. В PowerShell:
+Скачайте все четыре файла в одну папку. В PowerShell:
 
 ```powershell
 Get-FileHash .\work_rest_time_balancer-1.0.0-build.42-android.apk -Algorithm SHA256
 Get-FileHash .\work_rest_time_balancer-1.0.0-build.42-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\work_rest_time_balancer-1.0.0-build.42-linux-x64.tar.gz -Algorithm SHA256
 ```
 
 `Get-FileHash` печатает хеш в верхнем регистре, а `SHA256SUMS.txt` хранит нижний;
@@ -386,6 +470,44 @@ adb install -r .\work_rest_time_balancer-1.0.1-build.57-android.apk
 «Подробности»). Authenticode-подписи у `.exe` нет, поэтому SmartScreen может
 показать предупреждение — это ожидаемо.
 
+#### Linux
+
+Распакуйте архив и запустите бинарник из распакованной папки:
+
+```bash
+tar -xzf work_rest_time_balancer-1.0.0-build.42-linux-x64.tar.gz
+./work_rest_time_balancer/work_rest_time_balancer
+```
+
+Архив сохраняет бит исполняемости главного файла, поэтому `chmod +x` не нужен.
+Запускайте бинарник из папки `work_rest_time_balancer/`: рядом лежат `data/` и
+`lib/`, поэтому копируйте папку целиком, если переносите её в другое место.
+Нужны x86_64 и glibc 2.35+ (Ubuntu 22.04 или новее).
+
+**Ограничения Linux.**
+
+- **Нет строгого режима.** Переключатель «Строгий режим» неактивен с пояснением
+  «На Linux строгий режим пока недоступен»; сохранённый или импортированный
+  `strictMode` выключается.
+- **Напоминания только пока приложение запущено.** После выхода приложения
+  напоминаний нет; это прямо написано в настройках.
+- **Трей требует хоста StatusNotifierItem.** В KDE он есть, в GNOME нужно
+  расширение AppIndicator (в Ubuntu включено). Без хоста трей не поднимается:
+  переключатель «Сворачивать в трей» неактивен с пояснением, а окно закрывается
+  как обычно — спрятать его навсегда невозможно. «Запускать вместе с системой»
+  работает и без трея.
+- **Wayland.** Приложение работает, но показ скрытого окна из трея или по клику
+  на уведомление — лучшее усилие (`gtk_window_present`); композитор может не
+  дать фокус. X11 и Wayland поддерживаются в объёме возможностей платформы.
+- **Автозапуск.** Включение пишет `work-rest-time-balancer.desktop` в
+  `$XDG_CONFIG_HOME/autostart` (`~/.config/autostart`, если переменная не
+  задана). При входе в систему окно показывается как обычное видимое.
+- **Только `tar.gz`.** Форматов `.deb`, AppImage, Flatpak и snap, а также ARM64 и
+  дистрибутивов со старой glibc в первой версии нет.
+
+Пошаговая ручная проверка Linux-Сборки — в
+[`docs/agents/linux-verification.md`](./docs/agents/linux-verification.md).
+
 ### Секреты GitHub и ключ подписи
 
 Job `release` требует четыре секрета репозитория:
@@ -434,9 +556,10 @@ Signature Scheme v2+, поэтому `keytool -printcert -jarfile` его не �
 ```
 
 У Android-APK будет `versionName 1.0.0` и `versionCode 999`, у Windows-`.exe` —
-файловая версия с `999` в четвёртой части. Без `-BuildName`/`-BuildNumber`
-берутся значения из `pubspec.yaml`. Ту же схему использует CI: версия из
-pubspec, номер сборки — `github.run_number`.
+файловая версия с `999` в четвёртой части, а Linux-Сборка получит те же
+`--build-name` и `--build-number`. Без `-BuildName`/`-BuildNumber` берутся
+значения из `pubspec.yaml`. Ту же схему использует CI: версия из pubspec, номер
+сборки — `github.run_number`.
 
 Спецификация процесса — в
 [`.scratch/github-releases/spec.md`](./.scratch/github-releases/spec.md).
@@ -476,3 +599,27 @@ pubspec, номер сборки — `github.run_number`.
 - **Сборка под Windows падает на MSVC или Windows SDK** — в Visual Studio
   Installer не хватает workload «Desktop development with C++» либо Windows 10
   SDK; `flutter doctor -v` покажет, что именно не видно.
+- **На Linux `flutter doctor` не видит Linux toolchain или сборка падает на
+  GTK/pkg-config** — установите нативные зависимости:
+
+  ```bash
+  sudo apt-get update
+  sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+    libx11-dev libxi-dev liblzma-dev libstdc++-12-dev
+  ```
+
+  Если `pkg-config` не находит `gtk+-3.0`, `x11` или `xi`, не хватает
+  `libgtk-3-dev`, `libx11-dev` или `libxi-dev` соответственно. На не-Linux хосте
+  `-Target linux` тоже завершится ошибкой: Linux собирается только на Linux.
+- **В GNOME нет значка в трее** — нужен хост StatusNotifierItem: расширение
+  AppIndicator (в Ubuntu включено по умолчанию). В стандартном GNOME установите
+  расширение и перезайдите в сессию. Без хоста приложение не поднимает трей:
+  переключатель «Сворачивать в трей» неактивен с пояснением, а окно закрывается
+  штатно; установить расширение за пользователя приложение не может.
+- **`build.ps1` или `check.ps1` не запускаются на Linux** — нужен PowerShell 7
+  (`pwsh`), установленный по инструкции Microsoft для вашего дистрибутива.
+  Запускайте `pwsh ./check.ps1` и `pwsh ./build.ps1 -Target linux` (или просто
+  `pwsh ./build.ps1`: на Linux `-Target all` собирает Linux).
+- **Linux-бинарник не запускается на старом дистрибутиве** — Сборка собрана на
+  Ubuntu 22.04 и требует glibc 2.35+, только x86_64. На более старых системах и
+  ARM64 запускайте сборку из исходников или обновите дистрибутив.

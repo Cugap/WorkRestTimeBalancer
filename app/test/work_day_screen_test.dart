@@ -635,6 +635,8 @@ final class FakeReminderStatusSource implements ReminderStatusSource {
       notificationsAllowed: status.notificationsAllowed,
       fullScreenIntent: status.fullScreenIntent,
       batteryOptimizationsIgnored: status.batteryOptimizationsIgnored,
+      onlyWhileRunning: status.onlyWhileRunning,
+      oemBackgroundHint: status.oemBackgroundHint,
     );
     return status;
   }
@@ -647,6 +649,8 @@ final class FakeReminderStatusSource implements ReminderStatusSource {
       notificationsAllowed: status.notificationsAllowed,
       fullScreenIntent: FullScreenIntentPermission.granted,
       batteryOptimizationsIgnored: status.batteryOptimizationsIgnored,
+      onlyWhileRunning: status.onlyWhileRunning,
+      oemBackgroundHint: status.oemBackgroundHint,
     );
     return status;
   }

@@ -6,94 +6,43 @@
 // ignore_for_file: deprecated_member_use
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 // Трей на классическом API пакета: приложению нужен значок с пунктами меню,
 // а новые nativeapi-биндинги строят меню собственными билдерами.
 import 'package:tray_manager/legacy.dart';
-// Триггер меню: плагин включает его только на Linux, поэтому на Windows правый
-// клик по значку по умолчанию ничего не показывает.
-import 'package:tray_manager/tray_manager.dart' show ContextMenuTrigger;
-import 'package:win32_registry/win32_registry.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
 import '../clock.dart';
 import '../window_activation.dart';
+import 'autostart.dart';
 import 'strict_hold.dart';
+import 'tray_host_probe.dart';
+import 'tray_port.dart';
 
-/// Автозапуск вместе с системой. Ядро хранит только настройку, а запись в
-/// систему делает этот порт: правила ритма и экраны о реестре не знают.
-abstract interface class AutostartPort {
-  Future<bool> isEnabled();
-  Future<bool> setEnabled(bool enabled);
-}
-
-/// Автозапуск через ключ Run текущего пользователя: права администратора не
-/// нужны, а запись действует только для этого пользователя (ADR-0005).
-final class RegistryAutostart implements AutostartPort {
-  RegistryAutostart({String? executable})
-    : _executable = executable ?? Platform.resolvedExecutable;
-
-  /// Ключ автозапуска текущего пользователя.
-  static const String runKeyPath =
-      r'Software\Microsoft\Windows\CurrentVersion\Run';
-
-  /// Имя значения в ключе автозапуска.
-  static const String valueName = 'WorkRestTimeBalancer';
-
-  final String _executable;
-
-  @override
-  Future<bool> isEnabled() async {
-    if (!Platform.isWindows) {
-      return false;
-    }
-    try {
-      final key = CURRENT_USER.open(runKeyPath);
-      try {
-        return key.getString(valueName) != null;
-      } finally {
-        key.close();
-      }
-    } on Object catch (error) {
-      debugPrint('autostart: cannot read: $error');
-      return false;
-    }
-  }
-
-  @override
-  Future<bool> setEnabled(bool enabled) async {
-    if (!Platform.isWindows) {
-      return false;
-    }
-    try {
-      final key = CURRENT_USER.create(runKeyPath);
-      try {
-        if (enabled) {
-          // Кавычки нужны, если в пути есть пробелы.
-          key.setValue(valueName, RegistryValue.string('"$_executable"'));
-        } else if (key.getString(valueName) != null) {
-          key.removeValue(valueName);
-        }
-      } finally {
-        key.close();
-      }
-      // Честный ответ: проверяем, что запись действительно применилась.
-      return await isEnabled() == enabled;
-    } on Object catch (error) {
-      debugPrint('autostart: cannot write: $error');
-      return false;
-    }
-  }
-}
-
-/// Возможности оболочки Windows, нужные экрану настроек. Порт отделён, чтобы
-/// экран проверялся без трея и реестра.
+/// Возможности оболочки, нужные экрану настроек. Порт отделён, чтобы экран
+/// проверялся без трея и автозапуска.
+///
+/// Оболочка есть на Windows и Linux, а признаки говорят о возможностях
+/// платформы, а не о её имени: `isSupported` — есть ли десктопные интеграции
+/// вообще, `supportsStrictMode` — есть ли удержание окна строгого режима,
+/// `trayAvailable` — доступен ли трей сейчас, `trayNeedsStatusNotifierHost` —
+/// зависит ли трей от внешнего хоста StatusNotifierItem (Linux).
 abstract interface class DesktopPreferences {
-  /// Windows-интеграции доступны: есть и трей, и реестр.
+  /// Десктопные интеграции доступны: Windows и Linux.
   bool get isSupported;
+
+  /// Строгий режим с удержанием окна доступен: только Windows.
+  bool get supportsStrictMode;
+
+  /// Трей доступен сейчас: на Windows всегда, если запуск не сорвался, на
+  /// Linux — по проверке хоста.
+  bool get trayAvailable;
+
+  /// Трею нужен внешний хост StatusNotifierItem (Linux). На Windows трей
+  /// встроен в систему и такого хоста не требует.
+  bool get trayNeedsStatusNotifierHost;
 
   /// Закрытие окна сворачивает приложение в трей.
   Future<bool> setCloseToTray(bool enabled);
@@ -108,11 +57,14 @@ abstract interface class TrayMenuRefresher {
   Future<void> refresh();
 }
 
-/// Трей и поведение окна на Windows.
+/// Трей и поведение окна на Windows и Linux.
 ///
 /// Ядро о трее не знает: ритм и напоминания идут как обычно, а трей только
-/// прячет окно и даёт открыть приложение или завершить рабочий день. Ошибки
-/// платформы логируются: интеграции не должны срывать работу приложения.
+/// прячет окно и даёт открыть приложение или завершить рабочий день. На Linux
+/// оболочка при старте выключает в ядре настройки, которые платформа не
+/// поддерживает (строгий режим и сворачивание в трей без хоста
+/// StatusNotifierItem), и сохраняет сессию. Ошибки платформы логируются:
+/// интеграции не должны срывать работу приложения.
 final class DesktopShell
     with TrayListener
     implements DesktopPreferences, TrayMenuRefresher, StrictHoldPort {
@@ -120,7 +72,14 @@ final class DesktopShell
     required this.engine,
     required this.clock,
     AutostartPort? autostart,
-  }) : autostart = autostart ?? RegistryAutostart();
+    TargetPlatform? platform,
+    TrayHostProbe? trayHostProbe,
+    TrayPort? tray,
+    this.saveSession,
+  }) : _platform = platform,
+       autostart = autostart ?? defaultAutostart(platform),
+       _trayHostProbe = trayHostProbe ?? defaultTrayHostProbe,
+       _tray = tray ?? const PlatformTray();
 
   /// Ключ пункта меню «Открыть».
   static const String openItemKey = 'open';
@@ -134,6 +93,14 @@ final class DesktopShell
   final WorkDayEngine engine;
   final Clock clock;
   final AutostartPort autostart;
+  final TargetPlatform? _platform;
+  final TrayHostProbe _trayHostProbe;
+  final TrayPort _tray;
+
+  /// Сохранить сессию после того, как оболочка выключила недоступную
+  /// платформе настройку при старте. Null — сохранять некуда (тесты и
+  /// свободная оболочка).
+  final Future<void> Function()? saveSession;
 
   /// Канал раннера: поведение окна при закрытии задаёт он.
   static const MethodChannel _windowChannel = MethodChannel(
@@ -142,9 +109,35 @@ final class DesktopShell
 
   bool _closeToTray = false;
   bool _started = false;
+  bool _trayAvailable = false;
+  bool _trayStarted = false;
+  bool _trayUnavailable = false;
+
+  TargetPlatform get _targetPlatform => _platform ?? defaultTargetPlatform;
 
   @override
-  bool get isSupported => Platform.isWindows;
+  bool get isSupported =>
+      _targetPlatform == TargetPlatform.windows ||
+      _targetPlatform == TargetPlatform.linux;
+
+  @override
+  bool get supportsStrictMode => _targetPlatform == TargetPlatform.windows;
+
+  @override
+  bool get trayAvailable =>
+      _targetPlatform == TargetPlatform.windows
+      ? !_trayUnavailable
+      : _trayAvailable;
+
+  @override
+  bool get trayNeedsStatusNotifierHost =>
+      _targetPlatform == TargetPlatform.linux;
+
+  /// Значок трея: на Linux PNG (загрузчик изображений не обещает `.ico`), на
+  /// Windows прежний ICO.
+  String get _trayIconPath => _targetPlatform == TargetPlatform.linux
+      ? 'assets/tray_icon.png'
+      : 'assets/tray_icon.ico';
 
   /// Показать окно приложения: из трея или из уведомления.
   VoidCallback? onOpenRequested;
@@ -158,8 +151,9 @@ final class DesktopShell
   /// Поднять трей и подписаться на закрытие окна. Вызывается один раз при
   /// запуске; повторный вызов ничего не делает.
   ///
-  /// Шаги независимы: сбой трея не должен лишать приложение защиты окна, а
-  /// сбой автозапуска — ломать трей. Поэтому каждый шаг ловит ошибку сам.
+  /// Сбой автозапуска не должен ломать трей, поэтому каждый шаг ловит ошибку
+  /// сам. На Windows сбой трея не лишает приложение перехвата закрытия, а на
+  /// Linux без трея перехват намеренно не включается.
   Future<void> start() async {
     if (!isSupported || _started) {
       return;
@@ -167,6 +161,18 @@ final class DesktopShell
     _started = true;
 
     final settings = engine.snapshot(clock.now()).settings;
+    if (_targetPlatform == TargetPlatform.linux) {
+      await _startLinux(settings);
+      return;
+    }
+    await _startWindows(settings);
+  }
+
+  /// Старт на Windows: прежний порядок и прежнее поведение. Если трей не
+  /// поднялся, перехват закрытия выключается: спрятанное окно нечем было бы
+  /// вернуть без значка.
+  Future<void> _startWindows(RhythmSettings settings) async {
+    _trayUnavailable = false;
     // Действующий строгий режим требует работающего процесса: окно должно
     // сворачиваться в трей. Рассогласованная сохранённая пара (импорт или
     // старый документ) не должна оставить строгий режим без сворачивания,
@@ -181,25 +187,120 @@ final class DesktopShell
 
     // Автозапуск приводится к настройке при каждом старте: так реестр
     // восстанавливается, даже если запись потерялась.
-    await _attempt(
-      'autostart',
-      () => autostart.setEnabled(settings.launchAtStartup),
-    );
+    await _syncAutostart(settings);
 
-    await _attempt('tray', () async {
-      await trayManager.setIcon('assets/tray_icon.ico');
-      await trayManager.setToolTip('WorkRestTimeBalancer');
-      await _applyMenu();
-      trayManager.addListener(this);
-    });
+    final trayStarted = await _attempt('tray', _startTray);
+    if (trayStarted) {
+      return;
+    }
+    _trayUnavailable = true;
+    // Значок мог успеть появиться до ошибки меню или подписки: убираем
+    // частично поднятый трей, чтобы не оставить висящий значок.
+    await _attempt('tray cleanup', _tray.destroy);
+    if (_closeToTray) {
+      await _attempt(
+        'close',
+        () => _windowChannel.invokeMethod<void>('setCloseToTray', false),
+      );
+      _closeToTray = false;
+    }
+  }
+
+  /// Старт на Linux: сначала проверяется хост StatusNotifierItem. Без него
+  /// трей не поднимается и закрытие окна не перехватывается — иначе закрытое
+  /// окно нечем было бы вернуть. Автозапуск синхронизируется в любом случае.
+  /// Недоступные платформе настройки выключаются в ядре до их применения.
+  Future<void> _startLinux(RhythmSettings settings) async {
+    _trayAvailable = await _checkTrayHost();
+    settings = await _disableUnavailableSettings(settings);
+    await _syncAutostart(settings);
+    if (!_trayAvailable) {
+      return;
+    }
+    final trayStarted = await _attempt('tray', _startTray);
+    if (!trayStarted) {
+      _trayAvailable = false;
+      // Значок мог успеть появиться до ошибки меню или подписки: убираем
+      // частично поднятый трей, чтобы не оставить висящий значок.
+      await _attempt('tray cleanup', _tray.destroy);
+      // Трей так и не поднялся: сохранённое сворачивание в трей выключаем,
+      // иначе оно останется в документе обещанием несуществующего трея.
+      await _disableUnavailableSettings(settings);
+      return;
+    }
+    // Перехват закрытия включается только после успешного подъёма трея.
+    final desired = settings.minimizeToTray || settings.strictModeActive;
+    final applied = await _invokeWindowMethod<void>(
+      'setCloseToTray',
+      desired,
+    );
+    _closeToTray = desired && applied;
+  }
+
+  /// Привести системный автозапуск к настройке ядра. Одинаково для Windows и
+  /// Linux: ошибка автозапуска логируется и не срывает остальные шаги старта.
+  Future<bool> _syncAutostart(RhythmSettings settings) => _attempt(
+    'autostart',
+    () => autostart.setEnabled(settings.launchAtStartup),
+  );
+
+  /// Выключить в ядре настройки, недоступные платформе сейчас: строгий режим
+  /// без удержания окна и сворачивание в трей без хоста. Ядро о платформах не
+  /// знает, поэтому оболочка сама обновляет настройки и просит сохранить
+  /// сессию, чтобы выключенное не вернулось после перезапуска.
+  Future<RhythmSettings> _disableUnavailableSettings(
+    RhythmSettings settings,
+  ) async {
+    final updated = settings.copyWith(
+      strictMode: supportsStrictMode ? null : false,
+      minimizeToTray: trayAvailable ? null : false,
+    );
+    if (updated == settings) {
+      return settings;
+    }
+    final now = clock.now();
+    final result = engine.updateSettings(now, updated);
+    if (result is! WorkDayCommandAccepted) {
+      debugPrint('desktop: cannot disable unavailable settings: $result');
+      return settings;
+    }
+    final save = saveSession;
+    if (save != null) {
+      try {
+        await save();
+      } on Object catch (error) {
+        debugPrint('desktop: cannot save settings: $error');
+      }
+    }
+    return engine.snapshot(now).settings;
+  }
+
+  Future<bool> _checkTrayHost() async {
+    try {
+      return await _trayHostProbe().timeout(trayHostCheckTimeout);
+    } on Object catch (error) {
+      debugPrint('desktop: tray host check failed: $error');
+      return false;
+    }
+  }
+
+  Future<void> _startTray() async {
+    await _tray.setIcon(_trayIconPath);
+    await _tray.setToolTip('WorkRestTimeBalancer');
+    await _applyMenu();
+    _tray.addListener(this);
+    _trayStarted = true;
   }
 
   /// Выполнить шаг интеграции, не давая его ошибке сорвать остальные.
-  Future<void> _attempt(String step, Future<void> Function() body) async {
+  /// Возвращает, завершился ли шаг успешно.
+  Future<bool> _attempt(String step, Future<void> Function() body) async {
     try {
       await body();
+      return true;
     } on Object catch (error) {
       debugPrint('desktop: $step unavailable: $error');
+      return false;
     }
   }
 
@@ -229,18 +330,14 @@ final class DesktopShell
 
   /// Пункты меню зависят от фазы: завершать можно только идущий день.
   Future<void> _applyMenu() async {
-    await trayManager.setContextMenu(Menu(items: menuItems()));
-    // Меню открывается правым кликом по значку. Плагин выставляет этот триггер
-    // только на Linux; на Windows по умолчанию меню не показывается вовсе.
-    trayManager.trayIcon?.setContextMenuTrigger(
-      ContextMenuTrigger.rightClicked,
-    );
+    await _tray.setContextMenu(Menu(items: menuItems()));
   }
 
   /// Обновить трей после смены состояния: меню показывает, что можно сейчас.
+  /// При недоступном трее обновлять нечего.
   @override
   Future<void> refresh() async {
-    if (!isSupported || !_started) {
+    if (!isSupported || !_started || !trayAvailable) {
       return;
     }
     try {
@@ -270,12 +367,29 @@ final class DesktopShell
 
   @override
   Future<bool> setCloseToTray(bool enabled) async {
-    _closeToTray = enabled;
     if (!isSupported) {
+      _closeToTray = enabled;
       return false;
     }
+    if (enabled && !trayAvailable) {
+      _closeToTray = false;
+      return false;
+    }
+    if (!trayAvailable) {
+      // Без трея перехват и так не включался: выключать нечего.
+      _closeToTray = false;
+      return true;
+    }
+    final previous = _closeToTray;
+    _closeToTray = enabled;
     // Решение принимает раннер: он перехватывает закрытие окна.
-    return _invokeWindowMethod<void>('setCloseToTray', enabled);
+    final applied = await _invokeWindowMethod<void>('setCloseToTray', enabled);
+    // На Windows прежнее поведение при сбое канала не меняем. На Linux
+    // откатываем флаг, чтобы состояние оболочки не расходилось с раннером.
+    if (!applied && _targetPlatform == TargetPlatform.linux) {
+      _closeToTray = previous;
+    }
+    return applied;
   }
 
   @override
@@ -288,10 +402,11 @@ final class DesktopShell
 
   /// Удержать окно на время строгого отдыха. Решение принимает раннер:
   /// полноэкранный topmost-режим, перехват закрытия и сворачивания.
-  /// Вне Windows удержания нет, а ошибка канала не должна срывать отдых.
+  /// Удержания нет на платформах без `supportsStrictMode` (Linux, Android), а
+  /// ошибка канала не должна срывать отдых.
   @override
   Future<void> setHold(bool hold) async {
-    if (!isSupported) {
+    if (!supportsStrictMode) {
       return;
     }
     await _invokeWindowMethod<void>('setStrictHold', hold);
@@ -311,6 +426,9 @@ final class DesktopShell
       debugPrint('desktop: window channel unavailable: $error');
       return false;
     } on PlatformException catch (error) {
+      debugPrint('desktop: window channel failed: $error');
+      return false;
+    } on Object catch (error) {
       debugPrint('desktop: window channel failed: $error');
       return false;
     }
@@ -339,8 +457,19 @@ final class DesktopShell
     if (!isSupported || !_started) {
       return;
     }
-    trayManager.removeListener(this);
-    await trayManager.destroy();
+    if (_trayStarted) {
+      _tray.removeListener(this);
+      try {
+        await _tray.destroy();
+      } on Object catch (error) {
+        debugPrint('desktop: cannot destroy tray: $error');
+      }
+      _trayStarted = false;
+      _trayAvailable = false;
+      if (_targetPlatform == TargetPlatform.windows) {
+        _trayUnavailable = true;
+      }
+    }
     _started = false;
   }
 }
