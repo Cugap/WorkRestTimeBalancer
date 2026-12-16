@@ -10,7 +10,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:work_rest_core/work_rest_core.dart';
+import 'package:work_rest_time_balancer/src/desktop/autostart.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
+import 'package:work_rest_time_balancer/src/desktop/tray_port.dart';
 import 'package:work_rest_time_balancer/src/persistence.dart';
 
 import 'fake_clock.dart';
@@ -170,6 +172,7 @@ void main() {
     expect(windows.isSupported, isTrue);
     expect(windows.supportsStrictMode, isTrue);
     expect(windows.trayAvailable, isTrue);
+    expect(windows.trayNeedsStatusNotifierHost, isFalse);
 
     final linux = buildShell(platform: TargetPlatform.linux);
     expect(linux.isSupported, isTrue);
@@ -179,11 +182,13 @@ void main() {
       isFalse,
       reason: 'до проверки хоста трея доступность неизвестна',
     );
+    expect(linux.trayNeedsStatusNotifierHost, isTrue);
 
     final android = buildShell(platform: TargetPlatform.android);
     expect(android.isSupported, isFalse);
     expect(android.supportsStrictMode, isFalse);
     expect(android.trayAvailable, isFalse);
+    expect(android.trayNeedsStatusNotifierHost, isFalse);
   });
 
   test('платформа по умолчанию берётся из defaultTargetPlatform', () {
@@ -722,6 +727,54 @@ void main() {
       ),
       hasLength(1),
     );
+  });
+
+  test('на Windows ошибка инициализации трея делает трей недоступным и '
+      'выключает перехват закрытия', () async {
+    engine = engineWith(minimizeToTray: true, launchAtStartup: true);
+    final autostart = FakeAutostart(events: events);
+    final tray = FakeTray(events: events)
+      ..iconFailure = StateError('icon not found');
+    final shell = buildShell(
+      platform: TargetPlatform.windows,
+      autostart: autostart,
+      tray: tray,
+    );
+
+    await expectLater(shell.start(), completes);
+
+    expect(shell.trayAvailable, isFalse);
+    expect(shell.closeToTray, isFalse);
+    expect(tray.destroyCalls, 1);
+    expect(
+      windowCalls
+          .where((call) => call.method == 'setCloseToTray')
+          .map((call) => call.arguments),
+      [true, false],
+      reason: 'без трея окно не должно прятаться в никуда',
+    );
+    expect(await shell.setCloseToTray(true), isFalse);
+    expect(shell.closeToTray, isFalse);
+    expect(autostart.calls, [true]);
+  });
+
+  test('на Windows сбой канала setCloseToTray сохраняет прежнее поведение '
+      'без отката флага', () async {
+    final shell = buildShell(platform: TargetPlatform.windows);
+    await shell.start();
+    channelFailure = PlatformException(code: 'unavailable');
+
+    expect(await shell.setCloseToTray(true), isFalse);
+    expect(shell.closeToTray, isTrue);
+  });
+
+  test('Linux setCloseToTray при сбое канала откатывает флаг', () async {
+    final shell = buildShell(trayHostProbe: () async => true);
+    await shell.start();
+    channelFailure = PlatformException(code: 'unavailable');
+
+    expect(await shell.setCloseToTray(true), isFalse);
+    expect(shell.closeToTray, isFalse);
   });
 
   test('пункт трея «Открыть приложение» на Linux показывает скрытое окно', () async {

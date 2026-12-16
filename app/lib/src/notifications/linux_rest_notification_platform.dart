@@ -153,6 +153,10 @@ final class LinuxRestNotificationPlatform implements RestNotificationPlatform {
     required NotificationDetails details,
     required String payload,
   }) async {
+    // Повторный schedule с тем же номером заменяет прежний таймер даже тогда,
+    // когда новое время не планируется (часы ушли вперёд или платформа не
+    // готова): иначе старый таймер сработал бы вопреки новой раскладке.
+    _scheduled.remove(id)?.timer.cancel();
     if (!_ready) {
       return null;
     }
@@ -160,7 +164,6 @@ final class LinuxRestNotificationPlatform implements RestNotificationPlatform {
     if (!at.isAfter(now)) {
       return null;
     }
-    _scheduled.remove(id)?.timer.cancel();
     late final _ScheduledNotification scheduled;
     final timer = _timerFactory(at.difference(now), () {
       unawaited(_show(id));
@@ -182,31 +185,27 @@ final class LinuxRestNotificationPlatform implements RestNotificationPlatform {
     if (scheduled == null) {
       return;
     }
-    try {
-      await _plugin.show(
+    await _ignorePlatformErrors(
+      'show',
+      () => _plugin.show(
         id: id,
         title: scheduled.title,
         body: scheduled.body,
         notificationDetails: scheduled.details,
         payload: scheduled.payload,
-      );
-    } on Object catch (error) {
-      debugPrint('rest reminders: show failed: $error');
-    }
+      ),
+    );
   }
 
   @override
   Future<void> clearPreviousRun({required int? keepId}) async {
-    // Таймеры живут только в этом процессе, поэтому после перезапуска
-    // планировать нечего; на всякий случай снимаем и созданные здесь.
+    // Таймеры живут только в этом процессе, а запуск приложения нажатием на
+    // уведомление на Linux не поддерживается (launchedReminderId всегда null),
+    // поэтому отдельного keepId сюда не приходит. Перечислить показанные
+    // уведомления плагин на Linux не умеет, поэтому снимаем всё, что могло
+    // остаться от прошлого запуска.
     _cancelTimers(exceptId: keepId);
-    if (keepId != null) {
-      // Запуск приложения нажатием на уведомление на Linux не поддерживается
-      // (launchedReminderId всегда null), поэтому keepId сюда не приходит, а
-      // перечислить показанные уведомления плагин на Linux не умеет.
-      return;
-    }
-    await _cancelEverything();
+    await _ignorePlatformErrors('clear', _plugin.cancelAll);
   }
 
   @override
@@ -242,7 +241,7 @@ final class LinuxRestNotificationPlatform implements RestNotificationPlatform {
   @override
   Future<void> cancel({required int id}) async {
     _scheduled.remove(id)?.timer.cancel();
-    await _cancelOne(id);
+    await _ignorePlatformErrors('cancel', () => _plugin.cancel(id: id));
   }
 
   void _cancelTimers({int? exceptId}) {
@@ -252,19 +251,16 @@ final class LinuxRestNotificationPlatform implements RestNotificationPlatform {
     }
   }
 
-  Future<void> _cancelOne(int id) async {
+  /// Ошибки плагина (D-Bus, отсутствие сервера уведомлений) не должны ронять
+  /// приложение и оставшиеся таймеры.
+  Future<void> _ignorePlatformErrors(
+    String action,
+    Future<void> Function() body,
+  ) async {
     try {
-      await _plugin.cancel(id: id);
+      await body();
     } on Object catch (error) {
-      debugPrint('rest reminders: platform error: $error');
-    }
-  }
-
-  Future<void> _cancelEverything() async {
-    try {
-      await _plugin.cancelAll();
-    } on Object catch (error) {
-      debugPrint('rest reminders: platform error: $error');
+      debugPrint('rest reminders: $action failed: $error');
     }
   }
 }

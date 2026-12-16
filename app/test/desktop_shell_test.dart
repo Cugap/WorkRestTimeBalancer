@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/main.dart';
+import 'package:work_rest_time_balancer/src/desktop/autostart.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
 
 import 'fake_clock.dart';
@@ -51,6 +52,9 @@ final class FakeDesktop implements DesktopPreferences {
 
   @override
   bool get trayAvailable => supported;
+
+  @override
+  bool get trayNeedsStatusNotifierHost => false;
 
   @override
   Future<bool> setCloseToTray(bool enabled) async {

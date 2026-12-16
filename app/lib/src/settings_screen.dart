@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
@@ -88,6 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _minimizeToTray = false;
   bool _launchAtStartup = false;
   String? _desktopError;
+  List<String> _desktopNotices = const <String>[];
 
   /// Секция разрешений перечитывает состояние после возврата из диагностики.
   final GlobalKey<ReminderPermissionsSectionState> _permissionsKey =
@@ -118,21 +118,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Строгий режим доступен на платформе. У десктопной оболочки он есть только
   /// на Windows (`supportsStrictMode`); Android без десктопных интеграций его
   /// поддерживает, а Linux — нет.
-  bool get _strictModeSupported {
-    if (defaultTargetPlatform == TargetPlatform.linux) {
-      return false;
-    }
-    if (_hasDesktopSettings) {
-      return widget.desktop!.supportsStrictMode;
-    }
-    return true;
-  }
+  bool get _strictModeSupported =>
+      _hasDesktopSettings ? widget.desktop!.supportsStrictMode : true;
 
-  /// Платформа Linux. Тексты настроек на ней не упоминают Windows; признак
-  /// опирается и на возможности оболочки, чтобы фейк Linux не зависел от хоста.
-  bool get _isLinux =>
-      defaultTargetPlatform == TargetPlatform.linux ||
-      (_hasDesktopSettings && !_strictModeSupported);
+  /// Подписи Linux-оболочки: область уведомлений и «вход в систему» вместо
+  /// панели задач и входа в Windows, а объяснение трея называет
+  /// StatusNotifierItem. Признак — явная возможность оболочки, а не вывод из
+  /// отсутствия строгого режима.
+  bool get _usesLinuxTexts =>
+      _hasDesktopSettings && widget.desktop!.trayNeedsStatusNotifierHost;
 
   /// Трей доступен сейчас: на Windows всегда, на Linux — по проверке хоста
   /// StatusNotifierItem.
@@ -148,20 +142,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ? 'Через 15 секунд предложенный отдых начнётся сам: '
             'приложение выйдет на передний план и удержит внимание '
             'на отдыхе в пределах возможностей системы'
-      : 'На Linux строгий режим пока недоступен';
+      : _usesLinuxTexts
+      ? 'На Linux строгий режим пока недоступен'
+      : 'Строгий режим на этой платформе пока недоступен';
 
   String get _traySubtitle {
     if (!_trayAvailable) {
-      return 'Трей недоступен: нужен хост StatusNotifierItem '
-          '(расширение AppIndicator, например в GNOME). '
-          'Пока его нет, окно закрывается как обычно';
+      return _usesLinuxTexts
+          ? 'Трей недоступен: нужен хост StatusNotifierItem '
+                '(расширение AppIndicator, например в GNOME). '
+                'Пока его нет, окно закрывается как обычно'
+          : 'Трей недоступен: пока его нет, окно закрывается как обычно';
     }
     if (_strictModeActive) {
       return 'Строгому режиму нужен запущенный процесс, '
           'поэтому окно сворачивается в трей. Чтобы '
           'изменить, выключите строгий режим';
     }
-    if (_isLinux) {
+    if (_usesLinuxTexts) {
       return 'Выключено: крестик закрывает приложение. '
           'Включено: свёрнутое или закрытое окно прячется в трей, '
           'ритм и напоминания продолжаются, а значок живёт в области '
@@ -175,13 +173,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         '«Показать скрытые значки» на панели задач';
   }
 
-  String get _launchAtStartupSubtitle => _isLinux
-      ? 'Приложение стартует автоматически при входе в систему. '
-            'Без автозапуска после перезагрузки оно не запустится, '
-            'пока его не откроют вручную'
-      : 'Приложение стартует автоматически при входе в Windows. '
+  String get _launchAtStartupSubtitle => _strictModeSupported
+      ? 'Приложение стартует автоматически при входе в Windows. '
             'Без автозапуска после перезагрузки строгий режим не '
-            'работает, пока приложение не запустят вручную';
+            'работает, пока приложение не запустят вручную'
+      : 'Приложение стартует автоматически при входе в систему. '
+            'Без автозапуска после перезагрузки оно не запустится, '
+            'пока его не откроют вручную';
 
   @override
   void dispose() {
@@ -301,6 +299,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _minimizeToTray = settings.minimizeToTray;
           _launchAtStartup = settings.launchAtStartup;
           _desktopError = null;
+          _desktopNotices = const <String>[];
         });
         widget.onStateChanged?.call();
         Navigator.of(context).pop();
@@ -379,8 +378,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (!_strictModeSupported && settings.strictMode) {
               settings = settings.copyWith(strictMode: false);
               notices.add(
-                'На Linux строгий режим пока недоступен, поэтому он выключен '
-                'после импорта',
+                _usesLinuxTexts
+                    ? 'На Linux строгий режим пока недоступен, поэтому он '
+                          'выключен после импорта'
+                    : 'Строгий режим на этой платформе пока недоступен, '
+                          'поэтому он выключен после импорта',
               );
             }
             if (_hasDesktopSettings &&
@@ -388,15 +390,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 settings.minimizeToTray) {
               settings = settings.copyWith(minimizeToTray: false);
               notices.add(
-                'Трей недоступен: нужен хост StatusNotifierItem (расширение '
-                'AppIndicator, например в GNOME), поэтому сворачивание в трей '
-                'выключено после импорта',
+                _usesLinuxTexts
+                    ? 'Трей недоступен: нужен хост StatusNotifierItem '
+                          '(расширение AppIndicator, например в GNOME), '
+                          'поэтому сворачивание в трей выключено после импорта'
+                    : 'Трей недоступен, поэтому сворачивание в трей выключено '
+                          'после импорта',
               );
             }
             if (notices.isNotEmpty) {
-              final updated = widget.engine.updateSettings(now, settings);
-              if (updated is WorkDayCommandAccepted) {
-                settings = widget.engine.snapshot(now).settings;
+              final updated = _updateSettings(now, settings);
+              if (updated != null) {
+                settings = updated;
               } else {
                 notices.clear();
               }
@@ -417,26 +422,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (traySatisfied && !settings.minimizeToTray) {
                 // Ядро хранит настройку трея: без неё следующий запуск
                 // снова открыл бы окно без сворачивания.
-                final updated = widget.engine.updateSettings(
-                  now,
-                  settings.copyWith(minimizeToTray: true),
-                );
-                if (updated is WorkDayCommandAccepted) {
-                  settings = widget.engine.snapshot(now).settings;
-                }
+                settings =
+                    _updateSettings(
+                      now,
+                      settings.copyWith(minimizeToTray: true),
+                    ) ??
+                    settings;
               } else if (!traySatisfied) {
                 // Импортированные настройки не должны молча нарушать
                 // требование трея: действующий строгий режим без
                 // сворачивания в трей не смог бы работать в фоне, поэтому
                 // выключаем его одним обновлением. Напоминания остаются
                 // такими, какими пришли в файле.
-                final updated = widget.engine.updateSettings(
-                  now,
-                  settings.copyWith(strictMode: false),
-                );
-                if (updated is WorkDayCommandAccepted) {
-                  settings = widget.engine.snapshot(now).settings;
-                }
+                settings =
+                    _updateSettings(now, settings.copyWith(strictMode: false)) ??
+                    settings;
               }
             }
             _fill(settings);
@@ -450,12 +450,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _strictMode = settings.strictMode;
               _minimizeToTray = settings.minimizeToTray;
               _launchAtStartup = settings.launchAtStartup;
-              // Отказ уже показан помощником трея; успешный импорт убирает
-              // прежнюю ошибку. Пояснения о выключенных настройках остаются:
-              // человек должен знать, почему импортированный выбор не остался.
-              if (notices.isNotEmpty) {
-                _desktopError = notices.join(' ');
-              } else if (traySatisfied) {
+              // Пояснения о выключенных настройках остаются: человек должен
+              // знать, почему импортированный выбор не остался. Отказ трея уже
+              // показан отдельной ошибкой и не затирается пояснениями.
+              _desktopNotices = notices;
+              if (traySatisfied) {
                 _desktopError = null;
               }
             });
@@ -503,6 +502,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _minimizeToTray = true;
           }
           _desktopError = null;
+          _desktopNotices = const <String>[];
         },
       );
       return;
@@ -546,7 +546,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return false;
     }
     if (!applied) {
-      setState(() => _desktopError = failureText);
+      setState(() {
+        _desktopError = failureText;
+        _desktopNotices = const <String>[];
+      });
       return false;
     }
     return true;
@@ -604,6 +607,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _minimizeToTray = true;
         }
         _desktopError = null;
+        _desktopNotices = const <String>[];
       },
     );
   }
@@ -621,10 +625,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     if (!applied) {
-      setState(() => _desktopError = 'Не удалось изменить поведение окна');
+      setState(() {
+        _desktopError = 'Не удалось изменить поведение окна';
+        _desktopNotices = const <String>[];
+      });
       return;
     }
-    setState(() => _desktopError = null);
+    setState(() {
+      _desktopError = null;
+      _desktopNotices = const <String>[];
+    });
     _applyImmediately(
       (settings) => settings.copyWith(minimizeToTray: value),
       () => _minimizeToTray = value,
@@ -637,18 +647,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     if (!applied) {
-      setState(
-        () => _desktopError = value
+      setState(() {
+        _desktopError = value
             ? 'Система не разрешила автозапуск'
-            : 'Система не разрешила отключить автозапуск',
-      );
+            : 'Система не разрешила отключить автозапуск';
+        _desktopNotices = const <String>[];
+      });
       return;
     }
-    setState(() => _desktopError = null);
+    setState(() {
+      _desktopError = null;
+      _desktopNotices = const <String>[];
+    });
     _applyImmediately(
       (settings) => settings.copyWith(launchAtStartup: value),
       () => _launchAtStartup = value,
     );
+  }
+
+  /// Применить настройки к ядру и вернуть фактическое состояние после
+  /// обновления; null — ядро отклонило изменение, настройки остались прежними.
+  RhythmSettings? _updateSettings(DateTime now, RhythmSettings candidate) {
+    final result = widget.engine.updateSettings(now, candidate);
+    return result is WorkDayCommandAccepted
+        ? widget.engine.snapshot(now).settings
+        : null;
   }
 
   void _applyImmediately(
@@ -872,6 +895,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.error,
                       ),
+                    ),
+                  if (_desktopNotices.isNotEmpty)
+                    Text(
+                      _desktopNotices.join(' '),
+                      key: const ValueKey('settings-desktop-notice'),
+                      style: theme.textTheme.bodyMedium,
                     ),
                 ],
                 const SizedBox(height: 16),

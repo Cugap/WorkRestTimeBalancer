@@ -276,13 +276,26 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     if (status == null) {
       return [_line(theme, 'Доступы: прочитать не удалось')];
     }
+    final notifications = _line(
+      theme,
+      'Уведомления: '
+      '${status.notificationsAllowed ? 'разрешены' : 'запрещены'}',
+      key: const ValueKey('diagnostics-notifications'),
+    );
+    if (status.onlyWhileRunning) {
+      // На Linux нет системных будильников и запросов разрешений Android:
+      // «точные будильники: есть» здесь вводило бы в заблуждение.
+      return [
+        notifications,
+        _line(
+          theme,
+          'Напоминания работают только при запущенном приложении',
+          key: const ValueKey('diagnostics-only-while-running'),
+        ),
+      ];
+    }
     return [
-      _line(
-        theme,
-        'Уведомления: '
-        '${status.notificationsAllowed ? 'разрешены' : 'запрещены'}',
-        key: const ValueKey('diagnostics-notifications'),
-      ),
+      notifications,
       _line(
         theme,
         'Точные будильники: '

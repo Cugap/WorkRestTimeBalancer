@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
@@ -388,7 +387,6 @@ void main() {
 
   testWidgets('на Linux настройки честно говорят о напоминаниях только при '
       'запущенном приложении', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final status = FakeReminderStatus(
       const ReminderStatus(
         exactAlarms: true,
@@ -411,23 +409,52 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Напоминания точные'), findsNothing);
-    // Запросы разрешений Android на Linux не показываются: статус не сообщает
-    // о нехватке доступов.
+    // Запросы разрешений Android на Linux не показываются: статус сообщает,
+    // что напоминания работают только при запущенном приложении.
     expect(key('settings-request-exact-alarms'), findsNothing);
     expect(key('settings-request-full-screen-intent'), findsNothing);
     expect(key('settings-notifications-blocked'), findsNothing);
     expect(key('settings-battery-optimization'), findsNothing);
     expect(key('settings-oem-background-hint'), findsNothing);
-    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('onlyWhileRunning скрывает все блоки разрешений Android', (
+    tester,
+  ) async {
+    final status = FakeReminderStatus(
+      const ReminderStatus(
+        exactAlarms: false,
+        notificationsAllowed: false,
+        fullScreenIntent: FullScreenIntentPermission.denied,
+        batteryOptimizationsIgnored: false,
+        onlyWhileRunning: true,
+        oemBackgroundHint: true,
+      ),
+    );
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, reminderStatus: status),
+    );
+    await openSettings(tester);
+
+    expect(find.textContaining('пока приложение запущено'), findsOneWidget);
+    expect(key('settings-notifications-blocked'), findsNothing);
+    expect(key('settings-full-screen-intent'), findsNothing);
+    expect(key('settings-request-full-screen-intent'), findsNothing);
+    expect(key('settings-request-exact-alarms'), findsNothing);
+    expect(key('settings-battery-optimization'), findsNothing);
+    expect(key('settings-oem-background-hint'), findsNothing);
   });
 
   for (final target in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets('на ${target.name} текст о точных напоминаниях прежний', (
       tester,
     ) async {
-      debugDefaultTargetPlatformOverride = target;
       final status = FakeReminderStatus(
-        const ReminderStatus(exactAlarms: true, notificationsAllowed: true),
+        ReminderStatus(
+          exactAlarms: true,
+          notificationsAllowed: true,
+          oemBackgroundHint: target == TargetPlatform.android,
+        ),
       );
       await tester.pumpWidget(
         WorkRestApp(engine: engine, clock: clock, reminderStatus: status),
@@ -446,7 +473,6 @@ void main() {
         key('settings-oem-background-hint'),
         target == TargetPlatform.android ? findsOneWidget : findsNothing,
       );
-      debugDefaultTargetPlatformOverride = null;
     });
   }
 
@@ -789,12 +815,12 @@ void main() {
         FakeDesktopPreferences(
           supportsStrictMode: false,
           trayAvailable: trayAvailable,
+          trayNeedsStatusNotifierHost: true,
         );
 
     testWidgets('на Linux строгий режим неактивен и честно объяснён', (
       tester,
     ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       final desktop = linuxDesktop();
       await tester.pumpWidget(
         WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
@@ -809,12 +835,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('15 секунд'), findsNothing);
-      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('на Linux без хоста трея переключатель трея неактивен и '
         'объяснён, автозапуск доступен', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       final desktop = linuxDesktop(trayAvailable: false);
       await tester.pumpWidget(
         WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
@@ -855,12 +879,10 @@ void main() {
       await tap(tester, key('settings-launch-at-startup'));
       expect(desktop.launchAtStartup, isTrue);
       expect(settings().launchAtStartup, isTrue);
-      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('на Linux с хостом трея переключатель трея доступен, подписи '
         'без Windows', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       final desktop = linuxDesktop(trayAvailable: true);
       await tester.pumpWidget(
         WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
@@ -889,13 +911,11 @@ void main() {
       await tap(tester, trayTile);
       expect(desktop.closeToTray, isTrue);
       expect(settings().minimizeToTray, isTrue);
-      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('на Linux импорт strictMode выключает его и объясняет', (
       tester,
     ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       final imported = PersistedDocument(
         settings: RhythmSettings.defaults.copyWith(
           strictMode: true,
@@ -929,19 +949,18 @@ void main() {
       expect(saved.strictModeActive, isFalse);
       expect(saved.notificationsEnabled, isFalse);
       expect(desktop.closeToTray, isNull);
-      expect(key('settings-desktop-error'), findsOneWidget);
-      final strictError = tester.widget<Text>(key('settings-desktop-error'));
-      expect(strictError.data, contains('На Linux строгий режим'));
-      expect(strictError.data, contains('после импорта'));
+      expect(key('settings-desktop-error'), findsNothing);
+      expect(key('settings-desktop-notice'), findsOneWidget);
+      final strictNotice = tester.widget<Text>(key('settings-desktop-notice'));
+      expect(strictNotice.data, contains('На Linux строгий режим'));
+      expect(strictNotice.data, contains('после импорта'));
       final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
       expect(strict.value, isFalse);
       expect(strict.onChanged, isNull);
-      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('на Linux импорт minimizeToTray без хоста трея выключает его '
         'и объясняет', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       final imported = PersistedDocument(
         settings: RhythmSettings.defaults.copyWith(
           minimizeToTray: true,
@@ -967,22 +986,21 @@ void main() {
       final saved = settings();
       expect(saved.minimizeToTray, isFalse);
       expect(saved.launchAtStartup, isTrue);
-      expect(key('settings-desktop-error'), findsOneWidget);
-      final trayError = tester.widget<Text>(key('settings-desktop-error'));
-      expect(trayError.data, contains('StatusNotifierItem'));
-      expect(trayError.data, contains('сворачивание в трей'));
-      expect(trayError.data, contains('после импорта'));
+      expect(key('settings-desktop-error'), findsNothing);
+      expect(key('settings-desktop-notice'), findsOneWidget);
+      final trayNotice = tester.widget<Text>(key('settings-desktop-notice'));
+      expect(trayNotice.data, contains('StatusNotifierItem'));
+      expect(trayNotice.data, contains('сворачивание в трей'));
+      expect(trayNotice.data, contains('после импорта'));
       final tray = tester.widget<SwitchListTile>(
         key('settings-minimize-to-tray'),
       );
       expect(tray.value, isFalse);
       expect(tray.onChanged, isNull);
-      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('на Linux импорт strictMode и minimizeToTray без трея '
         'выключает оба и объясняет', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       final imported = PersistedDocument(
         settings: RhythmSettings.defaults.copyWith(
           strictMode: true,
@@ -1009,17 +1027,36 @@ void main() {
       expect(saved.strictMode, isFalse);
       expect(saved.minimizeToTray, isFalse);
       expect(saved.notificationsEnabled, isTrue);
-      expect(key('settings-desktop-error'), findsOneWidget);
-      final bothError = tester.widget<Text>(key('settings-desktop-error'));
-      expect(bothError.data, contains('На Linux строгий режим'));
-      expect(bothError.data, contains('сворачивание в трей'));
-      debugDefaultTargetPlatformOverride = null;
+      expect(key('settings-desktop-error'), findsNothing);
+      expect(key('settings-desktop-notice'), findsOneWidget);
+      final bothNotice = tester.widget<Text>(key('settings-desktop-notice'));
+      expect(bothNotice.data, contains('На Linux строгий режим'));
+      expect(bothNotice.data, contains('сворачивание в трей'));
+    });
+
+    testWidgets('десктоп без строгого режима не называется Linux без признака '
+        'хоста трея', (tester) async {
+      final desktop = FakeDesktopPreferences(
+        supportsStrictMode: false,
+        trayAvailable: false,
+      );
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      expect(
+        find.text('Строгий режим на этой платформе пока недоступен'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('На Linux'), findsNothing);
+      expect(find.textContaining('StatusNotifierItem'), findsNothing);
+      expect(find.textContaining('при входе в систему'), findsOneWidget);
     });
 
     testWidgets('на Windows подписи и активность переключателей прежние', (
       tester,
     ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       final desktop = FakeDesktopPreferences();
       await tester.pumpWidget(
         WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
@@ -1075,7 +1112,6 @@ void main() {
       expect(lockedTray.value, isTrue);
       expect(lockedTray.onChanged, isNull);
       expect(find.textContaining('нужен запущенный процесс'), findsOneWidget);
-      debugDefaultTargetPlatformOverride = null;
     });
   });
 
@@ -1142,6 +1178,7 @@ final class FakeDesktopPreferences implements DesktopPreferences {
     this.accepts = true,
     bool? supportsStrictMode,
     bool? trayAvailable,
+    this.trayNeedsStatusNotifierHost = false,
   }) : _supportsStrictMode = supportsStrictMode ?? supported,
        _trayAvailable = trayAvailable ?? supported;
 
@@ -1160,6 +1197,9 @@ final class FakeDesktopPreferences implements DesktopPreferences {
 
   @override
   bool get trayAvailable => _trayAvailable;
+
+  @override
+  final bool trayNeedsStatusNotifierHost;
 
   @override
   Future<bool> setCloseToTray(bool enabled) async {
@@ -1214,6 +1254,8 @@ final class FakeReminderStatus implements ReminderStatusSource {
       notificationsAllowed: _status.notificationsAllowed,
       fullScreenIntent: _status.fullScreenIntent,
       batteryOptimizationsIgnored: _status.batteryOptimizationsIgnored,
+      onlyWhileRunning: _status.onlyWhileRunning,
+      oemBackgroundHint: _status.oemBackgroundHint,
     );
     return _status;
   }
@@ -1227,6 +1269,8 @@ final class FakeReminderStatus implements ReminderStatusSource {
       notificationsAllowed: _status.notificationsAllowed,
       fullScreenIntent: FullScreenIntentPermission.granted,
       batteryOptimizationsIgnored: _status.batteryOptimizationsIgnored,
+      onlyWhileRunning: _status.onlyWhileRunning,
+      oemBackgroundHint: _status.oemBackgroundHint,
     );
     return _status;
   }

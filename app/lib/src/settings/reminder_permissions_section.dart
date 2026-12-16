@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../notifications/reminder_status.dart';
@@ -64,9 +63,9 @@ class ReminderPermissionsSectionState
       return const SizedBox.shrink();
     }
     // На Linux напоминаний после выхода приложения нет, поэтому обещать
-    // точный системный будильник нечестно.
-    final onlyWhileRunning =
-        status.onlyWhileRunning || defaultTargetPlatform == TargetPlatform.linux;
+    // точный системный будильник и показывать запросы разрешений Android
+    // нечестно: платформа сообщает об этом флагом onlyWhileRunning.
+    final onlyWhileRunning = status.onlyWhileRunning;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -81,76 +80,78 @@ class ReminderPermissionsSectionState
           key: const ValueKey('settings-exact-alarms'),
           style: theme.textTheme.bodyMedium,
         ),
-        if (!status.notificationsAllowed) ...[
-          const SizedBox(height: 4),
-          Text(
-            'Уведомления приложения запрещены в системе',
-            key: const ValueKey('settings-notifications-blocked'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
+        if (!onlyWhileRunning) ...[
+          if (!status.notificationsAllowed) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Уведомления приложения запрещены в системе',
+              key: const ValueKey('settings-notifications-blocked'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
             ),
-          ),
-        ],
-        if (status.fullScreenIntent.explanation != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            status.fullScreenIntent.explanation!,
-            key: const ValueKey('settings-full-screen-intent'),
-            style: status.fullScreenIntent.isGranted
-                ? theme.textTheme.bodyMedium
-                : theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-          ),
-        ],
-        if (status.fullScreenIntent.isDenied) ...[
-          const SizedBox(height: 4),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const ValueKey('settings-request-full-screen-intent'),
-              onPressed: _requestFullScreenIntent,
-              child: const Text('Разрешить полноэкранные уведомления'),
+          ],
+          if (status.fullScreenIntent.explanation != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              status.fullScreenIntent.explanation!,
+              key: const ValueKey('settings-full-screen-intent'),
+              style: status.fullScreenIntent.isGranted
+                  ? theme.textTheme.bodyMedium
+                  : theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
             ),
-          ),
-        ],
-        if (!status.exactAlarms) ...[
-          const SizedBox(height: 4),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const ValueKey('settings-request-exact-alarms'),
-              onPressed: _requestExactAlarms,
-              child: const Text('Разрешить точные напоминания'),
+          ],
+          if (status.fullScreenIntent.isDenied) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey('settings-request-full-screen-intent'),
+                onPressed: _requestFullScreenIntent,
+                child: const Text('Разрешить полноэкранные уведомления'),
+              ),
             ),
-          ),
-        ],
-        if (status.batteryOptimizationsIgnored != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            status.batteryOptimizationsIgnored!
-                ? 'Оптимизация батареи отключена: система не замораживает '
-                      'приложение в фоне'
-                : 'Оптимизация батареи включена: система может заморозить '
-                      'приложение в фоне, и отдых не начнётся сам. Настройки → '
-                      'Батарея → Без ограничений',
-            key: const ValueKey('settings-battery-optimization'),
-            style: status.batteryOptimizationsIgnored!
-                ? theme.textTheme.bodyMedium
-                : theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-          ),
-        ],
-        if (defaultTargetPlatform == TargetPlatform.android &&
-            !onlyWhileRunning) ...[
-          const SizedBox(height: 4),
-          Text(
-            'На realme, Xiaomi и других прошивках отдельно разрешите автозапуск, '
-            'фоновую активность и показ уведомлений на экране блокировки.',
-            key: const ValueKey('settings-oem-background-hint'),
-            style: theme.textTheme.bodyMedium,
-          ),
+          ],
+          if (!status.exactAlarms) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey('settings-request-exact-alarms'),
+                onPressed: _requestExactAlarms,
+                child: const Text('Разрешить точные напоминания'),
+              ),
+            ),
+          ],
+          if (status.batteryOptimizationsIgnored != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              status.batteryOptimizationsIgnored!
+                  ? 'Оптимизация батареи отключена: система не замораживает '
+                        'приложение в фоне'
+                  : 'Оптимизация батареи включена: система может заморозить '
+                        'приложение в фоне, и отдых не начнётся сам. Настройки → '
+                        'Батарея → Без ограничений',
+              key: const ValueKey('settings-battery-optimization'),
+              style: status.batteryOptimizationsIgnored!
+                  ? theme.textTheme.bodyMedium
+                  : theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+            ),
+          ],
+          if (status.oemBackgroundHint) ...[
+            const SizedBox(height: 4),
+            Text(
+              'На realme, Xiaomi и других прошивках отдельно разрешите '
+              'автозапуск, фоновую активность и показ уведомлений на экране '
+              'блокировки.',
+              key: const ValueKey('settings-oem-background-hint'),
+              style: theme.textTheme.bodyMedium,
+            ),
+          ],
         ],
       ],
     );
