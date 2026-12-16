@@ -35,9 +35,94 @@ jobs:
       - name: Run check.ps1
         run: pwsh ./check.ps1
 
+  build-linux:
+    name: Build Linux
+    needs: check
+    # Only a push to main or a manual dispatch on main builds a release
+    # artifact. Pull requests and pushes to other branches run check only.
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            libx11-dev \
+            libxi-dev \
+            liblzma-dev \
+            libstdc++-12-dev
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+          pub-cache: true
+
+      - name: Read version from pubspec.yaml
+        id: version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $pubspecPath = Join-Path $PWD 'app/pubspec.yaml'
+          $match = Select-String -Path $pubspecPath -Pattern '^\s*version:\s*(\S+)\s*(?:#.*)?$' | Select-Object -First 1
+          if (-not $match) {
+              throw "No 'version:' line found in app/pubspec.yaml."
+          }
+          $rawVersion = $match.Matches[0].Groups[1].Value
+          $version = ($rawVersion -split '\+', 2)[0]
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+              throw "Invalid version '$rawVersion' in app/pubspec.yaml: expected x.y.z with an optional +build suffix."
+          }
+          Write-Host "Version from pubspec.yaml: $version; build number: $env:GITHUB_RUN_NUMBER."
+          [System.IO.File]::AppendAllText(
+              $env:GITHUB_OUTPUT,
+              "version=$version`n",
+              (New-Object System.Text.UTF8Encoding($false))
+          )
+
+      - name: Build Linux bundle
+        shell: pwsh
+        run: ./build.ps1 -Target linux -BuildName '${{ steps.version.outputs.version }}' -BuildNumber ${{ github.run_number }}
+
+      - name: Package Linux build
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          package_dir="dist/linux/work_rest_time_balancer"
+          if [ ! -x "$package_dir/work_rest_time_balancer" ]; then
+            echo "Linux executable is missing or not executable: $package_dir/work_rest_time_balancer" >&2
+            exit 1
+          fi
+          archive="work_rest_time_balancer-${VERSION}-build.${GITHUB_RUN_NUMBER}-linux-x64.tar.gz"
+          mkdir -p dist/release
+          tar -C dist/linux -czf "dist/release/${archive}" work_rest_time_balancer
+          ls -lh "dist/release/${archive}"
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-build
+          path: dist/release/*.tar.gz
+          if-no-files-found: error
+
   release:
     name: Release
-    needs: check
+    needs: [check, build-linux]
     # Only a push to main or a manual dispatch on main publishes a release.
     # Pull requests and pushes to other branches run the check job only.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
@@ -252,6 +337,12 @@ jobs:
           Remove-Item -Path $keystorePath -Force
           Remove-Item -Path (Join-Path $PWD 'app/android/key.properties') -Force
 
+      - name: Download Linux build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-build
+          path: ${{ runner.temp }}/linux-artifact
+
       - name: Package release assets
         id: package
         shell: pwsh
@@ -278,7 +369,22 @@ jobs:
           # work_rest_time_balancer/ at the zip root.
           Compress-Archive -Path $windowsSource -DestinationPath $zipPath -CompressionLevel Optimal
 
-          $lines = @($apkPath, $zipPath) | ForEach-Object {
+          # The tar.gz is built on the Linux runner and moved as-is: extracting
+          # it here could lose executable bits and is not needed.
+          $linuxArtifactDir = Join-Path $env:RUNNER_TEMP 'linux-artifact'
+          if (-not (Test-Path $linuxArtifactDir)) { throw "Linux artifact folder not found at $linuxArtifactDir." }
+          $linuxArchives = @(Get-ChildItem -Path $linuxArtifactDir -Filter '*.tar.gz' -File)
+          if ($linuxArchives.Count -ne 1) {
+              throw "Expected exactly one Linux archive in $linuxArtifactDir, found $($linuxArchives.Count)."
+          }
+          $expectedLinuxName = "$prefix-linux-x64.tar.gz"
+          if ($linuxArchives[0].Name -ne $expectedLinuxName) {
+              throw "Linux archive '$($linuxArchives[0].Name)' does not match expected '$expectedLinuxName'."
+          }
+          $linuxPath = Join-Path $releaseDir $linuxArchives[0].Name
+          Copy-Item -Path $linuxArchives[0].FullName -Destination $linuxPath
+
+          $lines = @($apkPath, $zipPath, $linuxPath) | ForEach-Object {
               $hash = (Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLowerInvariant()
               "$hash  $(Split-Path -Path $_ -Leaf)"
           }
@@ -291,6 +397,7 @@ jobs:
           $assetOutputs = @(
               "android_asset=$(Split-Path -Path $apkPath -Leaf)"
               "windows_asset=$(Split-Path -Path $zipPath -Leaf)"
+              "linux_asset=$(Split-Path -Path $linuxPath -Leaf)"
           ) -join "`n"
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, $assetOutputs + "`n", $utf8NoBom)
 
@@ -315,6 +422,7 @@ jobs:
           $assets = @(
               (Join-Path $releaseDir '${{ steps.package.outputs.android_asset }}'),
               (Join-Path $releaseDir '${{ steps.package.outputs.windows_asset }}'),
+              (Join-Path $releaseDir '${{ steps.package.outputs.linux_asset }}'),
               (Join-Path $releaseDir 'SHA256SUMS.txt')
           )
           foreach ($asset in $assets) {

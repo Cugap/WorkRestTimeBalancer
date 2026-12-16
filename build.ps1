@@ -4,14 +4,18 @@
     Собирает приложения WorkRestTimeBalancer и складывает готовые файлы в dist/.
 
 .DESCRIPTION
-    Одна команда из корня репозитория собирает Android APK и/или Windows-сборку.
-    Результат всегда оказывается в одной папке dist/ в корне репозитория:
+    Одна команда из корня репозитория собирает Android APK, Windows-сборку
+    и/или Linux-сборку. Результат всегда оказывается в одной папке dist/ в
+    корне репозитория:
 
         dist/android/work_rest_time_balancer-release.apk
         dist/windows/work_rest_time_balancer/work_rest_time_balancer.exe
+        dist/linux/work_rest_time_balancer/work_rest_time_balancer
+
+    На Windows -Target all собирает Android и Windows, на Linux — только Linux.
 
 .PARAMETER Target
-    all (по умолчанию), android или windows.
+    all (по умолчанию), android, windows или linux.
 
 .PARAMETER Mode
     release (по умолчанию) или debug.
@@ -21,13 +25,14 @@
 
 .PARAMETER BuildName
     Необязательная версия в формате x.y.z. Если задана, передаётся в
-    flutter build apk и flutter build windows как --build-name и переопределяет
-    версию из app/pubspec.yaml.
+    flutter build apk, flutter build windows и flutter build linux как
+    --build-name и переопределяет версию из app/pubspec.yaml.
 
 .PARAMETER BuildNumber
-    Необязательный номер сборки. Если задан, передаётся в flutter build apk и
-    flutter build windows как --build-number. На Android это versionCode, в
-    Windows — четвёртая часть файловой версии.
+    Необязательный номер сборки. Если задан, передаётся в flutter build apk,
+    flutter build windows и flutter build linux как --build-number. На Android
+    это versionCode, в Windows — четвёртая часть файловой версии, в Linux —
+    номер сборки.
 
 .EXAMPLE
     .\build.ps1
@@ -40,10 +45,13 @@
 
 .EXAMPLE
     .\build.ps1 -Target android -BuildName 1.0.0 -BuildNumber 999
+
+.EXAMPLE
+    pwsh ./build.ps1 -Target linux -BuildName 1.0.0 -BuildNumber 999
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'android', 'windows')]
+    [ValidateSet('all', 'android', 'windows', 'linux')]
     [string]$Target = 'all',
 
     [ValidateSet('debug', 'release')]
@@ -63,12 +71,42 @@ $appDir = Join-Path $root 'app'
 $distDir = Join-Path $root 'dist'
 $mode = $Mode.ToLowerInvariant()
 
+# Windows PowerShell 5.1 не знает $IsLinux; там хост заведомо не Linux, а
+# фолбэк по платформе покрывает остальные Unix-хосты.
+function Test-IsLinuxHost {
+    if (Test-Path variable:IsLinux) {
+        return [bool]$IsLinux
+    }
+    return [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Unix
+}
+
+# Собирает путь из базовой папки и частей через Join-Path, чтобы скрипт
+# работал с разделителями текущей ОС под pwsh на Linux.
+function Join-PathParts {
+    param(
+        [string]$Base,
+        [string[]]$Parts
+    )
+
+    $path = $Base
+    foreach ($part in $Parts) {
+        $path = Join-Path $path $part
+    }
+    return $path
+}
+
+$isLinuxHost = Test-IsLinuxHost
+
+if ($Target -eq 'linux' -and -not $isLinuxHost) {
+    throw 'Цель linux собирается только на Linux-хосте: Flutter не кросс-компилирует Linux с Windows. Запустите pwsh ./build.ps1 -Target linux на Linux или в Linux-контейнере.'
+}
+
 if (-not (Test-Path (Join-Path $appDir 'pubspec.yaml'))) {
     throw "Не найден Flutter-проект: $appDir"
 }
 
 if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
-    throw 'flutter не найден в PATH. Установите Flutter: https://docs.flutter.dev/get-started/install/windows'
+    throw 'flutter не найден в PATH. Установите Flutter: https://docs.flutter.dev/get-started/install'
 }
 
 function Invoke-Flutter {
@@ -100,6 +138,10 @@ function Copy-BuildOutput {
     Copy-Item -Path $Source -Destination $Destination -Recurse -Force
 }
 
+$buildAndroid = ($Target -eq 'android') -or ($Target -eq 'all' -and -not $isLinuxHost)
+$buildWindows = ($Target -eq 'windows') -or ($Target -eq 'all' -and -not $isLinuxHost)
+$buildLinux = ($Target -eq 'linux') -or ($Target -eq 'all' -and $isLinuxHost)
+
 Push-Location $appDir
 try {
     Invoke-Flutter -FlutterArguments @('pub', 'get')
@@ -114,8 +156,8 @@ try {
         $versionArguments += @('--build-number', $BuildNumber)
     }
 
-    if ($Target -eq 'all' -or $Target -eq 'android') {
-        $apkSourceDir = Join-Path $appDir 'build\app\outputs\flutter-apk'
+    if ($buildAndroid) {
+        $apkSourceDir = Join-PathParts -Base $appDir -Parts @('build', 'app', 'outputs', 'flutter-apk')
 
         # Очищаем APK прошлых сборок, чтобы в dist не попали чужие ABI и режимы.
         if (Test-Path $apkSourceDir) {
@@ -158,17 +200,43 @@ try {
         }
     }
 
-    if ($Target -eq 'all' -or $Target -eq 'windows') {
+    if ($buildWindows) {
         $windowsArguments = @('build', 'windows', "--$mode")
         $windowsArguments += $versionArguments
 
         Invoke-Flutter -FlutterArguments $windowsArguments
 
         $configuration = if ($mode -eq 'debug') { 'Debug' } else { 'Release' }
-        $windowsSourceDir = Join-Path $appDir "build\windows\x64\runner\$configuration"
-        $windowsDistDir = Join-Path $distDir 'windows\work_rest_time_balancer'
+        $windowsSourceDir = Join-PathParts -Base $appDir -Parts @('build', 'windows', 'x64', 'runner', $configuration)
+        $windowsDistDir = Join-PathParts -Base $distDir -Parts @('windows', 'work_rest_time_balancer')
 
         Copy-BuildOutput -Source $windowsSourceDir -Destination $windowsDistDir
+    }
+
+    if ($buildLinux) {
+        $linuxArguments = @('build', 'linux', "--$mode")
+        $linuxArguments += $versionArguments
+
+        Invoke-Flutter -FlutterArguments $linuxArguments
+
+        $linuxSourceDir = Join-PathParts -Base $appDir -Parts @('build', 'linux', 'x64', $mode, 'bundle')
+        $linuxDistRoot = Join-Path $distDir 'linux'
+        if (Test-Path $linuxDistRoot) {
+            Remove-Item $linuxDistRoot -Recurse -Force
+        }
+
+        $linuxDistDir = Join-PathParts -Base $distDir -Parts @('linux', 'work_rest_time_balancer')
+        Copy-BuildOutput -Source $linuxSourceDir -Destination $linuxDistDir
+
+        # Бит исполняемости главного файла bundle нужен для запуска и для tar.gz.
+        $linuxBinary = Join-Path $linuxDistDir 'work_rest_time_balancer'
+        if (-not (Test-Path $linuxBinary)) {
+            throw "В Linux-сборке не найден исполняемый файл: $linuxBinary"
+        }
+        & chmod '+x' $linuxBinary
+        if ($LASTEXITCODE -ne 0) {
+            throw "chmod +x завершился с кодом $LASTEXITCODE для $linuxBinary"
+        }
     }
 }
 finally {
@@ -178,11 +246,15 @@ finally {
 Write-Host ''
 Write-Host 'Готово:' -ForegroundColor Green
 
-if ($Target -eq 'all' -or $Target -eq 'android') {
+if ($buildAndroid) {
     Get-ChildItem -Path (Join-Path $distDir 'android') -Filter '*.apk' |
         ForEach-Object { Write-Host "  $($_.FullName)" }
 }
 
-if ($Target -eq 'all' -or $Target -eq 'windows') {
-    Write-Host "  $(Join-Path $distDir 'windows\work_rest_time_balancer')"
+if ($buildWindows) {
+    Write-Host "  $(Join-PathParts -Base $distDir -Parts @('windows', 'work_rest_time_balancer'))"
+}
+
+if ($buildLinux) {
+    Write-Host "  $(Join-PathParts -Base $distDir -Parts @('linux', 'work_rest_time_balancer'))"
 }
