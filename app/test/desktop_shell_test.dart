@@ -47,6 +47,12 @@ final class FakeDesktop implements DesktopPreferences {
   bool get isSupported => supported;
 
   @override
+  bool get supportsStrictMode => supported;
+
+  @override
+  bool get trayAvailable => supported;
+
+  @override
   Future<bool> setCloseToTray(bool enabled) async {
     if (!accepts) {
       return false;

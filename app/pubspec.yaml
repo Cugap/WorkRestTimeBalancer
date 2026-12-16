@@ -38,6 +38,8 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   cupertino_icons: ^2.0.0
+  # Проверка хоста трея на Linux в сессионном D-Bus; версия как в pubspec.lock.
+  dbus: 0.8.0
   tray_manager: 0.8.3
   win32_registry: 3.0.3
 
@@ -64,9 +66,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # Значок в системном трее Windows (ICO обязателен для tray_manager).
+  # Значки в системном трее: ICO для Windows, PNG для Linux (загрузчик
+  # изображений на Linux не обещает .ico).
   assets:
     - assets/tray_icon.ico
+    - assets/tray_icon.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:ffi';
-import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Класс главного окна Windows-раннера (`app/windows/runner/win32_window.cpp`).
 /// Такой же класс у любого Flutter-приложения, поэтому окно ищется вместе с
@@ -100,21 +101,48 @@ final class _FlashWindowInfo extends Struct {
   external int timeout;
 }
 
+/// Канал Linux-раннера: он показывает скрытое окно через `gtk_window_present`.
+const MethodChannel _windowChannel = MethodChannel('work_rest/desktop');
+
 /// Показать окно приложения и поднять его на передний план.
 ///
-/// Нажатие на toast приходит в уже запущенный процесс (COM-активатор плагина),
-/// но Windows не восстанавливает свёрнутое окно сама, и экран отдыха открылся
-/// бы невидимым. Скрытое в трее окно теряет и место в z-порядке, поэтому после
-/// показа оно ставится поверх остальных обычных, но не topmost окон: даже если
-/// Windows откажет `SetForegroundWindow`, предложение видно поверх активного
-/// приложения, а отказ дополнительно отмечается миганием на панели задач.
+/// На Windows нажатие на toast приходит в уже запущенный процесс
+/// (COM-активатор плагина), но Windows не восстанавливает свёрнутое окно сама,
+/// и экран отдыха открылся бы невидимым. Скрытое в трее окно теряет и место в
+/// z-порядке, поэтому после показа оно ставится поверх остальных обычных, но
+/// не topmost окон: даже если Windows откажет `SetForegroundWindow`,
+/// предложение видно поверх активного приложения, а отказ дополнительно
+/// отмечается миганием на панели задач.
+///
+/// На Linux окно показывает раннер по каналу: `gtk_window_present` — лучшее
+/// усилие, на Wayland композитор может не дать фокус.
 ///
 /// Ошибки платформы не должны срывать ритм, поэтому любые сбои только
 /// логируются.
 void activateAppWindow() {
-  if (!Platform.isWindows) {
-    return;
+  switch (defaultTargetPlatform) {
+    case TargetPlatform.linux:
+      unawaited(_showLinuxWindow());
+    case TargetPlatform.windows:
+      _activateWindowsWindow();
+    default:
+      return;
   }
+}
+
+Future<void> _showLinuxWindow() async {
+  try {
+    await _windowChannel.invokeMethod<void>('showWindow');
+  } on MissingPluginException catch (error) {
+    debugPrint('rest reminders: Linux window channel unavailable: $error');
+  } on PlatformException catch (error) {
+    debugPrint('rest reminders: Linux window channel failed: $error');
+  } on Object catch (error) {
+    debugPrint('rest reminders: cannot raise window: $error');
+  }
+}
+
+void _activateWindowsWindow() {
   try {
     final user32 = DynamicLibrary.open('user32.dll');
     final kernel32 = DynamicLibrary.open('kernel32.dll');

@@ -37,8 +37,14 @@ Future<void> main() async {
     reminders: notifications,
   );
   final clock = MonotonicClock();
-  // Трей на Windows: окно можно свернуть, а ритм и напоминания продолжатся.
-  final desktop = DesktopShell(engine: session.engine, clock: clock);
+  // Трей на Windows и Linux: окно можно свернуть, а ритм и напоминания
+  // продолжатся. Автозапуск выбирается по платформе: реестр Windows или XDG
+  // autostart Linux.
+  final desktop = DesktopShell(
+    engine: session.engine,
+    clock: clock,
+    autostart: defaultAutostart(),
+  );
   await desktop.start();
   // Выход из меню трея: снять напоминания, сохранить день и завершить процесс.
   // При включённом трее это единственный способ закрыть приложение.
@@ -100,11 +106,12 @@ class WorkRestApp extends StatefulWidget {
   /// адаптер напоминаний.
   final ReminderStatusSource? reminderStatus;
 
-  /// Трей и автозапуск на Windows; null — платформа без них (тесты, Android).
+  /// Трей и автозапуск на Windows и Linux; null — платформа без них (тесты,
+  /// Android).
   final DesktopShell? desktop;
 
-  /// Возможности Windows для экрана настроек; по умолчанию — сам трей. Тесты
-  /// подменяют их фейком, не поднимая ни трей, ни реестр.
+  /// Возможности оболочки для экрана настроек; по умолчанию — сам трей. Тесты
+  /// подменяют их фейком, не поднимая ни трей, ни автозапуск.
   final DesktopPreferences? desktopPreferences;
 
   /// Удержание окна Windows на строгом отдыхе; по умолчанию — сам трей. Тесты
@@ -152,9 +159,12 @@ class _WorkRestAppState extends State<WorkRestApp> {
   Clock get _clock => widget.clock ?? _fallbackClock;
 
   /// Платформа умеет удерживать окно на строгом отдыхе. Фейковый порт в
-  /// тестах означает ту же возможность, что и настоящий трей на Windows.
+  /// тестах означает ту же возможность, что и настоящий трей на Windows; на
+  /// Linux строгого режима нет, поэтому опираемся на `supportsStrictMode`, а не
+  /// на доступность десктопных интеграций вообще.
   bool get _windowHoldSupported =>
-      widget.strictHold != null || (widget.desktop?.isSupported ?? false);
+      widget.strictHold != null ||
+      (widget.desktop?.supportsStrictMode ?? false);
 
   StrictHoldPort? get _holdPort => widget.strictHold ?? widget.desktop;
 
