@@ -116,6 +116,24 @@ void main() {
       expect(details.android?.silent, isTrue);
     });
 
+    test('Linux-детали оставляют системный звук при включённом звуке', () async {
+      await notifications.schedule(_short(_at(9, 25)));
+
+      final details = platform.scheduled.single.details;
+      expect(details.linux, isNotNull);
+      expect(details.linux!.suppressSound, isFalse);
+      // Без sound-name сервер проигрывает стандартный звук уведомлений.
+      expect(details.linux!.sound, isNull);
+    });
+
+    test('выключенный звук подавляется в Linux-деталях', () async {
+      await notifications.schedule(_short(_at(9, 25), playSound: false));
+
+      final details = platform.scheduled.single.details;
+      expect(details.linux, isNotNull);
+      expect(details.linux!.suppressSound, isTrue);
+    });
+
     test('повторное планирование той же точки сохраняет номер', () async {
       await notifications.schedule(_short(_at(9, 25)));
       await notifications.schedule(_short(_at(9, 25)));

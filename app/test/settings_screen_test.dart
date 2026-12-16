@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
@@ -384,6 +385,70 @@ void main() {
     expect(settings().strictMode, isTrue);
     expect(settings().notificationsEnabled, isTrue);
   });
+
+  testWidgets('на Linux настройки честно говорят о напоминаниях только при '
+      'запущенном приложении', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    final status = FakeReminderStatus(
+      const ReminderStatus(
+        exactAlarms: true,
+        notificationsAllowed: true,
+        onlyWhileRunning: true,
+      ),
+    );
+    await tester.pumpWidget(
+      WorkRestApp(engine: engine, clock: clock, reminderStatus: status),
+    );
+    await openSettings(tester);
+
+    expect(key('settings-exact-alarms'), findsOneWidget);
+    expect(
+      find.textContaining('пока приложение запущено'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('после выхода приложения'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Напоминания точные'), findsNothing);
+    // Запросы разрешений Android на Linux не показываются: статус не сообщает
+    // о нехватке доступов.
+    expect(key('settings-request-exact-alarms'), findsNothing);
+    expect(key('settings-request-full-screen-intent'), findsNothing);
+    expect(key('settings-notifications-blocked'), findsNothing);
+    expect(key('settings-battery-optimization'), findsNothing);
+    expect(key('settings-oem-background-hint'), findsNothing);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  for (final target in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets('на ${target.name} текст о точных напоминаниях прежний', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = target;
+      final status = FakeReminderStatus(
+        const ReminderStatus(exactAlarms: true, notificationsAllowed: true),
+      );
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, reminderStatus: status),
+      );
+      await openSettings(tester);
+
+      expect(
+        find.text(
+          'Напоминания точные: система будит приложение в назначенную минуту',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('пока приложение запущено'), findsNothing);
+      expect(find.textContaining('после выхода приложения'), findsNothing);
+      expect(
+        key('settings-oem-background-hint'),
+        target == TargetPlatform.android ? findsOneWidget : findsNothing,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('без разрешения full-screen intent настройки предупреждают и '
       'предлагают запрос', (tester) async {
