@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
@@ -56,8 +57,9 @@ class SettingsScreen extends StatefulWidget {
   /// переключатели остаются, а строки о разрешениях нет.
   final ReminderStatusSource? reminderStatus;
 
-  /// Возможности Windows: трей и автозапуск. Null или не Windows — строк про
-  /// трей нет: на других платформах таких настроек не существует.
+  /// Возможности оболочки: трей и автозапуск (Windows и Linux). Null или
+  /// платформа без десктопных интеграций — строк про трей нет: там таких
+  /// настроек не существует.
   final DesktopPreferences? desktop;
 
   /// Встроенная диагностика напоминаний; null — кнопка не показывается.
@@ -109,9 +111,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   RhythmSettings _currentSettings() => _settingsAt(widget.clock.now());
 
+  /// Есть ли десктопная оболочка: на Windows и Linux — да, на Android и в
+  /// тестах без неё — нет.
+  bool get _hasDesktopSettings => widget.desktop?.isSupported ?? false;
+
+  /// Строгий режим доступен на платформе. У десктопной оболочки он есть только
+  /// на Windows (`supportsStrictMode`); Android без десктопных интеграций его
+  /// поддерживает, а Linux — нет.
+  bool get _strictModeSupported {
+    if (defaultTargetPlatform == TargetPlatform.linux) {
+      return false;
+    }
+    if (_hasDesktopSettings) {
+      return widget.desktop!.supportsStrictMode;
+    }
+    return true;
+  }
+
+  /// Платформа Linux. Тексты настроек на ней не упоминают Windows; признак
+  /// опирается и на возможности оболочки, чтобы фейк Linux не зависел от хоста.
+  bool get _isLinux =>
+      defaultTargetPlatform == TargetPlatform.linux ||
+      (_hasDesktopSettings && !_strictModeSupported);
+
+  /// Трей доступен сейчас: на Windows всегда, на Linux — по проверке хоста
+  /// StatusNotifierItem.
+  bool get _trayAvailable => widget.desktop?.trayAvailable ?? false;
+
   /// Действующий строгий режим: без напоминаний он не действует, поэтому
-  /// экран показывает не только сохранённый флаг, но и связку с ними.
-  bool get _strictModeActive => _strictMode && _notificationsEnabled;
+  /// экран показывает не только сохранённый флаг, но и связку с ними. На
+  /// платформе без строгого режима он не может действовать.
+  bool get _strictModeActive =>
+      _strictModeSupported && _strictMode && _notificationsEnabled;
+
+  String get _strictModeSubtitle => _strictModeSupported
+      ? 'Через 15 секунд предложенный отдых начнётся сам: '
+            'приложение выйдет на передний план и удержит внимание '
+            'на отдыхе в пределах возможностей системы'
+      : 'На Linux строгий режим пока недоступен';
+
+  String get _traySubtitle {
+    if (!_trayAvailable) {
+      return 'Трей недоступен: нужен хост StatusNotifierItem '
+          '(расширение AppIndicator, например в GNOME). '
+          'Пока его нет, окно закрывается как обычно';
+    }
+    if (_strictModeActive) {
+      return 'Строгому режиму нужен запущенный процесс, '
+          'поэтому окно сворачивается в трей. Чтобы '
+          'изменить, выключите строгий режим';
+    }
+    if (_isLinux) {
+      return 'Выключено: крестик закрывает приложение. '
+          'Включено: свёрнутое или закрытое окно прячется в трей, '
+          'ритм и напоминания продолжаются, а значок живёт в области '
+          'уведомлений';
+    }
+    return 'Выключено: крестик закрывает приложение. '
+        'Включено: свёрнутое или закрытое окно '
+        'прячется в трей, ритм и напоминания '
+        'продолжаются, а значок живёт в области '
+        'уведомлений — если его не видно, откройте '
+        '«Показать скрытые значки» на панели задач';
+  }
+
+  String get _launchAtStartupSubtitle => _isLinux
+      ? 'Приложение стартует автоматически при входе в систему. '
+            'Без автозапуска после перезагрузки оно не запустится, '
+            'пока его не откроют вручную'
+      : 'Приложение стартует автоматически при входе в Windows. '
+            'Без автозапуска после перезагрузки строгий режим не '
+            'работает, пока приложение не запустят вручную';
 
   @override
   void dispose() {
@@ -298,9 +368,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (confirmed != true || !mounted) {
           return;
         }
-        switch (widget.transfer.applyImport(widget.clock.now(), document)) {
+        final now = widget.clock.now();
+        switch (widget.transfer.applyImport(now, document)) {
           case WorkDayCommandAccepted():
             var settings = _currentSettings();
+            final notices = <String>[];
+            // На Linux недоступны сам строгий режим и сворачивание в трей без
+            // хоста StatusNotifierItem: выключаем их в ядре, чтобы импорт не
+            // оставил неработающую настройку.
+            if (!_strictModeSupported && settings.strictMode) {
+              settings = settings.copyWith(strictMode: false);
+              notices.add(
+                'На Linux строгий режим пока недоступен, поэтому он выключен '
+                'после импорта',
+              );
+            }
+            if (_hasDesktopSettings &&
+                !_trayAvailable &&
+                settings.minimizeToTray) {
+              settings = settings.copyWith(minimizeToTray: false);
+              notices.add(
+                'Трей недоступен: нужен хост StatusNotifierItem (расширение '
+                'AppIndicator, например в GNOME), поэтому сворачивание в трей '
+                'выключено после импорта',
+              );
+            }
+            if (notices.isNotEmpty) {
+              final updated = widget.engine.updateSettings(now, settings);
+              if (updated is WorkDayCommandAccepted) {
+                settings = widget.engine.snapshot(now).settings;
+              } else {
+                notices.clear();
+              }
+            }
             var traySatisfied = true;
             // Действующий строгий режим требует запущенного процесса: если
             // импорт его включил, сворачивание в трей применяется сразу.
@@ -318,13 +418,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // Ядро хранит настройку трея: без неё следующий запуск
                 // снова открыл бы окно без сворачивания.
                 final updated = widget.engine.updateSettings(
-                  widget.clock.now(),
+                  now,
                   settings.copyWith(minimizeToTray: true),
                 );
                 if (updated is WorkDayCommandAccepted) {
-                  settings = widget.engine
-                      .snapshot(widget.clock.now())
-                      .settings;
+                  settings = widget.engine.snapshot(now).settings;
                 }
               } else if (!traySatisfied) {
                 // Импортированные настройки не должны молча нарушать
@@ -333,13 +431,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // выключаем его одним обновлением. Напоминания остаются
                 // такими, какими пришли в файле.
                 final updated = widget.engine.updateSettings(
-                  widget.clock.now(),
+                  now,
                   settings.copyWith(strictMode: false),
                 );
                 if (updated is WorkDayCommandAccepted) {
-                  settings = widget.engine
-                      .snapshot(widget.clock.now())
-                      .settings;
+                  settings = widget.engine.snapshot(now).settings;
                 }
               }
             }
@@ -355,8 +451,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _minimizeToTray = settings.minimizeToTray;
               _launchAtStartup = settings.launchAtStartup;
               // Отказ уже показан помощником трея; успешный импорт убирает
-              // прежнюю ошибку.
-              if (traySatisfied) {
+              // прежнюю ошибку. Пояснения о выключенных настройках остаются:
+              // человек должен знать, почему импортированный выбор не остался.
+              if (notices.isNotEmpty) {
+                _desktopError = notices.join(' ');
+              } else if (traySatisfied) {
                 _desktopError = null;
               }
             });
@@ -373,11 +472,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Строгий режим — усиленное напоминание, поэтому без напоминаний он не
   /// действует: выключение напоминаний выключает и его, одним обновлением.
   /// Обратное включение при уже сохранённом строгом режиме создаёт
-  /// действующий режим, а он на Windows требует свёрнутого в трей окна.
+  /// действующий режим, а действующий строгий режим на Windows требует
+  /// свёрнутого в трей окна.
   Future<void> _setNotificationsEnabled(bool value) async {
-    final needTray = widget.desktop?.isSupported ?? false;
+    final needTray = _strictModeSupported && _hasDesktopSettings;
     final current = _currentSettings();
-    if (value && current.strictMode) {
+    if (value && current.strictMode && _strictModeSupported) {
       final trayReady = await _ensureTrayForStrictMode(
         current.copyWith(notificationsEnabled: true),
         failureText:
@@ -409,11 +509,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _applyImmediately(
       (settings) => value
-          ? settings.copyWith(notificationsEnabled: true)
+          ? settings.copyWith(
+              notificationsEnabled: true,
+              strictMode: _strictModeSupported ? settings.strictMode : false,
+            )
           : settings.copyWith(notificationsEnabled: false, strictMode: false),
       () {
         _notificationsEnabled = value;
-        if (!value) {
+        if (!value || !_strictModeSupported) {
           _strictMode = false;
         }
       },
@@ -431,7 +534,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     RhythmSettings settings, {
     required String failureText,
   }) async {
-    if (!settings.strictModeActive) {
+    if (!settings.strictModeActive || !_strictModeSupported) {
       return true;
     }
     final desktop = widget.desktop;
@@ -460,7 +563,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Windows ещё и сворачивание в трей. Сворачивание сначала применяется к
   /// системе: если она отказала, режим молча не включится — экран покажет
   /// ошибку. Выключение напоминаний и звук на этот переключатель не влияют.
+  /// На платформе без поддержки (Linux) переключатель неактивен.
   Future<void> _setStrictMode(bool value) async {
+    if (!_strictModeSupported) {
+      return;
+    }
     if (!value) {
       _applyImmediately(
         (settings) => settings.copyWith(strictMode: false),
@@ -469,7 +576,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    final needTray = widget.desktop?.isSupported ?? false;
+    final needTray = _hasDesktopSettings;
     // Включение режима включает и напоминания, поэтому требование трея
     // проверяется по настройкам, которые вот-вот станут действующими.
     final trayReady = await _ensureTrayForStrictMode(
@@ -503,8 +610,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Трей и автозапуск: настройка живёт в ядре, а оболочка применяет её сразу.
   /// Если система не дала применить (например, автозапуск запрещён политикой),
-  /// экран говорит об этом честно, а настройка остаётся прежней.
+  /// экран говорит об этом честно, а настройка остаётся прежней. Без хоста
+  /// трея переключатель сворачивания неактивен.
   Future<void> _setMinimizeToTray(bool value) async {
+    if (!_trayAvailable) {
+      return;
+    }
     final applied = await widget.desktop!.setCloseToTray(value);
     if (!mounted) {
       return;
@@ -716,13 +827,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   key: const ValueKey('settings-strict-mode'),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Строгий режим'),
-                  subtitle: const Text(
-                    'Через 15 секунд предложенный отдых начнётся сам: '
-                    'приложение выйдет на передний план и удержит внимание '
-                    'на отдыхе в пределах возможностей системы',
-                  ),
+                  subtitle: Text(_strictModeSubtitle),
                   value: _strictMode,
-                  onChanged: _setStrictMode,
+                  onChanged: _strictModeSupported ? _setStrictMode : null,
                 ),
                 if (widget.reminderStatus != null)
                   ReminderPermissionsSection(
@@ -738,36 +845,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: const Text('Диагностика напоминаний'),
                   ),
                 ],
-                if (widget.desktop?.isSupported ?? false) ...[
+                if (_hasDesktopSettings) ...[
                   const Divider(),
                   SwitchListTile(
                     key: const ValueKey('settings-minimize-to-tray'),
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Сворачивать в трей'),
-                    subtitle: Text(
-                      _strictModeActive
-                          ? 'Строгому режиму нужен запущенный процесс, '
-                                'поэтому окно сворачивается в трей. Чтобы '
-                                'изменить, выключите строгий режим'
-                          : 'Выключено: крестик закрывает приложение. '
-                                'Включено: свёрнутое или закрытое окно '
-                                'прячется в трей, ритм и напоминания '
-                                'продолжаются, а значок живёт в области '
-                                'уведомлений — если его не видно, откройте '
-                                '«Показать скрытые значки» на панели задач',
-                    ),
+                    subtitle: Text(_traySubtitle),
                     value: _strictModeActive || _minimizeToTray,
-                    onChanged: _strictModeActive ? null : _setMinimizeToTray,
+                    onChanged: _strictModeActive || !_trayAvailable
+                        ? null
+                        : _setMinimizeToTray,
                   ),
                   SwitchListTile(
                     key: const ValueKey('settings-launch-at-startup'),
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Запускать вместе с системой'),
-                    subtitle: const Text(
-                      'Приложение стартует автоматически при входе в Windows. '
-                      'Без автозапуска после перезагрузки строгий режим не '
-                      'работает, пока приложение не запустят вручную',
-                    ),
+                    subtitle: Text(_launchAtStartupSubtitle),
                     value: _launchAtStartup,
                     onChanged: _setLaunchAtStartup,
                   ),

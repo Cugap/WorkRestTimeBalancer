@@ -11,8 +11,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
+import 'package:work_rest_time_balancer/src/persistence.dart';
 
 import 'fake_clock.dart';
+import 'fake_document_store.dart';
 
 /// Автозапуск, который запоминает вызовы и может «отказать».
 final class FakeAutostart implements AutostartPort {
@@ -242,6 +244,182 @@ void main() {
 
     shell.onTrayMenuItemClick(MenuItem(key: DesktopShell.finishItemKey));
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.finished);
+  });
+
+  test('Linux при старте выключает сохранённый strictMode и сохраняет '
+      'сессию', () async {
+    final store = FakeDocumentStore(
+      PersistedDocument(
+        settings: const RhythmSettings(
+          strictMode: true,
+          launchAtStartup: true,
+        ),
+        journal: const <WorkDayEvent>[],
+      ).toJsonString(),
+    );
+    final session = await WorkDaySession.restore(store);
+    final autostart = FakeAutostart(events: events);
+    final tray = FakeTray(events: events);
+    final shell = DesktopShell(
+      engine: session.engine,
+      clock: clock,
+      platform: TargetPlatform.linux,
+      autostart: autostart,
+      tray: tray,
+      trayHostProbe: () async => true,
+      saveSession: session.save,
+    );
+
+    await shell.start();
+
+    final saved = session.engine.snapshot(clock.now()).settings;
+    expect(saved.strictMode, isFalse);
+    expect(saved.strictModeActive, isFalse);
+    expect(
+      store.writes,
+      1,
+      reason: 'выключенная настройка сохраняется в сессию',
+    );
+    final persisted = PersistedDocument.fromJsonString(store.document!);
+    expect(persisted.settings.strictMode, isFalse);
+    expect(
+      autostart.calls,
+      [true],
+      reason: 'остальные настройки не теряются при выключении strictMode',
+    );
+    expect(tray.icons, ['assets/tray_icon.png']);
+    expect(shell.closeToTray, isFalse);
+  });
+
+  test('Linux без хоста трея выключает minimizeToTray при старте и сохраняет '
+      'сессию', () async {
+    final store = FakeDocumentStore(
+      PersistedDocument(
+        settings: const RhythmSettings(
+          minimizeToTray: true,
+          launchAtStartup: true,
+        ),
+        journal: const <WorkDayEvent>[],
+      ).toJsonString(),
+    );
+    final session = await WorkDaySession.restore(store);
+    final autostart = FakeAutostart(events: events);
+    final tray = FakeTray(events: events);
+    final shell = DesktopShell(
+      engine: session.engine,
+      clock: clock,
+      platform: TargetPlatform.linux,
+      autostart: autostart,
+      tray: tray,
+      trayHostProbe: () async => false,
+      saveSession: session.save,
+    );
+
+    await shell.start();
+
+    final saved = session.engine.snapshot(clock.now()).settings;
+    expect(saved.minimizeToTray, isFalse);
+    expect(saved.launchAtStartup, isTrue);
+    expect(store.writes, 1);
+    final persisted = PersistedDocument.fromJsonString(store.document!);
+    expect(persisted.settings.minimizeToTray, isFalse);
+    expect(persisted.settings.launchAtStartup, isTrue);
+    expect(tray.icons, isEmpty);
+    expect(windowCalls, isEmpty);
+    expect(autostart.calls, [true]);
+  });
+
+  test('Linux с хостом трея выключает strictMode, но сохраняет '
+      'minimizeToTray', () async {
+    engine = engineWith(
+      strictMode: true,
+      minimizeToTray: true,
+      launchAtStartup: true,
+    );
+    final autostart = FakeAutostart(events: events);
+    final tray = FakeTray(events: events);
+    var saves = 0;
+    final shell = DesktopShell(
+      engine: engine,
+      clock: clock,
+      platform: TargetPlatform.linux,
+      autostart: autostart,
+      tray: tray,
+      trayHostProbe: () async => true,
+      saveSession: () async => saves++,
+    );
+
+    await shell.start();
+
+    final saved = engine.snapshot(clock.now()).settings;
+    expect(saved.strictMode, isFalse);
+    expect(saved.minimizeToTray, isTrue);
+    expect(saves, 1);
+    expect(shell.closeToTray, isTrue);
+    expect(tray.icons, ['assets/tray_icon.png']);
+    expect(autostart.calls, [true]);
+  });
+
+  test('ошибка инициализации трея выключает сохранённый minimizeToTray', () async {
+    engine = engineWith(minimizeToTray: true, launchAtStartup: true);
+    final autostart = FakeAutostart(events: events);
+    final tray = FakeTray(events: events)
+      ..iconFailure = StateError('icon not found');
+    var saves = 0;
+    final shell = DesktopShell(
+      engine: engine,
+      clock: clock,
+      platform: TargetPlatform.linux,
+      autostart: autostart,
+      tray: tray,
+      trayHostProbe: () async => true,
+      saveSession: () async => saves++,
+    );
+
+    await shell.start();
+
+    expect(shell.trayAvailable, isFalse);
+    expect(engine.snapshot(clock.now()).settings.minimizeToTray, isFalse);
+    expect(saves, 1);
+    expect(autostart.calls, [true]);
+  });
+
+  test('Windows start не трогает strictMode и minimizeToTray и не сохраняет '
+      'сессию', () async {
+    engine = engineWith(
+      strictMode: true,
+      minimizeToTray: true,
+      launchAtStartup: true,
+    );
+    var saves = 0;
+    final shell = DesktopShell(
+      engine: engine,
+      clock: clock,
+      platform: TargetPlatform.windows,
+      autostart: FakeAutostart(events: events),
+      tray: FakeTray(events: events),
+      trayHostProbe: () async => false,
+      saveSession: () async => saves++,
+    );
+
+    await shell.start();
+
+    final saved = engine.snapshot(clock.now()).settings;
+    expect(saved.strictMode, isTrue);
+    expect(saved.minimizeToTray, isTrue);
+    expect(saves, 0);
+    expect(shell.closeToTray, isTrue);
+  });
+
+  test('Linux setHold не отправляет удержание окна', () async {
+    final shell = buildShell(trayHostProbe: () async => true);
+    await shell.start();
+    windowCalls.clear();
+
+    await shell.setHold(true);
+    await shell.setHold(false);
+
+    expect(windowCalls, isEmpty);
   });
 
   test('Linux без хоста трея: трей не поднимается, закрытие не '

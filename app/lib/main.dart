@@ -39,11 +39,14 @@ Future<void> main() async {
   final clock = MonotonicClock();
   // Трей на Windows и Linux: окно можно свернуть, а ритм и напоминания
   // продолжатся. Автозапуск выбирается по платформе: реестр Windows или XDG
-  // autostart Linux.
+  // autostart Linux. На Linux оболочка при старте выключает недоступные
+  // настройки (строгий режим и сворачивание в трей без хоста) и сохраняет
+  // сессию.
   final desktop = DesktopShell(
     engine: session.engine,
     clock: clock,
     autostart: defaultAutostart(),
+    saveSession: session.save,
   );
   await desktop.start();
   // Выход из меню трея: снять напоминания, сохранить день и завершить процесс.
