@@ -12,41 +12,41 @@
 
 **Blocked by:** нет.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Раннер
 
-- [ ] В `app/` выполнен `flutter create --platforms=linux .`; каталог
+- [x] В `app/` выполнен `flutter create --platforms=linux .`; каталог
       `app/linux/` добавлен в репозиторий (CMakeLists, runner, flutter-обвязка),
       ephemeral-файлы исключены через `app/linux/.gitignore` по образцу
       `app/windows/.gitignore`.
-- [ ] Идентификатор приложения — `com.cugap.work_rest_time_balancer`, имя
+- [x] Идентификатор приложения — `com.cugap.work_rest_time_balancer`, имя
       бинарника и заголовок окна — `work_rest_time_balancer`, как на Windows.
-- [ ] В раннере (`app/linux/runner/my_application.cc` или соседние файлы)
+- [x] В раннере (`app/linux/runner/my_application.cc` или соседние файлы)
       зарегистрирован method channel `work_rest/desktop` с
       `StandardMethodCodec`; регистрация происходит до запуска Dart-кода.
 
 ## Канал `work_rest/desktop`
 
-- [ ] `setCloseToTray(bool)`: запоминает флаг перехвата закрытия и отвечает
+- [x] `setCloseToTray(bool)`: запоминает флаг перехвата закрытия и отвечает
       `Success`.
-- [ ] `showWindow`: показывает окно, деиконизирует его при необходимости и
+- [x] `showWindow`: показывает окно, деиконизирует его при необходимости и
       вызывает `gtk_window_present`; отвечает `Success`. Гарантии фокуса на
       Wayland не обещаются.
-- [ ] `markUserOpened`: успешный no-op (`Success`).
-- [ ] Остальные методы получают `NotImplemented`.
-- [ ] Когда перехват закрытия включён, обработчик `delete-event` прячет окно
+- [x] `markUserOpened`: успешный no-op (`Success`).
+- [x] Остальные методы получают `NotImplemented`.
+- [x] Когда перехват закрытия включён, обработчик `delete-event` прячет окно
       (`gtk_widget_hide`) и возвращает `TRUE`; когда выключен — закрытие
       работает штатно, как в шаблоне Flutter.
-- [ ] Повторные вызовы `setCloseToTray` с тем же значением идемпотентны.
+- [x] Повторные вызовы `setCloseToTray` с тем же значением идемпотентны.
 
 ## Проверка
 
 - [ ] C++/GTK-код компилируется: `flutter build linux --release` на
       Linux-хосте (или в Linux-контейнере) собирает bundle без ошибок и
       предупреждений, ломающих сборку.
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
-- [ ] Поведение прятанья и показа окна вручную проверяется в тикете 08 на
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] Поведение прятанья и показа окна вручную проверяется в тикете 08 на
       реальном Linux-десктопе.
 
 ## Comments
@@ -58,3 +58,20 @@
   вызовы из Dart на Linux не делаются.
 - Нативная часть юнит-тестами Flutter не покрывается; её проверяют сборка
   Linux-раннера в CI и ручной чек-лист.
+- 2026-12-16: реализовано. `app/linux/` сгенерирован `flutter create
+  --platforms=linux .` (CMakeLists, раннер, flutter-обвязка, сгенерированные
+  файлы плагинов; `flutter/ephemeral/` в `.gitignore`); в `.metadata` добавлена
+  Linux-платформа, `analysis_options.yaml` исключает `linux/**`. В
+  `my_application.cc` зарегистрирован канал `work_rest/desktop` со
+  `StandardMethodCodec` до `realize` (там стартует движок): `setCloseToTray`
+  запоминает флаг, `showWindow` показывает/деиконизирует и вызывает
+  `gtk_window_present`, `markUserOpened` — успешный no-op, остальные методы
+  получают `NotImplemented`. Обработчик `delete-event` подключён до обработчика
+  FlView: при включённом флаге прячет окно через `gtk_widget_hide` и возвращает
+  `TRUE`, иначе возвращает `FALSE` и закрытие идёт штатным путём шаблона.
+  Проверка: `.\check.ps1` — `core: OK`, `app: OK`. Сборка `flutter build linux
+  --release` локально не запускалась: хост Windows не компилирует Linux C++;
+  C++/GTK-код сверен с заголовками Flutter Linux embedding 3.47.9 и шаблоном
+  раннера, сборка будет проверена job `build-linux` (тикет 05) и вручную в
+  тикете 08. `flutter pub get` под установленный Flutter 3.47.9 обновил
+  `app/pubspec.lock` (`test_api` 0.7.12, удалён устаревший `listen`).
