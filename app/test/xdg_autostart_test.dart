@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
+import 'package:work_rest_time_balancer/src/desktop/autostart.dart';
 
 void main() {
   late Directory tempDir;
@@ -180,6 +180,35 @@ void main() {
         ].join(Platform.pathSeparator),
       ).exists(),
       isTrue,
+    );
+  });
+
+  test('явный каталог важнее окружения', () async {
+    final autostart = XdgAutostart(
+      executable: '/usr/bin/work_rest_time_balancer',
+      environment: {'XDG_CONFIG_HOME': path(['ignored'])},
+      directory: path(['explicit', 'autostart']),
+    );
+
+    expect(await autostart.setEnabled(true), isTrue);
+    expect(
+      await File(
+        [
+          tempDir.path,
+          'explicit',
+          'autostart',
+          XdgAutostart.fileName,
+        ].join(Platform.pathSeparator),
+      ).exists(),
+      isTrue,
+    );
+    expect(
+      await File(
+        [tempDir.path, 'ignored', 'autostart', XdgAutostart.fileName].join(
+          Platform.pathSeparator,
+        ),
+      ).exists(),
+      isFalse,
     );
   });
 }

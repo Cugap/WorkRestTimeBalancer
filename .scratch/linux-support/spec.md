@@ -288,3 +288,32 @@
   ADR-0003 обновлена. Реализация не начата; тикеты 01–08 готовы.
 - Версия 1.3.0 выбрана по образцу прошлых фич (1.1.0, 1.2.0); при желании
   владелец может изменить её в тикете 06.
+- 2026-12-16: проход по итогам ревью Linux-ветки. Исправлено: в
+  `LinuxRestNotificationPlatform.schedule` прежний таймер того же номера
+  снимается до ранних возвратов (прошедшее время или неготовая платформа),
+  обёртки ошибок плагина сведены к одной, мёртвая ветка `keepId` в
+  `clearPreviousRun` убрана с пояснением. `ReminderPermissionsSection` опирается
+  только на `status.onlyWhileRunning` и при `true` скрывает все Android-блоки и
+  кнопки; OEM-подсказка вынесена в явный признак
+  `ReminderStatus.oemBackgroundHint`; диагностика при `onlyWhileRunning`
+  показывает честную строку вместо «Точные
+  будильники: есть». Возможности вместо платформенных проверок:
+  `DesktopPreferences` получил `trayNeedsStatusNotifierHost`, `SettingsScreen`
+  больше не смотрит на `defaultTargetPlatform` и не выводит Linux из отсутствия
+  строгого режима, `_strictModeSupported` берётся из `supportsStrictMode`.
+  `XdgAutostart` вынесен в `autostart.dart`, проверка D-Bus — в
+  `tray_host_probe.dart`, `TrayPort`/`PlatformTray` — в `tray_port.dart`;
+  конструктор `XdgAutostart` упрощён до `executable`/`environment`/`directory`,
+  чтобы явное окружение не перебивалось окружением процесса; синхронизация
+  автозапуска в старте Windows и Linux вынесена в `_syncAutostart`. На Windows
+  сбой инициализации трея делает `trayAvailable` ложным, убирает частично
+  поднятый трей и откатывает перехват закрытия; обычный порядок и поведение
+  Windows не менялись, а откат `_closeToTray` при сбое канала `setCloseToTray`
+  ограничен Linux. На экране настроек уведомления импорта отделены от ошибок
+  (`settings-desktop-notice` без красного цвета, ошибки —
+  `settings-desktop-error`), повторное применение настроек ядра при импорте
+  вынесено в `_updateSettings`. Изменения `app/pubspec.lock` (`test_api` 0.7.12,
+  удалён `listen`) обязательны для Flutter 3.47.9: `flutter_test` жёстко
+  фиксирует `test_api: 0.7.12`, и возврат lock из `main` снова переписывается
+  `flutter pub get`. Добавлены и обновлены тесты на все случаи; `.\check.ps1` —
+  `core: OK`, `app: OK`.

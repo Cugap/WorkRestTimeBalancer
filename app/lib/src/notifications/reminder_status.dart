@@ -47,6 +47,7 @@ final class ReminderStatus {
     this.fullScreenIntent = FullScreenIntentPermission.unknown,
     this.batteryOptimizationsIgnored,
     this.onlyWhileRunning = false,
+    this.oemBackgroundHint = false,
   });
 
   /// Разрешены точные будильники: напоминание приходит в назначенную минуту.
@@ -69,6 +70,11 @@ final class ReminderStatus {
   /// Windows, где напоминания планирует система.
   final bool onlyWhileRunning;
 
+  /// Показывать подсказку про автозапуск, фоновую активность и показ на
+  /// экране блокировки в прошивках Android (realme, Xiaomi и другие). На
+  /// Windows и Linux таких настроек прошивки нет, поэтому по умолчанию false.
+  final bool oemBackgroundHint;
+
   @override
   bool operator ==(Object other) =>
       other is ReminderStatus &&
@@ -76,7 +82,8 @@ final class ReminderStatus {
       other.notificationsAllowed == notificationsAllowed &&
       other.fullScreenIntent == fullScreenIntent &&
       other.batteryOptimizationsIgnored == batteryOptimizationsIgnored &&
-      other.onlyWhileRunning == onlyWhileRunning;
+      other.onlyWhileRunning == onlyWhileRunning &&
+      other.oemBackgroundHint == oemBackgroundHint;
 
   @override
   int get hashCode => Object.hash(
@@ -85,6 +92,7 @@ final class ReminderStatus {
     fullScreenIntent,
     batteryOptimizationsIgnored,
     onlyWhileRunning,
+    oemBackgroundHint,
   );
 
   @override
@@ -92,7 +100,8 @@ final class ReminderStatus {
       'ReminderStatus(exact: $exactAlarms, allowed: $notificationsAllowed, '
       'fullScreenIntent: $fullScreenIntent, '
       'batteryOptimizationsIgnored: $batteryOptimizationsIgnored, '
-      'onlyWhileRunning: $onlyWhileRunning)';
+      'onlyWhileRunning: $onlyWhileRunning, '
+      'oemBackgroundHint: $oemBackgroundHint)';
 }
 
 /// Источник состояния разрешений напоминаний. Экран настроек читает его и

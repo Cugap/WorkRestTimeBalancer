@@ -6,341 +6,20 @@
 // ignore_for_file: deprecated_member_use
 
 import 'dart:async';
-import 'dart:io';
 
-import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 // Трей на классическом API пакета: приложению нужен значок с пунктами меню,
 // а новые nativeapi-биндинги строят меню собственными билдерами.
 import 'package:tray_manager/legacy.dart';
-// Триггер меню: плагин включает его только на Linux, поэтому на Windows правый
-// клик по значку по умолчанию ничего не показывает.
-import 'package:tray_manager/tray_manager.dart' show ContextMenuTrigger;
-import 'package:win32_registry/win32_registry.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
 import '../clock.dart';
 import '../window_activation.dart';
+import 'autostart.dart';
 import 'strict_hold.dart';
-
-/// Автозапуск вместе с системой. Ядро хранит только настройку, а запись в
-/// систему делает этот порт: правила ритма и экраны о реестре не знают.
-abstract interface class AutostartPort {
-  Future<bool> isEnabled();
-  Future<bool> setEnabled(bool enabled);
-}
-
-/// Автозапуск через ключ Run текущего пользователя: права администратора не
-/// нужны, а запись действует только для этого пользователя (ADR-0005).
-final class RegistryAutostart implements AutostartPort {
-  RegistryAutostart({String? executable})
-    : _executable = executable ?? Platform.resolvedExecutable;
-
-  /// Ключ автозапуска текущего пользователя.
-  static const String runKeyPath =
-      r'Software\Microsoft\Windows\CurrentVersion\Run';
-
-  /// Имя значения в ключе автозапуска.
-  static const String valueName = 'WorkRestTimeBalancer';
-
-  final String _executable;
-
-  @override
-  Future<bool> isEnabled() async {
-    if (!Platform.isWindows) {
-      return false;
-    }
-    try {
-      final key = CURRENT_USER.open(runKeyPath);
-      try {
-        return key.getString(valueName) != null;
-      } finally {
-        key.close();
-      }
-    } on Object catch (error) {
-      debugPrint('autostart: cannot read: $error');
-      return false;
-    }
-  }
-
-  @override
-  Future<bool> setEnabled(bool enabled) async {
-    if (!Platform.isWindows) {
-      return false;
-    }
-    try {
-      final key = CURRENT_USER.create(runKeyPath);
-      try {
-        if (enabled) {
-          // Кавычки нужны, если в пути есть пробелы.
-          key.setValue(valueName, RegistryValue.string('"$_executable"'));
-        } else if (key.getString(valueName) != null) {
-          key.removeValue(valueName);
-        }
-      } finally {
-        key.close();
-      }
-      // Честный ответ: проверяем, что запись действительно применилась.
-      return await isEnabled() == enabled;
-    } on Object catch (error) {
-      debugPrint('autostart: cannot write: $error');
-      return false;
-    }
-  }
-}
-
-/// Автозапуск Linux через XDG autostart: файл `.desktop` в
-/// `$XDG_CONFIG_HOME/autostart`, а без него — в `$HOME/.config/autostart`.
-///
-/// По умолчанию используется абсолютный путь к текущему исполняемому файлу;
-/// окружение и каталог можно подменить в тестах.
-final class XdgAutostart implements AutostartPort {
-  XdgAutostart({
-    String? executable,
-    Map<String, String>? environment,
-    String? directory,
-    String? home,
-    String? configHome,
-  }) : this._(
-         executable ?? Platform.resolvedExecutable,
-         environment,
-         directory,
-         home,
-         configHome,
-       );
-
-  XdgAutostart._(
-    this._executable,
-    this._environment,
-    this._directory,
-    this._home,
-    this._configHome,
-  );
-
-  /// Имя файла автозапуска в каталоге `autostart`.
-  static const String fileName = 'work-rest-time-balancer.desktop';
-
-  final String _executable;
-  final Map<String, String>? _environment;
-  final String? _directory;
-  final String? _home;
-  final String? _configHome;
-
-  /// Каталог автозапуска или null, если ни `XDG_CONFIG_HOME`, ни `HOME` не
-  /// заданы: тогда автозапуск включить некуда.
-  Directory? get _autostartDirectory {
-    final directory = _directory;
-    if (directory != null) {
-      return Directory(directory);
-    }
-    final environment = _environment ?? Platform.environment;
-    final configHome = _configHome ?? environment['XDG_CONFIG_HOME'];
-    if (configHome != null && configHome.isNotEmpty) {
-      return Directory(_joinPath(configHome, ['autostart']));
-    }
-    final home = _home ?? environment['HOME'];
-    if (home != null && home.isNotEmpty) {
-      return Directory(_joinPath(home, ['.config', 'autostart']));
-    }
-    return null;
-  }
-
-  File? get _file {
-    final directory = _autostartDirectory;
-    if (directory == null) {
-      return null;
-    }
-    return File(_joinPath(directory.path, [fileName]));
-  }
-
-  @override
-  Future<bool> isEnabled() async {
-    final file = _file;
-    if (file == null) {
-      return false;
-    }
-    try {
-      return await file.exists();
-    } on Object catch (error) {
-      debugPrint('autostart: cannot read: $error');
-      return false;
-    }
-  }
-
-  @override
-  Future<bool> setEnabled(bool enabled) async {
-    final file = _file;
-    if (file == null) {
-      return false;
-    }
-    try {
-      if (enabled) {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(_desktopEntry(), flush: true);
-      } else if (await file.exists()) {
-        await file.delete();
-      }
-    } on Object catch (error) {
-      debugPrint('autostart: cannot write: $error');
-      return false;
-    }
-    // Честный ответ: проверяем, что файл действительно появился или исчез.
-    return await isEnabled() == enabled;
-  }
-
-  /// Содержимое файла автозапуска. Окно при входе в систему показывается как
-  /// обычное видимое: никаких аргументов, прячущих его в трей, нет.
-  String _desktopEntry() {
-    return '[Desktop Entry]\n'
-        'Type=Application\n'
-        'Name=WorkRestTimeBalancer\n'
-        'Exec=${_execArgument(_executable)}\n'
-        'Terminal=false\n'
-        'X-GNOME-Autostart-enabled=true\n';
-  }
-
-  /// Аргумент `Exec` в кавычках по правилам Desktop Entry: спецсимволы
-  /// экранируются сначала для quoting в Exec, затем общим правилом строк
-  /// Desktop Entry (обратный слэш удваивается).
-  static String _execArgument(String executable) {
-    final escaped = StringBuffer();
-    for (final rune in executable.runes) {
-      final char = String.fromCharCode(rune);
-      if (char == '"' || char == '`' || char == r'$' || char == r'\') {
-        escaped.write(r'\');
-        escaped.write(char);
-      } else if (char == '%') {
-        // Полевые коды вида %f не должны появляться из пути.
-        escaped.write('%%');
-      } else {
-        escaped.write(char);
-      }
-    }
-    final quoted = '"$escaped"';
-    final out = StringBuffer();
-    for (final rune in quoted.runes) {
-      final char = String.fromCharCode(rune);
-      switch (char) {
-        case r'\':
-          out.write(r'\\');
-        case '\n':
-          out.write(r'\n');
-        case '\t':
-          out.write(r'\t');
-        case '\r':
-          out.write(r'\r');
-        default:
-          out.write(char);
-      }
-    }
-    return out.toString();
-  }
-
-  static String _joinPath(String base, List<String> parts) {
-    var result = base;
-    for (final part in parts) {
-      if (result.endsWith('/') || result.endsWith(r'\')) {
-        result = '$result$part';
-      } else {
-        result = '$result${Platform.pathSeparator}$part';
-      }
-    }
-    return result;
-  }
-}
-
-/// Платформенный автозапуск по умолчанию: XDG на Linux, реестр на Windows.
-AutostartPort defaultAutostart([TargetPlatform? platform]) {
-  final target = platform ?? defaultTargetPlatform;
-  return target == TargetPlatform.linux
-      ? XdgAutostart()
-      : RegistryAutostart();
-}
-
-/// Имя хоста StatusNotifierItem в сессионном D-Bus.
-const String statusNotifierWatcherName = 'org.kde.StatusNotifierWatcher';
-
-/// Сколько ждать ответа проверки хоста трея: недоступный D-Bus не должен
-/// задерживать старт приложения.
-const Duration trayHostCheckTimeout = Duration(seconds: 2);
-
-/// Проверка доступности хоста трея. Возвращает false при любой ошибке,
-/// отказе или таймауте.
-typedef TrayHostProbe = Future<bool> Function();
-
-/// Проверка хоста трея в сессионном D-Bus: без
-/// `org.kde.StatusNotifierWatcher` иконка StatusNotifierItem не появится ни в
-/// одной панели.
-Future<bool> defaultTrayHostProbe() async {
-  DBusClient? client;
-  try {
-    client = DBusClient.session();
-    final result = await client
-        .callMethod(
-          destination: 'org.freedesktop.DBus',
-          path: DBusObjectPath('/org/freedesktop/DBus'),
-          interface: 'org.freedesktop.DBus',
-          name: 'NameHasOwner',
-          values: const [DBusString(statusNotifierWatcherName)],
-          replySignature: DBusSignature.boolean,
-        )
-        .timeout(trayHostCheckTimeout);
-    final values = result.returnValues;
-    return values.isNotEmpty && values.first.asBoolean();
-  } on Object catch (error) {
-    debugPrint('desktop: tray host check failed: $error');
-    return false;
-  } finally {
-    try {
-      await client?.close();
-    } on Object catch (error) {
-      debugPrint('desktop: cannot close tray host check: $error');
-    }
-  }
-}
-
-/// Операции трея, которые нужны оболочке. Порт отделён, чтобы тесты
-/// проверяли оболочку без настоящего значка и хоста StatusNotifier.
-abstract interface class TrayPort {
-  Future<void> setIcon(String iconPath);
-  Future<void> setToolTip(String toolTip);
-  Future<void> setContextMenu(Menu menu);
-  void addListener(TrayListener listener);
-  void removeListener(TrayListener listener);
-  Future<void> destroy();
-}
-
-/// Настоящий трей через `tray_manager` (StatusNotifierItem на Linux).
-final class PlatformTray implements TrayPort {
-  const PlatformTray();
-
-  @override
-  Future<void> setIcon(String iconPath) => trayManager.setIcon(iconPath);
-
-  @override
-  Future<void> setToolTip(String toolTip) => trayManager.setToolTip(toolTip);
-
-  @override
-  Future<void> setContextMenu(Menu menu) async {
-    await trayManager.setContextMenu(menu);
-    // Меню открывается правым кликом по значку. Плагин выставляет этот триггер
-    // только на Linux; на Windows по умолчанию меню не показывается вовсе.
-    trayManager.trayIcon?.setContextMenuTrigger(
-      ContextMenuTrigger.rightClicked,
-    );
-  }
-
-  @override
-  void addListener(TrayListener listener) => trayManager.addListener(listener);
-
-  @override
-  void removeListener(TrayListener listener) =>
-      trayManager.removeListener(listener);
-
-  @override
-  Future<void> destroy() => trayManager.destroy();
-}
+import 'tray_host_probe.dart';
+import 'tray_port.dart';
 
 /// Возможности оболочки, нужные экрану настроек. Порт отделён, чтобы экран
 /// проверялся без трея и автозапуска.
@@ -348,7 +27,8 @@ final class PlatformTray implements TrayPort {
 /// Оболочка есть на Windows и Linux, а признаки говорят о возможностях
 /// платформы, а не о её имени: `isSupported` — есть ли десктопные интеграции
 /// вообще, `supportsStrictMode` — есть ли удержание окна строгого режима,
-/// `trayAvailable` — доступен ли трей сейчас.
+/// `trayAvailable` — доступен ли трей сейчас, `trayNeedsStatusNotifierHost` —
+/// зависит ли трей от внешнего хоста StatusNotifierItem (Linux).
 abstract interface class DesktopPreferences {
   /// Десктопные интеграции доступны: Windows и Linux.
   bool get isSupported;
@@ -356,8 +36,13 @@ abstract interface class DesktopPreferences {
   /// Строгий режим с удержанием окна доступен: только Windows.
   bool get supportsStrictMode;
 
-  /// Трей доступен сейчас: на Windows всегда, на Linux — по проверке хоста.
+  /// Трей доступен сейчас: на Windows всегда, если запуск не сорвался, на
+  /// Linux — по проверке хоста.
   bool get trayAvailable;
+
+  /// Трею нужен внешний хост StatusNotifierItem (Linux). На Windows трей
+  /// встроен в систему и такого хоста не требует.
+  bool get trayNeedsStatusNotifierHost;
 
   /// Закрытие окна сворачивает приложение в трей.
   Future<bool> setCloseToTray(bool enabled);
@@ -426,6 +111,7 @@ final class DesktopShell
   bool _started = false;
   bool _trayAvailable = false;
   bool _trayStarted = false;
+  bool _trayUnavailable = false;
 
   TargetPlatform get _targetPlatform => _platform ?? defaultTargetPlatform;
 
@@ -439,7 +125,13 @@ final class DesktopShell
 
   @override
   bool get trayAvailable =>
-      _targetPlatform == TargetPlatform.windows ? true : _trayAvailable;
+      _targetPlatform == TargetPlatform.windows
+      ? !_trayUnavailable
+      : _trayAvailable;
+
+  @override
+  bool get trayNeedsStatusNotifierHost =>
+      _targetPlatform == TargetPlatform.linux;
 
   /// Значок трея: на Linux PNG (загрузчик изображений не обещает `.ico`), на
   /// Windows прежний ICO.
@@ -476,8 +168,11 @@ final class DesktopShell
     await _startWindows(settings);
   }
 
-  /// Старт на Windows: прежний порядок и прежнее поведение.
+  /// Старт на Windows: прежний порядок и прежнее поведение. Если трей не
+  /// поднялся, перехват закрытия выключается: спрятанное окно нечем было бы
+  /// вернуть без значка.
   Future<void> _startWindows(RhythmSettings settings) async {
+    _trayUnavailable = false;
     // Действующий строгий режим требует работающего процесса: окно должно
     // сворачиваться в трей. Рассогласованная сохранённая пара (импорт или
     // старый документ) не должна оставить строгий режим без сворачивания,
@@ -492,12 +187,23 @@ final class DesktopShell
 
     // Автозапуск приводится к настройке при каждом старте: так реестр
     // восстанавливается, даже если запись потерялась.
-    await _attempt(
-      'autostart',
-      () => autostart.setEnabled(settings.launchAtStartup),
-    );
+    await _syncAutostart(settings);
 
-    await _attempt('tray', _startTray);
+    final trayStarted = await _attempt('tray', _startTray);
+    if (trayStarted) {
+      return;
+    }
+    _trayUnavailable = true;
+    // Значок мог успеть появиться до ошибки меню или подписки: убираем
+    // частично поднятый трей, чтобы не оставить висящий значок.
+    await _attempt('tray cleanup', _tray.destroy);
+    if (_closeToTray) {
+      await _attempt(
+        'close',
+        () => _windowChannel.invokeMethod<void>('setCloseToTray', false),
+      );
+      _closeToTray = false;
+    }
   }
 
   /// Старт на Linux: сначала проверяется хост StatusNotifierItem. Без него
@@ -507,10 +213,7 @@ final class DesktopShell
   Future<void> _startLinux(RhythmSettings settings) async {
     _trayAvailable = await _checkTrayHost();
     settings = await _disableUnavailableSettings(settings);
-    await _attempt(
-      'autostart',
-      () => autostart.setEnabled(settings.launchAtStartup),
-    );
+    await _syncAutostart(settings);
     if (!_trayAvailable) {
       return;
     }
@@ -533,6 +236,13 @@ final class DesktopShell
     );
     _closeToTray = desired && applied;
   }
+
+  /// Привести системный автозапуск к настройке ядра. Одинаково для Windows и
+  /// Linux: ошибка автозапуска логируется и не срывает остальные шаги старта.
+  Future<bool> _syncAutostart(RhythmSettings settings) => _attempt(
+    'autostart',
+    () => autostart.setEnabled(settings.launchAtStartup),
+  );
 
   /// Выключить в ядре настройки, недоступные платформе сейчас: строгий режим
   /// без удержания окна и сворачивание в трей без хоста. Ядро о платформах не
@@ -674,7 +384,9 @@ final class DesktopShell
     _closeToTray = enabled;
     // Решение принимает раннер: он перехватывает закрытие окна.
     final applied = await _invokeWindowMethod<void>('setCloseToTray', enabled);
-    if (!applied) {
+    // На Windows прежнее поведение при сбое канала не меняем. На Linux
+    // откатываем флаг, чтобы состояние оболочки не расходилось с раннером.
+    if (!applied && _targetPlatform == TargetPlatform.linux) {
       _closeToTray = previous;
     }
     return applied;
@@ -754,6 +466,9 @@ final class DesktopShell
       }
       _trayStarted = false;
       _trayAvailable = false;
+      if (_targetPlatform == TargetPlatform.windows) {
+        _trayUnavailable = true;
+      }
     }
     _started = false;
   }

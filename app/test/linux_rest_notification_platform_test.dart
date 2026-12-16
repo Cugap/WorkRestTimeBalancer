@@ -116,6 +116,63 @@ void main() {
       expect(plugin.shown, isEmpty);
     });
 
+    test('прошедшее время снимает прежний таймер того же номера', () async {
+      final (:plugin, :timers, :platform, :clock) = await _createPlatform();
+      await platform.schedule(
+        id: 7,
+        title: 'Пора отдохнуть',
+        body: 'первое',
+        at: DateTime(2026, 3, 4, 9, 25),
+        details: const NotificationDetails(linux: LinuxNotificationDetails()),
+        payload: 'rest:offer',
+      );
+      clock.advance(const Duration(minutes: 30));
+
+      final result = await platform.schedule(
+        id: 7,
+        title: 'Пора отдохнуть',
+        body: 'второе',
+        at: DateTime(2026, 3, 4, 9, 25),
+        details: const NotificationDetails(linux: LinuxNotificationDetails()),
+        payload: 'rest:offer',
+      );
+
+      expect(result, isNull);
+      expect(platform.scheduledReminders, isEmpty);
+      expect(timers.timers.single.isActive, isFalse);
+      timers.timers.single.fire();
+      await settle();
+      expect(plugin.shown, isEmpty);
+    });
+
+    test('неготовая платформа снимает прежний таймер того же номера', () async {
+      final (:plugin, :timers, :platform, clock: _) = await _createPlatform();
+      await platform.schedule(
+        id: 9,
+        title: 'Пора отдохнуть',
+        body: 'первое',
+        at: DateTime(2026, 3, 4, 9, 25),
+        details: const NotificationDetails(linux: LinuxNotificationDetails()),
+        payload: 'rest:offer',
+      );
+      plugin.initializeFailure = Exception('D-Bus unavailable');
+      await platform.initialize(onOpen: () {});
+      expect(platform.isReady, isFalse);
+
+      final result = await platform.schedule(
+        id: 9,
+        title: 'Пора отдохнуть',
+        body: 'второе',
+        at: DateTime(2026, 3, 4, 9, 30),
+        details: const NotificationDetails(linux: LinuxNotificationDetails()),
+        payload: 'rest:offer',
+      );
+
+      expect(result, isNull);
+      expect(platform.scheduledReminders, isEmpty);
+      expect(timers.timers.single.isActive, isFalse);
+    });
+
     test('повторное планирование заменяет таймер', () async {
       final (:plugin, :timers, :platform, clock: _) = await _createPlatform();
 

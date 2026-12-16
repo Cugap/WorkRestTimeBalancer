@@ -358,10 +358,11 @@ final class PluginRestNotificationPlatform implements RestNotificationPlatform {
         notificationsAllowed: await android.areNotificationsEnabled() ?? true,
         fullScreenIntent: await _readFullScreenIntent(),
         batteryOptimizationsIgnored: await _readBatteryOptimizationsIgnored(),
+        oemBackgroundHint: true,
       );
     }
-    // На других платформах понятия полноэкранных уведомлений нет: unknown
-    // означает «состояние неизвестно», а не «разрешено».
+    // На других платформах понятия полноэкранных уведомлений и настроек
+    // прошивки нет: unknown означает «состояние неизвестно», а не «разрешено».
     return const ReminderStatus(exactAlarms: true, notificationsAllowed: true);
   }
 

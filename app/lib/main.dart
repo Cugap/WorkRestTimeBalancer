@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:work_rest_core/work_rest_core.dart';
 
 import 'src/clock.dart';
+import 'src/desktop/autostart.dart';
 import 'src/desktop/desktop_shell.dart';
 import 'src/desktop/strict_hold.dart';
 import 'src/diagnostics/diagnostics_controller.dart';
