@@ -52,7 +52,7 @@ class WorkDayScreen extends StatefulWidget {
   /// как есть. Null — платформа без напоминаний.
   final ReminderStatusSource? reminderStatus;
 
-  /// Возможности Windows: трей и автозапуск. Null — платформа без них.
+  /// Возможности оболочки: трей и автозапуск. Null — платформа без них.
   final DesktopPreferences? desktop;
 
   /// Платформа удерживает окно на строгом отдыхе (Windows). Тогда экран,
