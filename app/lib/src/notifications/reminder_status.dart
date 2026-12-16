@@ -46,6 +46,7 @@ final class ReminderStatus {
     required this.notificationsAllowed,
     this.fullScreenIntent = FullScreenIntentPermission.unknown,
     this.batteryOptimizationsIgnored,
+    this.onlyWhileRunning = false,
   });
 
   /// Разрешены точные будильники: напоминание приходит в назначенную минуту.
@@ -63,13 +64,19 @@ final class ReminderStatus {
   /// может заморозить фоновый процесс, и строгий отдых не начнётся сам.
   final bool? batteryOptimizationsIgnored;
 
+  /// Напоминания приходят, только пока приложение запущено: после выхода
+  /// приложения система их не разбудит. По умолчанию false — как на Android и
+  /// Windows, где напоминания планирует система.
+  final bool onlyWhileRunning;
+
   @override
   bool operator ==(Object other) =>
       other is ReminderStatus &&
       other.exactAlarms == exactAlarms &&
       other.notificationsAllowed == notificationsAllowed &&
       other.fullScreenIntent == fullScreenIntent &&
-      other.batteryOptimizationsIgnored == batteryOptimizationsIgnored;
+      other.batteryOptimizationsIgnored == batteryOptimizationsIgnored &&
+      other.onlyWhileRunning == onlyWhileRunning;
 
   @override
   int get hashCode => Object.hash(
@@ -77,13 +84,15 @@ final class ReminderStatus {
     notificationsAllowed,
     fullScreenIntent,
     batteryOptimizationsIgnored,
+    onlyWhileRunning,
   );
 
   @override
   String toString() =>
       'ReminderStatus(exact: $exactAlarms, allowed: $notificationsAllowed, '
       'fullScreenIntent: $fullScreenIntent, '
-      'batteryOptimizationsIgnored: $batteryOptimizationsIgnored)';
+      'batteryOptimizationsIgnored: $batteryOptimizationsIgnored, '
+      'onlyWhileRunning: $onlyWhileRunning)';
 }
 
 /// Источник состояния разрешений напоминаний. Экран настроек читает его и

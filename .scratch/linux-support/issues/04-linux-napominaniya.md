@@ -12,74 +12,74 @@ Specification нет. Без собственного таймера напом�
 
 **Blocked by:** нет.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Платформа напоминаний Linux
 
-- [ ] Добавлена реализация `RestNotificationPlatform` для Linux (например,
+- [x] Добавлена реализация `RestNotificationPlatform` для Linux (например,
       `LinuxRestNotificationPlatform` в `app/lib/src/notifications/`); по
       умолчанию в `RestNotifications` на Linux выбирается она, Android и
       Windows продолжают использовать прежнюю реализацию без изменения
       поведения.
-- [ ] `initialize` на Linux передаёт `LinuxInitializationSettings` (имя
+- [x] `initialize` на Linux передаёт `LinuxInitializationSettings` (имя
       действия по умолчанию — «Открыть») в `InitializationSettings`; ошибка
       `ArgumentError` из-за отсутствия Linux-настроек не возникает; нажатие на
       уведомление вызывает общий `onOpen`.
-- [ ] `launchedFromNotification` / `launchedReminderId` на Linux безопасно
+- [x] `launchedFromNotification` / `launchedReminderId` на Linux безопасно
       возвращают `false` / `null` (запуск приложения из уведомления после
       выхода не поддерживается платформой).
-- [ ] `clearPreviousRun` снимает хвосты прошлого запуска без необработанных
+- [x] `clearPreviousRun` снимает хвосты прошлого запуска без необработанных
       ошибок (в том числе когда плагин не умеет отдавать список показанных).
-- [ ] `schedule`: хранит таймер по номеру напоминания; время в прошлом →
+- [x] `schedule`: хранит таймер по номеру напоминания; время в прошлом →
       `null`; повторный вызов с тем же номером заменяет таймер; по наступлении
       срока таймер удаляется и вызывается `plugin.show` с теми же `id`,
       `title`, `body`, `details`, `payload`; успешное планирование возвращает
       `true`.
-- [ ] `cancel(id)` снимает таймер и вызывает `plugin.cancel(id: id)`;
+- [x] `cancel(id)` снимает таймер и вызывает `plugin.cancel(id: id)`;
       `cancelAll(keepId:)` снимает все таймеры, кроме `keepId`, и не трогает
       уже показанные уведомления (их снимают `cancel`, `dismiss` и очистка при
       запуске), как на других платформах.
-- [ ] Ошибки платформы (D-Bus, отсутствие сервера уведомлений) логируются и не
+- [x] Ошибки платформы (D-Bus, отсутствие сервера уведомлений) логируются и не
       роняют приложение и таймеры.
-- [ ] Запланированные напоминания отражаются в `scheduledReminders` для
+- [x] Запланированные напоминания отражаются в `scheduledReminders` для
       диагностики.
-- [ ] `scheduleTestNotification` из диагностики идёт тем же путём таймеров и
+- [x] `scheduleTestNotification` из диагностики идёт тем же путём таймеров и
       срабатывает через заданную задержку.
 
 ## Детали уведомления и звук
 
-- [ ] `RestNotifications.detailsFor` добавляет `LinuxNotificationDetails`:
+- [x] `RestNotifications.detailsFor` добавляет `LinuxNotificationDetails`:
       при `soundEnabled == true` звучит стандартный звук уведомлений системы;
       при `false` звук подавляется (`suppressSound: true`). Android/Windows
       детали не меняются.
-- [ ] Текст и заголовок уведомления — прежние («Пора отдохнуть», вид отдыха и
+- [x] Текст и заголовок уведомления — прежние («Пора отдохнуть», вид отдыха и
       длительность), payload — `restReminderPayload`.
 
 ## Честный статус в настройках
 
-- [ ] `ReminderStatus` получает признак того, что напоминания приходят только
+- [x] `ReminderStatus` получает признак того, что напоминания приходят только
       при запущенном приложении (по умолчанию — как на Android/Windows); Linux
       возвращает это значение из `readStatus`.
-- [ ] `ReminderPermissionsSection` на Linux показывает вместо «Напоминания
+- [x] `ReminderPermissionsSection` на Linux показывает вместо «Напоминания
       точные: система будит приложение в назначенную минуту» честный текст:
       напоминания приходят, пока приложение запущено; после выхода приложения
       оно не напомнит.
-- [ ] Запросы разрешений Android (точные будильники, полноэкранные
+- [x] Запросы разрешений Android (точные будильники, полноэкранные
       уведомления, оптимизация батареи, OEM-подсказка) на Linux не показываются
       — они не появляются, потому что статус не сообщает о нехватке доступов.
-- [ ] На Android и Windows тексты секции и поведение прежние (проверяется
+- [x] На Android и Windows тексты секции и поведение прежние (проверяется
       тестами).
 
 ## Проверка
 
-- [ ] Юнит-тесты Linux-платформы с фейковым плагином и управляемыми таймерами:
+- [x] Юнит-тесты Linux-платформы с фейковым плагином и управляемыми таймерами:
       показ в срок, отмена по `cancel`/`cancelAll`, сохранение `keepId`,
       замена таймера при повторном планировании, прошедшее время → `null`,
       очистка при запуске, ошибки плагина проглатываются.
-- [ ] Тесты `detailsFor`: Linux-детали и подавление звука по `soundEnabled`.
-- [ ] Виджет-тесты секции разрешений: на Linux — честный текст и нет
+- [x] Тесты `detailsFor`: Linux-детали и подавление звука по `soundEnabled`.
+- [x] Виджет-тесты секции разрешений: на Linux — честный текст и нет
       Android-строк; на Android/Windows — прежние тексты.
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
 
@@ -90,3 +90,23 @@ Specification нет. Без собственного таймера напом�
   других платформах.
 - Показанные уведомления снимаются существующим путём `dismiss`/`cancel`; новые
   действия в уведомлениях не добавляются.
+- 2026-12-16: реализованы Linux-напоминания и честный статус.
+  Добавлена `LinuxRestNotificationPlatform` (файл
+  `app/lib/src/notifications/linux_rest_notification_platform.dart`) с швом
+  `LinuxNotificationPlugin`: `initialize` передаёт `LinuxInitializationSettings`
+  с действием «Открыть» в `InitializationSettings`, `schedule` держит таймеры в
+  памяти по номеру напоминания и показывает уведомление через `plugin.show` в
+  срок, `cancel`/`cancelAll` снимают таймеры с сохранением `keepId` и не трогают
+  показанные уведомления, `clearPreviousRun` очищает хвосты через `cancelAll`.
+  Ошибки плагина (включая D-Bus и отсутствие сервера) логируются и
+  проглатываются; `launchedFromNotification`/`launchedReminderId` возвращают
+  `false`/`null`. В `RestNotifications` платформа выбирается по
+  `defaultTargetPlatform` (Linux — новая, Android/Windows — прежняя);
+  `detailsFor` добавляет `LinuxNotificationDetails` с `suppressSound` по
+  `playSound`. `ReminderStatus` получил признак `onlyWhileRunning`
+  (по умолчанию false), Linux `readStatus` возвращает его; секция разрешений на
+  Linux показывает честный текст о работе напоминаний только при запущенном
+  приложении и не показывает Android-подсказки. Добавлены юнит-тесты Linux
+  платформы с фейковым плагином и управляемыми таймерами/часами, тесты
+  `detailsFor` и виджет-тесты секции для Linux/Android/Windows. Проверка:
+  `.\check.ps1` — `core: OK`, `app: OK`.

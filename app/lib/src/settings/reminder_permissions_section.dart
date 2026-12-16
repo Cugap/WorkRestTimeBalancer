@@ -63,11 +63,18 @@ class ReminderPermissionsSectionState
     if (status == null) {
       return const SizedBox.shrink();
     }
+    // На Linux напоминаний после выхода приложения нет, поэтому обещать
+    // точный системный будильник нечестно.
+    final onlyWhileRunning =
+        status.onlyWhileRunning || defaultTargetPlatform == TargetPlatform.linux;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          status.exactAlarms
+          onlyWhileRunning
+              ? 'Напоминания приходят, пока приложение запущено: после выхода '
+                    'приложения оно не напомнит'
+              : status.exactAlarms
               ? 'Напоминания точные: система будит приложение в назначенную минуту'
               : 'Напоминания неточные: нет разрешения на точные будильники, '
                     'система может задержать их на несколько минут',
@@ -135,7 +142,8 @@ class ReminderPermissionsSectionState
                   ),
           ),
         ],
-        if (defaultTargetPlatform == TargetPlatform.android) ...[
+        if (defaultTargetPlatform == TargetPlatform.android &&
+            !onlyWhileRunning) ...[
           const SizedBox(height: 4),
           Text(
             'На realme, Xiaomi и других прошивках отдельно разрешите автозапуск, '
