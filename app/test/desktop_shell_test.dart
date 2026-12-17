@@ -51,6 +51,10 @@ final class FakeDesktop implements DesktopPreferences {
   bool get supportsStrictMode => supported;
 
   @override
+  bool get strictModeAvailable =>
+      supportsStrictMode && (!trayNeedsStatusNotifierHost || trayAvailable);
+
+  @override
   bool get trayAvailable => supported;
 
   @override

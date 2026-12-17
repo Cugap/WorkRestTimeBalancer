@@ -27,6 +27,7 @@ import 'tray_port.dart';
 /// Оболочка есть на Windows и Linux, а признаки говорят о возможностях
 /// платформы, а не о её имени: `isSupported` — есть ли десктопные интеграции
 /// вообще, `supportsStrictMode` — есть ли удержание окна строгого режима,
+/// `strictModeAvailable` — доступен ли строгий режим сейчас с учётом трея,
 /// `trayAvailable` — доступен ли трей сейчас, `trayNeedsStatusNotifierHost` —
 /// зависит ли трей от внешнего хоста StatusNotifierItem (Linux).
 abstract interface class DesktopPreferences {
@@ -37,6 +38,12 @@ abstract interface class DesktopPreferences {
   /// Это свойство платформы, а не текущая доступность: на Linux режиму ещё
   /// нужен работающий трей.
   bool get supportsStrictMode;
+
+  /// Строгий режим доступен сейчас: платформа его поддерживает, а если трей
+  /// зависит от внешнего хоста StatusNotifierItem (Linux), трей должен
+  /// работать. На Windows отказ трея режим не выключает: попытка включения
+  /// честно покажет ошибку.
+  bool get strictModeAvailable;
 
   /// Трей доступен сейчас: на Windows всегда, если запуск не сорвался, на
   /// Linux — по проверке хоста и успешному подъёму.
@@ -128,16 +135,13 @@ final class DesktopShell
       _targetPlatform == TargetPlatform.linux;
 
   @override
+  bool get strictModeAvailable =>
+      supportsStrictMode && (!trayNeedsStatusNotifierHost || trayAvailable);
+
+  @override
   bool get trayAvailable => _targetPlatform == TargetPlatform.windows
       ? !_trayUnavailable
       : _trayAvailable;
-
-  /// Строгий режим доступен сейчас: платформа его поддерживает, а на Linux
-  /// ещё и работает трей. На Windows отказ трея не выключает режим: попытка
-  /// включения честно покажет ошибку.
-  bool get _strictModeAvailable =>
-      supportsStrictMode &&
-      (_targetPlatform != TargetPlatform.linux || trayAvailable);
 
   @override
   bool get trayNeedsStatusNotifierHost =>
@@ -263,7 +267,7 @@ final class DesktopShell
     RhythmSettings settings,
   ) async {
     final updated = settings.copyWith(
-      strictMode: _strictModeAvailable ? null : false,
+      strictMode: strictModeAvailable ? null : false,
       minimizeToTray: trayAvailable ? null : false,
     );
     if (updated == settings) {
@@ -272,6 +276,11 @@ final class DesktopShell
     final now = clock.now();
     final result = engine.updateSettings(now, updated);
     if (result is! WorkDayCommandAccepted) {
+      // Ядро отклоняет любую кандидатскую настройку, если в действующих
+      // настройках есть нарушение диапазонов (например, из повреждённого
+      // файла), а чинить чужие значения или сбрасывать ритм оболочка не
+      // вправе. Отказ логируется: без изменения ядра или потери ритма
+      // выключить недоступную настройку в таком документе нельзя.
       debugPrint('desktop: cannot disable unavailable settings: $result');
       return settings;
     }
