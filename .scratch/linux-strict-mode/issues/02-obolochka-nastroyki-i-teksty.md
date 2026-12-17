@@ -13,50 +13,50 @@
 
 **Blocked by:** 01 — Linux-раннер умеет `setStrictHold`.
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Возможности и оболочка
 
-- [ ] `DesktopPreferences.supportsStrictMode` / `DesktopShell.supportsStrictMode`
+- [x] `DesktopPreferences.supportsStrictMode` / `DesktopShell.supportsStrictMode`
       возвращают `true` на Windows и Linux; комментарии обновлены (больше не
       «только Windows»).
-- [ ] `DesktopShell.setHold` на Linux вызывает `setStrictHold`; ошибки канала
+- [x] `DesktopShell.setHold` на Linux вызывает `setStrictHold`; ошибки канала
       по-прежнему логируются и не срывают отдых.
-- [ ] `DesktopShell._startLinux`: при отсутствии хоста StatusNotifierItem или
+- [x] `DesktopShell._startLinux`: при отсутствии хоста StatusNotifierItem или
       сбое подъёма трея в ядре выключаются и `strictMode`, и `minimizeToTray`,
       сессия сохраняется; при доступном трее сохранённый `strictMode` остаётся,
       а перехват закрытия включается при `minimizeToTray || strictModeActive`
       (как сейчас). Путь и поведение Windows не меняются.
-- [ ] `main.dart._windowHoldSupported` и `StrictModeTicker.holdsWindow` на Linux
+- [x] `main.dart._windowHoldSupported` и `StrictModeTicker.holdsWindow` на Linux
       становятся `true`: удержание включается на строгом отдыхе, экран отдыха
       не закрывается во время удержанного отдыха и переоткрывается, если
       строгий отдых идёт без открытого экрана; `markUserOpened` вызывается
       по-настоящему.
-- [ ] Комментарии/doc-комментарии в `desktop_shell.dart`, `main.dart`,
+- [x] Комментарии/doc-комментарии в `desktop_shell.dart`, `main.dart`,
       `strict_mode_ticker.dart`, `strict_hold.dart` не описывают Linux как
       платформу без строгого режима.
 
 ## Настройки и импорт
 
-- [ ] Переключатель «Строгий режим» на Linux активен, если доступен трей; при
+- [x] Переключатель «Строгий режим» на Linux активен, если доступен трей; при
       недоступном трее неактивен (`onChanged: null`) с подписью «Строгий режим
       недоступен: нужен хост StatusNotifierItem (расширение AppIndicator,
       например в GNOME)».
-- [ ] При доступном трее подпись переключателя на Linux: «Через 15 секунд
+- [x] При доступном трее подпись переключателя на Linux: «Через 15 секунд
       предложенный отдых начнётся сам: окно выйдет на весь экран и удержит
       внимание в пределах возможностей рабочего окружения; на Wayland
       композитор может не дать удержать окно поверх других».
-- [ ] Включение строгого режима на Linux идёт через существующее правило
+- [x] Включение строгого режима на Linux идёт через существующее правило
       `_ensureTrayForStrictMode`: включает напоминания, требует
       `setCloseToTray(true)` и выставляет `minimizeToTray: true`; при отказе
       трея режим не включается, а текст ошибки на Linux называет недоступность
       трея и StatusNotifierItem.
-- [ ] Импорт документа: при доступном трее `strictMode: true` остаётся и
+- [x] Импорт документа: при доступном трее `strictMode: true` остаётся и
       включает сворачивание в трей (как на Windows); без трея или при отказе
       режим выключается с понятным Linux-пояснением на экране настроек.
       Принудительное выключение `strictMode` для Linux убирается; для платформ
       без поддержки строгого режима оно сохраняется.
-- [ ] Подпись «Запускать вместе с системой» на Linux при доступном строгом
+- [x] Подпись «Запускать вместе с системой» на Linux при доступном строгом
       режиме: «Приложение стартует автоматически при входе в систему. Без
       автозапуска после перезагрузки строгий режим не работает, пока
       приложение не запустят вручную». Если строгий режим недоступен (нет
@@ -65,20 +65,20 @@
 
 ## Проверка
 
-- [ ] `desktop_shell_linux_test.dart`: `supportsStrictMode == true` на Linux;
+- [x] `desktop_shell_linux_test.dart`: `supportsStrictMode == true` на Linux;
       с доступным треем `strictMode` не выключается, перехват закрытия
       включается при `strictModeActive`; без хоста и при сбое подъёма трея
       `strictMode` и `minimizeToTray` выключаются и сессия сохраняется;
       `setHold` отправляет `setStrictHold`; Windows-путь не изменился.
-- [ ] `settings_screen_test.dart`: Linux-подписи строгого режима (доступен и
+- [x] `settings_screen_test.dart`: Linux-подписи строгого режима (доступен и
       без трея), активность переключателя без трея, отказ/успех включения с
       треем, импорт с `strictMode: true` с треем и без, подпись автозапуска;
       тексты и активность Windows прежние.
-- [ ] `strict_mode_ticker_test.dart` / `strict_hold_test.dart` и
+- [x] `strict_mode_ticker_test.dart` / `strict_hold_test.dart` и
       виджет-тесты экрана отдыха: на Linux `holdsWindow` работает, экран
       удержанного отдыха не закрывается, «Закончить сейчас» снимает удержание.
-- [ ] Существующие тесты Windows и Android проходят без изменения поведения.
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] Существующие тесты Windows и Android проходят без изменения поведения.
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
 
@@ -86,3 +86,17 @@
   через `engine.updateSettings`, как раньше на Linux для `minimizeToTray`.
 - Требование трея сохраняет инвариант «действующий строгий режим требует живого
   процесса»; без трея закрытие окна завершает приложение.
+- 2026-12-17: реализовано на ветке `feature/linux-strict-mode`.
+  `supportsStrictMode` — Windows и Linux; добавлен производный
+  `DesktopPreferences.strictModeAvailable` (платформа и трей на Linux; на
+  Windows отказ трея переключатель не выключает). При старте Linux без
+  хоста/при сбое трея `strictMode` и `minimizeToTray` выключаются и
+  сохраняются; с треем сохранённый `strictMode` остаётся, перехват закрытия
+  включается при `minimizeToTray || strictModeActive`. Настройки получили
+  точные Linux-подписи строгого режима и автозапуска, импорт с треем и без,
+  отказ включения называет трей и StatusNotifierItem; `holdsWindow` на Linux
+  удерживает окно и переоткрывает экран отдыха. Тесты обновлены;
+  `.\check.ps1` — `core: OK`, `app: OK`. Ограничение (прежнее поведение ядра):
+  при недопустимых сохранённых настройках `updateSettings` отклоняет
+  обновление целиком, поэтому стартовое выключение недоступных настроек в
+  этом случае только логируется.

@@ -10,12 +10,12 @@
 
 **Blocked by:** 01, 02, 03.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `app/pubspec.yaml`: `version: 1.4.0+1`.
-- [ ] Версия `1.4.0` попадает в Сборки всех платформ (APK `versionName`,
+- [x] `app/pubspec.yaml`: `version: 1.4.0+1`.
+- [x] Версия `1.4.0` попадает в Сборки всех платформ (APK `versionName`,
       файловая версия Windows-.exe, `--build-name` Linux) и в имя тега Релиза.
-- [ ] `.\check.ps1` проходит: `core: OK`, `app: OK`.
+- [x] `.\check.ps1` проходит: `core: OK`, `app: OK`.
 
 ## Comments
 
@@ -23,3 +23,9 @@
   pubspec нужен только локальным сборкам.
 - Релиз 1.4.0 собирается новой параллельной схемой (ADR-0014): PR
   `.scratch/parallel-build/` уже смержен до этого PR.
+- 2026-12-17: реализовано на ветке `feature/linux-strict-mode`.
+  `app/pubspec.yaml`: `version: 1.4.0+1`. Существующие
+  `Get-PubspecVersion.ps1`, `build.ps1` и `check.yml` передают `1.4.0` в
+  Android `versionName`, файловую версию Windows, Linux `--build-name` и тег
+  Релиза `v1.4.0+build.<n>`; скрипты не менялись. `.\check.ps1` — `core: OK`,
+  `app: OK`.
