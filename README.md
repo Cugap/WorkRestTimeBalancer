@@ -325,14 +325,21 @@ workflow [`.github/workflows/check.yml`](./.github/workflows/check.yml); пап�
 ### Когда создаётся Релиз
 
 Релиз создаётся автоматически после push в `main`, если в push есть изменения в
-`app/**` или `core/**` и job `check` завершился зелёным. Затем job `build-linux`
-(`ubuntu-22.04`) собирает Linux-`tar.gz` и загружает его artifact-ом, а job
-`release` (`windows-latest`) собирает Android и Windows, проверяет подпись APK,
-скачивает Linux-artifact и публикует Релиз с тремя Сборками. Красный `check.ps1`
-Релиз не выпускает.
+`app/**` или `core/**` и job `check` завершился зелёным. После зелёного `check`
+запрашивается одно подтверждение на гейте `approve` (`environment: release`): оно
+нужно до подписи Android-APK и до публикации. Сборки трёх платформ идут
+параллельными job'ами: `build-android` (`ubuntu-latest`), `build-windows`
+(`windows-latest`) и `build-linux` (`ubuntu-22.04`). `build-windows` и
+`build-linux` стартуют сразу после `check`, а `build-android` ждёт
+подтверждения, потому что подписывает APK upload-ключом. Каждый build-job
+проверяет и загружает готовый ассет artifact-ом, после чего job `release`
+(`windows-latest`) только скачивает три artifact-а, считает `SHA256SUMS.txt` и
+публикует Релиз с тремя Сборками. Красный `check.ps1` Релиз не выпускает.
+Подробнее о схеме — в
+[ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
 
 Вручную — Actions → Check → Run workflow на ветке `main` (`workflow_dispatch`).
-Проверка и сборка Linux и остальных платформ проходят заново, а Релиз получает
+Проверка, подтверждение и сборка трёх платформ проходят заново, а Релиз получает
 новый номер сборки. Ручной запуск нужен, если автоматический не сработал, для
 перевыпуска или для проверки изменений в самом workflow; на другой ветке
 `workflow_dispatch` выполняет только `check`.
@@ -343,8 +350,9 @@ Push, меняющий только `docs/**`, `.scratch/**`, `.github/**`, `bui
 Сборки и Релиза для них нет.
 
 Если подряд приходит несколько push в `main`, выполняющийся Релиз не
-обрывается: GitHub оставляет только самый свежий ожидающий запуск, поэтому
-промежуточный push может остаться без Релиза.
+обрывается: правило concurrency стоит на job'е `release`, GitHub оставляет
+только самый свежий ожидающий запуск, поэтому промежуточный push может остаться
+без Релиза.
 
 ### Версия, номер сборки и тег
 
@@ -386,9 +394,12 @@ Assets. В Релизе ровно четыре файла:
 | `work_rest_time_balancer-<version>-build.<run_number>-linux-x64.tar.gz` | Папка `work_rest_time_balancer/` целиком: исполняемый файл, `data/`, `lib/`; бит исполняемости сохранён |
 | `SHA256SUMS.txt` | SHA-256 всех трёх архивов в формате `<hash>  <filename>` |
 
-Linux-архив собирается в job `build-linux` (`ubuntu-22.04`, база glibc 2.35,
-x86_64) и публикуется из job `release` вместе с остальными файлами. В корне
-архива лежит папка `work_rest_time_balancer/`.
+Три Сборки собираются параллельными job'ами `build-android` (`ubuntu-latest`),
+`build-windows` (`windows-latest`) и `build-linux` (`ubuntu-22.04`), а job
+`release` только скачивает готовые artifact-ы и публикует их вместе с
+`SHA256SUMS.txt`. Linux-архив собирается в job `build-linux` (`ubuntu-22.04`,
+база glibc 2.35, x86_64); в корне архива лежит папка
+`work_rest_time_balancer/`.
 
 Например, для `v1.0.0+build.42`:
 `work_rest_time_balancer-1.0.0-build.42-android.apk`,
@@ -510,7 +521,7 @@ tar -xzf work_rest_time_balancer-1.0.0-build.42-linux-x64.tar.gz
 
 ### Секреты GitHub и ключ подписи
 
-Job `release` требует четыре секрета репозитория:
+Job `build-android` требует четыре секрета репозитория:
 
 | Секрет | Что хранит |
 | --- | --- |
@@ -519,9 +530,15 @@ Job `release` требует четыре секрета репозитория:
 | `ANDROID_KEY_ALIAS` | alias ключа |
 | `ANDROID_KEY_PASSWORD` | пароль ключа |
 
-Перед сборкой job проверяет, что все четыре заданы, и при отсутствии хотя бы
-одного падает до сборки. Debug-подписанный APK в Релиз не попадёт. Настройка
-keystore и секретов — разовая ручная операция из
+Перед сборкой job `build-android` проверяет, что все четыре заданы, и при
+отсутствии хотя бы одного падает до сборки; секреты заданы на уровне
+репозитория, поэтому `build-android` читает их без окружения `release`.
+Debug-подписанный APK в Релиз не попадёт. Job `release` секреты подписи не
+использует: он только скачивает готовые artifact-ы и публикует Релиз.
+Подтверждение запрашивается один раз на гейте `approve` (`environment: release`)
+до подписи APK и публикации — см.
+[ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md). Настройка keystore и
+секретов — разовая ручная операция из
 [тикета 04](./.scratch/github-releases/issues/04-keystore-i-github-secrets.md);
 пароли не хранятся в репозитории.
 
@@ -565,6 +582,12 @@ Signature Scheme v2+, поэтому `keytool -printcert -jarfile` его не �
 [`.scratch/github-releases/spec.md`](./.scratch/github-releases/spec.md).
 
 ## Решение проблем
+
+- **Релиз ждёт подтверждения** — после зелёного `check` запуск останавливается
+  на гейте `approve` (job «Approve release», окружение `release`); подтвердите
+  запуск в разделе Actions. До подтверждения `build-windows` и `build-linux` уже
+  собираются, а `build-android` и `release` ждут. Если подтверждение отклонено,
+  Релиза не будет — см. [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
 
 - **`flutter pub get` падает на symlink-ссылках** (`Building with plugins
   requires the Windows Developer Mode to be enabled`). Первый путь — включить

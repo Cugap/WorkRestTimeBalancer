@@ -1,7 +1,7 @@
 # Авто-релиз из main и нумерация сборок
 
 - **Status**: accepted
-- **Обновлено**: сборки Android, Windows и Linux идут параллельными job'ами, подтверждение — на гейте перед подписью Android, публикация — в отдельном job'е `release` — см. ADR-0014.
+- **Обновлено**: сборки Android, Windows и Linux идут параллельными job'ами `build-android`, `build-windows` и `build-linux`, подтверждение — на гейте `approve` (`environment: release`) перед подписью Android, публикация — в отдельном job'е `release` — см. ADR-0014.
 
 Приложение распространяется сборками из GitHub Releases, но до сих пор релизов и
 тегов не было: `build.ps1` складывал файлы в `dist/` только на машине
