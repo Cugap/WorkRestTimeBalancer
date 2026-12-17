@@ -26,7 +26,7 @@ dependencies:
   flutter:
     sdk: flutter
   ffi: ^2.2.0
-  file_picker: ^13.3.2
+  file_picker: ^13.6.3
   # 23.0.0 на Android 14+ помечает PendingIntent полноэкранного уведомления
   # MODE_BACKGROUND_ACTIVITY_START_DENIED; после долгого фона это мешает
   # поднять Activity. 22.3.3 — последняя версия до этого изменения.
