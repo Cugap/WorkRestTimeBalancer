@@ -26,6 +26,11 @@ enum _Field {
   final String key;
 }
 
+/// Единая формулировка требования хоста StatusNotifierItem: подписи и
+/// пояснения на экране настроек не должны расходиться.
+const String _statusNotifierHostRequirement =
+    'нужен хост StatusNotifierItem (расширение AppIndicator, например в GNOME)';
+
 /// Экран настроек. Показывает значения из снимка ядра и отправляет изменённые
 /// обратно в движок: диапазоны и тексты отказов — правила ядра, экран их не
 /// повторяет и сам ничего не вычисляет.
@@ -117,15 +122,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Строгий режим доступен на платформе. У десктопной оболочки это
   /// `supportsStrictMode` (Windows и Linux); Android без десктопных
-  /// интеграций его поддерживает.
+  /// интеграций его поддерживает. Нужен только для различения текстов:
+  /// недоступность из-за трея на Linux и недоступность платформы.
   bool get _strictModeSupported =>
       _hasDesktopSettings ? widget.desktop!.supportsStrictMode : true;
 
-  /// Строгий режим доступен сейчас: на Linux ему нужен работающий трей
-  /// (хост StatusNotifierItem). На Windows переключатель остаётся активным и
-  /// при сбое трея: отказ покажет ошибка.
+  /// Строгий режим доступен сейчас: у десктопной оболочки ответ даёт её
+  /// возможность `strictModeAvailable` (на Linux нужен работающий трей). Без
+  /// десктопных интеграций (Android, тесты без оболочки) режим доступен.
   bool get _strictModeAvailable =>
-      _strictModeSupported && (!_usesLinuxTexts || _trayAvailable);
+      _hasDesktopSettings ? widget.desktop!.strictModeAvailable : true;
 
   /// Подписи Linux-оболочки: область уведомлений и «вход в систему» вместо
   /// панели задач и входа в Windows, а объяснение трея называет
@@ -147,15 +153,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Причина отказа трея в подписи ошибки: на Linux — недоступность хоста
   /// StatusNotifierItem, на Windows — прежняя формулировка.
   String get _trayFailureReason => _usesLinuxTexts
-      ? 'Трей недоступен: нужен хост StatusNotifierItem '
-            '(расширение AppIndicator, например в GNOME)'
+      ? 'Трей недоступен: $_statusNotifierHostRequirement'
       : 'Система не разрешила свернуть окно в трей';
 
   String get _strictModeSubtitle {
     if (!_strictModeAvailable) {
       return _usesLinuxTexts && _strictModeSupported
-          ? 'Строгий режим недоступен: нужен хост StatusNotifierItem '
-                '(расширение AppIndicator, например в GNOME)'
+          ? 'Строгий режим недоступен: $_statusNotifierHostRequirement'
           : 'Строгий режим на этой платформе пока недоступен';
     }
     return _usesLinuxTexts
@@ -171,8 +175,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String get _traySubtitle {
     if (!_trayAvailable) {
       return _usesLinuxTexts
-          ? 'Трей недоступен: нужен хост StatusNotifierItem '
-                '(расширение AppIndicator, например в GNOME). '
+          ? 'Трей недоступен: $_statusNotifierHostRequirement. '
                 'Пока его нет, окно закрывается как обычно'
           : 'Трей недоступен: пока его нет, окно закрывается как обычно';
     }
@@ -409,10 +412,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               settings = settings.copyWith(strictMode: false);
               notices.add(
                 _usesLinuxTexts
-                    ? 'Строгий режим на Linux недоступен: нужен хост '
-                          'StatusNotifierItem (расширение AppIndicator, '
-                          'например в GNOME), поэтому он выключен после '
-                          'импорта'
+                    ? 'Строгий режим на Linux недоступен: '
+                          '$_statusNotifierHostRequirement, поэтому он '
+                          'выключен после импорта'
                     : 'Строгий режим на этой платформе пока недоступен, '
                           'поэтому он выключен после импорта',
               );
@@ -423,8 +425,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               settings = settings.copyWith(minimizeToTray: false);
               notices.add(
                 _usesLinuxTexts
-                    ? 'Трей недоступен: нужен хост StatusNotifierItem '
-                          '(расширение AppIndicator, например в GNOME), '
+                    ? 'Трей недоступен: $_statusNotifierHostRequirement, '
                           'поэтому сворачивание в трей выключено после импорта'
                     : 'Трей недоступен, поэтому сворачивание в трей выключено '
                           'после импорта',

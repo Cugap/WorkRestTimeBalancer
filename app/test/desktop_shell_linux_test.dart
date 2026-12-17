@@ -15,6 +15,7 @@ import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
 import 'package:work_rest_time_balancer/src/desktop/tray_port.dart';
 import 'package:work_rest_time_balancer/src/persistence.dart';
 
+import 'debug_print_capture.dart';
 import 'fake_clock.dart';
 import 'fake_document_store.dart';
 
@@ -142,6 +143,7 @@ void main() {
     AutostartPort? autostart,
     TrayPort? tray,
     Future<bool> Function()? trayHostProbe,
+    Future<void> Function()? saveSession,
   }) {
     return DesktopShell(
       engine: engine,
@@ -150,6 +152,7 @@ void main() {
       autostart: autostart ?? FakeAutostart(events: events),
       tray: tray ?? FakeTray(events: events),
       trayHostProbe: trayHostProbe ?? () async => false,
+      saveSession: saveSession,
     );
   }
 
@@ -172,12 +175,18 @@ void main() {
     final windows = buildShell(platform: TargetPlatform.windows);
     expect(windows.isSupported, isTrue);
     expect(windows.supportsStrictMode, isTrue);
+    expect(windows.strictModeAvailable, isTrue);
     expect(windows.trayAvailable, isTrue);
     expect(windows.trayNeedsStatusNotifierHost, isFalse);
 
     final linux = buildShell(platform: TargetPlatform.linux);
     expect(linux.isSupported, isTrue);
     expect(linux.supportsStrictMode, isTrue);
+    expect(
+      linux.strictModeAvailable,
+      isFalse,
+      reason: 'до проверки хоста трея строгий режим недоступен',
+    );
     expect(
       linux.trayAvailable,
       isFalse,
@@ -188,6 +197,7 @@ void main() {
     final android = buildShell(platform: TargetPlatform.android);
     expect(android.isSupported, isFalse);
     expect(android.supportsStrictMode, isFalse);
+    expect(android.strictModeAvailable, isFalse);
     expect(android.trayAvailable, isFalse);
     expect(android.trayNeedsStatusNotifierHost, isFalse);
   });
@@ -283,6 +293,7 @@ void main() {
     await shell.start();
 
     final saved = session.engine.snapshot(clock.now()).settings;
+    expect(shell.strictModeAvailable, isFalse);
     expect(saved.strictMode, isFalse);
     expect(saved.strictModeActive, isFalse);
     expect(saved.minimizeToTray, isFalse);
@@ -364,6 +375,7 @@ void main() {
     await shell.start();
 
     final saved = engine.snapshot(clock.now()).settings;
+    expect(shell.strictModeAvailable, isTrue);
     expect(saved.strictMode, isTrue);
     expect(saved.minimizeToTray, isTrue);
     expect(saves, 0);
@@ -417,6 +429,7 @@ void main() {
 
     final saved = engine.snapshot(clock.now()).settings;
     expect(shell.trayAvailable, isFalse);
+    expect(shell.strictModeAvailable, isFalse);
     expect(saved.strictMode, isFalse);
     expect(saved.minimizeToTray, isFalse);
     expect(saves, 1);
@@ -466,12 +479,7 @@ void main() {
   });
 
   test('Linux setHold логирует ошибку канала и не срывает отдых', () async {
-    final logs = <String>[];
-    final original = debugPrint;
-    debugPrint = (String? message, {int? wrapWidth}) {
-      logs.add(message ?? '');
-    };
-    addTearDown(() => debugPrint = original);
+    final logs = captureDebugPrint();
     final shell = buildShell(trayHostProbe: () async => true);
     await shell.start();
     channelFailure = PlatformException(code: 'unavailable');
@@ -802,19 +810,21 @@ void main() {
     final autostart = FakeAutostart(events: events);
     final tray = FakeTray(events: events)
       ..iconFailure = StateError('icon not found');
-    final shell = DesktopShell(
-      engine: engine,
-      clock: clock,
+    final shell = buildShell(
       platform: TargetPlatform.windows,
       autostart: autostart,
       tray: tray,
-      trayHostProbe: () async => false,
       saveSession: () async => saves++,
     );
 
     await expectLater(shell.start(), completes);
 
     expect(shell.trayAvailable, isFalse);
+    expect(
+      shell.strictModeAvailable,
+      isTrue,
+      reason: 'на Windows отказ трея не выключает строгий режим',
+    );
     expect(shell.closeToTray, isFalse);
     expect(tray.destroyCalls, 1);
     expect(engine.snapshot(clock.now()).settings.strictMode, isTrue);

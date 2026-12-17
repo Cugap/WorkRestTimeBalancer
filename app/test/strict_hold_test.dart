@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
@@ -6,6 +5,7 @@ import 'package:work_rest_time_balancer/src/desktop/autostart.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
 import 'package:work_rest_time_balancer/src/desktop/strict_hold.dart';
 
+import 'debug_print_capture.dart';
 import 'fake_clock.dart';
 import 'fake_strict_hold_port.dart';
 
@@ -180,12 +180,7 @@ void main() {
   });
 
   test('ошибка порта логируется и не срывает отдых', () async {
-    final logs = <String>[];
-    final original = debugPrint;
-    debugPrint = (String? message, {int? wrapWidth}) {
-      logs.add(message ?? '');
-    };
-    addTearDown(() => debugPrint = original);
+    final logs = captureDebugPrint();
     port.failure = PlatformException(code: 'unavailable');
 
     final resting = startStrictRest();

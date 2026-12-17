@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_time_balancer/src/window_activation.dart';
 
+import 'debug_print_capture.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -10,17 +12,12 @@ void main() {
   late List<MethodCall> calls;
   late List<String> logs;
   void Function(MethodCall call)? onCall;
-  late void Function(String?, {int? wrapWidth}) originalDebugPrint;
 
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     calls = <MethodCall>[];
-    logs = <String>[];
+    logs = captureDebugPrint();
     onCall = null;
-    originalDebugPrint = debugPrint;
-    debugPrint = (String? message, {int? wrapWidth}) {
-      logs.add(message ?? '');
-    };
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(windowChannel, (call) async {
           calls.add(call);
@@ -30,7 +27,6 @@ void main() {
   });
 
   tearDown(() {
-    debugPrint = originalDebugPrint;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(windowChannel, null);
     debugDefaultTargetPlatformOverride = null;

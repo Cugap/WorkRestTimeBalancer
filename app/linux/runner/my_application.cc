@@ -4,6 +4,8 @@
 #include <gdk/gdk.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
 #endif
 #ifdef GDK_WINDOWING_WAYLAND
 #include <gdk/gdkwayland.h>
@@ -16,8 +18,25 @@
 // Задержка проверки фокуса после gtk_window_present: активация асинхронна,
 // а отдельного сигнала об отказе менеджера окон или композитора в GTK нет.
 constexpr guint kActivationCheckMs = 300;
+// Ожидание обычной геометрии после unmaximize на X11: после события сброса
+// MAXIMIZED даём менеджеру окон договорить, а если события нет — страховочный
+// таймаут всё равно применяет геометрию удержания.
+constexpr guint kHoldGeometrySettleMs = 100;
+constexpr guint kHoldGeometryFallbackMs = 500;
 
+// kOther — неизвестный бэкенд: удержание для него, как и на Wayland, —
+// лучшее усилие без X11-операций.
 enum class DisplayKind { kX11, kWayland, kOther };
+
+// Состояние окна до удержания: возвращается после отдыха.
+struct SavedWindowState {
+  GdkRectangle geometry;
+  gboolean geometry_valid;
+  gboolean decorated;
+  gboolean maximized;
+  gboolean above;
+  gboolean sticky;
+};
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -38,15 +57,15 @@ struct _MyApplication {
   gboolean strict_hold;
 
   // Состояние окна до удержания: возвращается после отдыха.
-  gboolean saved_decorated;
-  gboolean saved_maximized;
-  gboolean saved_above;
-  gboolean saved_sticky;
-  gboolean saved_geometry_valid;
-  gint saved_x;
-  gint saved_y;
-  gint saved_width;
-  gint saved_height;
+  SavedWindowState saved_window;
+
+  // Вход в удержание из развёрнутого окна на X11 ждёт, пока менеджер окон
+  // вернёт обычную геометрию: до этого геометрию удержания не применяем,
+  // чтобы не принять её за обычную. Признак готовности выставляется по
+  // window-state-event со сброшенным MAXIMIZED.
+  gboolean hold_capture_pending;
+  gboolean hold_normal_geometry_ready;
+  guint hold_geometry_settle_id;
 
   // Последнее известное состояние «поверх всех» и липкости: геттеров
   // keep-above и sticky в GTK3 нет, поэтому признаки отслеживаются по
@@ -57,6 +76,7 @@ struct _MyApplication {
   // Отложенные операции удержания: возврат окна наверх и переподтверждение
   // состояния после сброса менеджером окон.
   guint hold_raise_idle_id;
+  gboolean hold_raise_from_deactivation;
   guint hold_reassert_idle_id;
 
   // Проверка, получило ли окно фокус после показа: при отказе на X11
@@ -93,6 +113,143 @@ static DisplayKind window_display_kind(GtkWindow* window) {
   }
 #endif
   return DisplayKind::kOther;
+}
+
+static gboolean window_is_x11(GtkWindow* window) {
+  return window_display_kind(window) == DisplayKind::kX11;
+}
+
+#ifdef GDK_WINDOWING_X11
+// Проверка, что окно на X11 — панель или всплывающее меню (например, меню
+// трея): поднимать удержанное окно в ответ на потерю фокуса в этом случае
+// нельзя, иначе меню закроется и «Выход»/«Закончить сейчас» не нажать.
+static gboolean x11_window_is_panel_or_popup(Display* xdisplay,
+                                             GdkDisplay* gdk_display,
+                                             Window xwindow) {
+  gdk_x11_display_error_trap_push(gdk_display);
+  gboolean skip = FALSE;
+  XWindowAttributes attributes = {};
+  const gboolean have_attributes =
+      XGetWindowAttributes(xdisplay, xwindow, &attributes) != 0;
+  if (have_attributes && attributes.override_redirect) {
+    skip = TRUE;
+  }
+  if (!skip && have_attributes) {
+    const Atom type_atom = gdk_x11_get_xatom_by_name_for_display(
+        gdk_display, "_NET_WM_WINDOW_TYPE");
+    if (type_atom != None) {
+      Atom actual_type = None;
+      int actual_format = 0;
+      unsigned long nitems = 0;
+      unsigned long bytes_after = 0;
+      unsigned char* data = nullptr;
+      const int status = XGetWindowProperty(
+          xdisplay, xwindow, type_atom, 0, 32, False, XA_ATOM, &actual_type,
+          &actual_format, &nitems, &bytes_after, &data);
+      if (status == Success && data != nullptr) {
+        if (actual_type == XA_ATOM && actual_format == 32) {
+          const char* const skip_type_names[] = {
+              "_NET_WM_WINDOW_TYPE_DOCK",
+              "_NET_WM_WINDOW_TYPE_POPUP_MENU",
+              "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+              "_NET_WM_WINDOW_TYPE_TOOLTIP",
+              "_NET_WM_WINDOW_TYPE_NOTIFICATION",
+              "_NET_WM_WINDOW_TYPE_COMBO",
+              "_NET_WM_WINDOW_TYPE_DND",
+          };
+          const Atom* const atoms = reinterpret_cast<const Atom*>(data);
+          for (unsigned long i = 0; i < nitems && !skip; ++i) {
+            for (const char* type_name : skip_type_names) {
+              if (atoms[i] ==
+                  gdk_x11_get_xatom_by_name_for_display(gdk_display,
+                                                        type_name)) {
+                skip = TRUE;
+                break;
+              }
+            }
+          }
+        }
+        XFree(data);
+      }
+    }
+  }
+  gdk_x11_display_error_trap_pop_ignored(gdk_display);
+  return skip;
+}
+
+static gboolean x11_active_window_is_panel_or_popup(GdkDisplay* display) {
+  Display* const xdisplay = gdk_x11_display_get_xdisplay(display);
+  if (xdisplay == nullptr) {
+    return FALSE;
+  }
+  gdk_x11_display_error_trap_push(display);
+  const Atom active_atom = gdk_x11_get_xatom_by_name_for_display(
+      display, "_NET_ACTIVE_WINDOW");
+  Window active = None;
+  if (active_atom != None) {
+    Atom actual_type = None;
+    int actual_format = 0;
+    unsigned long nitems = 0;
+    unsigned long bytes_after = 0;
+    unsigned char* data = nullptr;
+    const int status = XGetWindowProperty(
+        xdisplay, DefaultRootWindow(xdisplay), active_atom, 0, 1, False,
+        XA_WINDOW, &actual_type, &actual_format, &nitems, &bytes_after,
+        &data);
+    if (status == Success && data != nullptr) {
+      if (actual_type == XA_WINDOW && actual_format == 32 && nitems >= 1) {
+        active = static_cast<Window>(
+            *reinterpret_cast<const unsigned long*>(data));
+      }
+      XFree(data);
+    }
+  }
+  gdk_x11_display_error_trap_pop_ignored(display);
+  if (active != None &&
+      x11_window_is_panel_or_popup(xdisplay, display, active)) {
+    return TRUE;
+  }
+  // Всплывающее меню бывает override-redirect и может не попасть в
+  // _NET_ACTIVE_WINDOW, забрав только ввод: проверяем и окно фокуса X11.
+  Window focused = None;
+  int revert_to = 0;
+  gdk_x11_display_error_trap_push(display);
+  XGetInputFocus(xdisplay, &focused, &revert_to);
+  gdk_x11_display_error_trap_pop_ignored(display);
+  if (focused == None || focused == PointerRoot || focused == active) {
+    return FALSE;
+  }
+  return x11_window_is_panel_or_popup(xdisplay, display, focused);
+}
+#endif
+
+// На X11 автоматический возврат окна из-за потери активации не должен
+// спорить с панелью или меню трея. На Wayland и неизвестном бэкенде проверка
+// не нужна.
+static gboolean active_window_is_panel_or_popup(GtkWindow* window) {
+#ifdef GDK_WINDOWING_X11
+  if (!window_is_x11(window)) {
+    return FALSE;
+  }
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+  if (display == nullptr) {
+    return FALSE;
+  }
+  return x11_active_window_is_panel_or_popup(display);
+#else
+  (void)window;
+  return FALSE;
+#endif
+}
+
+static void apply_geometry(GtkWindow* window, const GdkRectangle* geometry) {
+  gtk_window_resize(window, geometry->width, geometry->height);
+  gtk_window_move(window, geometry->x, geometry->y);
+}
+
+static void show_and_deiconify(GtkWindow* window) {
+  gtk_widget_show(GTK_WIDGET(window));
+  gtk_window_deiconify(window);
 }
 
 static GdkWindowState window_gdk_state(GtkWindow* window) {
@@ -181,7 +338,7 @@ static gboolean activation_check_cb(gpointer user_data) {
   const gboolean should_check =
       self->strict_hold || self->awaiting_activation;
   self->awaiting_activation = FALSE;
-  if (!should_check || window_display_kind(window) != DisplayKind::kX11) {
+  if (!should_check || !window_is_x11(window)) {
     return G_SOURCE_REMOVE;
   }
   GtkWidget* widget = GTK_WIDGET(window);
@@ -209,8 +366,8 @@ static void start_activation_check(MyApplication* self) {
     return;
   }
   remove_activation_timer(self);
-  if (window_display_kind(self->window) != DisplayKind::kX11) {
-    // Urgency hint на Wayland не применяется: ждать активацию незачем.
+  if (!window_is_x11(self->window)) {
+    // Urgency hint вне X11 не применяется: ждать активацию незачем.
     self->awaiting_activation = FALSE;
     return;
   }
@@ -223,16 +380,16 @@ static void cancel_hold_raise(MyApplication* self) {
     g_source_remove(self->hold_raise_idle_id);
     self->hold_raise_idle_id = 0;
   }
+  self->hold_raise_from_deactivation = FALSE;
 }
 
-// Снять все отложенные операции: они не привязаны к времени жизни окна.
-static void cancel_pending_sources(MyApplication* self) {
-  cancel_hold_raise(self);
-  if (self->hold_reassert_idle_id != 0) {
-    g_source_remove(self->hold_reassert_idle_id);
-    self->hold_reassert_idle_id = 0;
+static void cancel_hold_geometry_capture(MyApplication* self) {
+  if (self->hold_geometry_settle_id != 0) {
+    g_source_remove(self->hold_geometry_settle_id);
+    self->hold_geometry_settle_id = 0;
   }
-  cancel_activation_check(self);
+  self->hold_capture_pending = FALSE;
+  self->hold_normal_geometry_ready = FALSE;
 }
 
 // Растянуть окно удержания на объединение геометрий всех мониторов. На
@@ -243,27 +400,27 @@ static void x11_apply_hold_geometry(GtkWindow* window) {
   if (!monitor_union_geometry(display, &geometry)) {
     return;
   }
-  gtk_window_resize(window, geometry.width, geometry.height);
-  gtk_window_move(window, geometry.x, geometry.y);
+  apply_geometry(window, &geometry);
 }
 
 // Переподтвердить состояние удержания на X11: менеджер окон может сбросить
 // геометрию, keep-above или липкость при сворачивании и возврате окна.
 // Сеттеры вызываются только для недостающего состояния, чтобы не зациклить
-// window-state-event.
+// window-state-event. Пока ждём обычную геометрию после unmaximize, геометрию
+// удержания не трогаем.
 static void x11_reassert_hold_state(MyApplication* self,
                                     gboolean force_geometry) {
   GtkWindow* window = self->window;
-  if (window == nullptr ||
-      window_display_kind(window) != DisplayKind::kX11) {
+  if (window == nullptr || !window_is_x11(window)) {
     return;
   }
-  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
-  GdkRectangle geometry = {0, 0, 0, 0};
-  if (monitor_union_geometry(display, &geometry) &&
-      (force_geometry || !window_matches_geometry(window, &geometry))) {
-    gtk_window_resize(window, geometry.width, geometry.height);
-    gtk_window_move(window, geometry.x, geometry.y);
+  if (!self->hold_capture_pending) {
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    GdkRectangle geometry = {0, 0, 0, 0};
+    if (monitor_union_geometry(display, &geometry) &&
+        (force_geometry || !window_matches_geometry(window, &geometry))) {
+      apply_geometry(window, &geometry);
+    }
   }
   const GdkWindowState state = window_gdk_state(window);
   if ((state & GDK_WINDOW_STATE_ABOVE) == 0) {
@@ -272,6 +429,77 @@ static void x11_reassert_hold_state(MyApplication* self,
   if ((state & GDK_WINDOW_STATE_STICKY) == 0) {
     gtk_window_stick(window);
   }
+}
+
+// Снять все отложенные операции: они не привязаны к времени жизни окна.
+static void cancel_pending_sources(MyApplication* self) {
+  cancel_hold_raise(self);
+  cancel_hold_geometry_capture(self);
+  if (self->hold_reassert_idle_id != 0) {
+    g_source_remove(self->hold_reassert_idle_id);
+    self->hold_reassert_idle_id = 0;
+  }
+  cancel_activation_check(self);
+}
+
+// Менеджер окон вернул обычную геометрию после unmaximize: запоминаем её,
+// чтобы после отдыха развёрнутое окно при следующем снятии развёрнутости
+// вернулось туда, где было. Развёрнутые границы обычной геометрией не считаем.
+static void capture_saved_normal_geometry(MyApplication* self,
+                                          GtkWindow* window) {
+  const GdkWindowState state = window_gdk_state(window);
+  if (gtk_window_is_maximized(window) ||
+      (state & GDK_WINDOW_STATE_MAXIMIZED) != 0) {
+    return;
+  }
+  gint x = 0;
+  gint y = 0;
+  gint width = 0;
+  gint height = 0;
+  gtk_window_get_position(window, &x, &y);
+  gtk_window_get_size(window, &width, &height);
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+  self->saved_window.geometry.x = x;
+  self->saved_window.geometry.y = y;
+  self->saved_window.geometry.width = width;
+  self->saved_window.geometry.height = height;
+  self->saved_window.geometry_valid = TRUE;
+}
+
+static gboolean hold_geometry_settle_cb(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->hold_geometry_settle_id = 0;
+  GtkWindow* window = self->window;
+  if (!self->strict_hold || !self->hold_capture_pending) {
+    self->hold_capture_pending = FALSE;
+    self->hold_normal_geometry_ready = FALSE;
+    return G_SOURCE_REMOVE;
+  }
+  const gboolean capture_normal_geometry =
+      self->hold_normal_geometry_ready;
+  self->hold_capture_pending = FALSE;
+  self->hold_normal_geometry_ready = FALSE;
+  if (window == nullptr) {
+    return G_SOURCE_REMOVE;
+  }
+  if (window_is_x11(window)) {
+    if (capture_normal_geometry) {
+      capture_saved_normal_geometry(self, window);
+    }
+    x11_apply_hold_geometry(window);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+static void schedule_hold_geometry_settle(MyApplication* self, guint delay_ms) {
+  if (self->hold_geometry_settle_id != 0) {
+    g_source_remove(self->hold_geometry_settle_id);
+    self->hold_geometry_settle_id = 0;
+  }
+  self->hold_geometry_settle_id =
+      g_timeout_add(delay_ms, hold_geometry_settle_cb, self);
 }
 
 static gboolean hold_reassert_idle_cb(gpointer user_data) {
@@ -296,14 +524,19 @@ static void schedule_hold_reassert(MyApplication* self) {
 static gboolean hold_raise_idle_cb(gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   self->hold_raise_idle_id = 0;
+  const gboolean guard_panel = self->hold_raise_from_deactivation;
+  self->hold_raise_from_deactivation = FALSE;
   if (self->window == nullptr || !self->strict_hold) {
     return G_SOURCE_REMOVE;
   }
   GtkWindow* window = self->window;
-  GtkWidget* widget = GTK_WIDGET(window);
-  gtk_widget_show(widget);
-  gtk_window_deiconify(window);
-  if (window_display_kind(window) == DisplayKind::kX11) {
+  if (guard_panel && active_window_is_panel_or_popup(window)) {
+    // Фокус всё ещё в панели или меню трея: не поднимаем окно, чтобы не
+    // закрыть меню, из которого выбирают «Выход» или «Закончить сейчас».
+    return G_SOURCE_REMOVE;
+  }
+  show_and_deiconify(window);
+  if (window_is_x11(window)) {
     x11_reassert_hold_state(self, TRUE);
   }
   start_activation_check(self);
@@ -311,7 +544,11 @@ static gboolean hold_raise_idle_cb(gpointer user_data) {
   return G_SOURCE_REMOVE;
 }
 
-static void schedule_hold_raise(MyApplication* self) {
+static void schedule_hold_raise(MyApplication* self,
+                                gboolean from_deactivation) {
+  if (from_deactivation) {
+    self->hold_raise_from_deactivation = TRUE;
+  }
   if (self->hold_raise_idle_id != 0) {
     return;
   }
@@ -327,8 +564,7 @@ static void show_app_window(MyApplication* self) {
   if (self->window == nullptr) {
     return;
   }
-  gtk_widget_show(GTK_WIDGET(self->window));
-  gtk_window_deiconify(self->window);
+  show_and_deiconify(self->window);
   self->awaiting_activation = TRUE;
   start_activation_check(self);
   gtk_window_present(self->window);
@@ -339,64 +575,68 @@ static void show_app_window(MyApplication* self) {
 // затирают.
 static void save_window_state(MyApplication* self) {
   GtkWindow* window = self->window;
-  self->saved_decorated = gtk_window_get_decorated(window);
-  self->saved_maximized = gtk_window_is_maximized(window);
+  SavedWindowState saved = {};
+  saved.decorated = gtk_window_get_decorated(window);
   const GdkWindowState state = window_gdk_state(window);
-  if ((state & GDK_WINDOW_STATE_MAXIMIZED) != 0) {
-    self->saved_maximized = TRUE;
-  }
+  saved.maximized = gtk_window_is_maximized(window) ||
+                    (state & GDK_WINDOW_STATE_MAXIMIZED) != 0;
   // Геттеров keep-above и sticky в GTK3 нет: берём отслеживаемые признаки,
   // которые обновляются по window-state-event и нашим установкам.
-  self->saved_above = self->window_above;
-  self->saved_sticky = self->window_sticky;
-  gint x = 0;
-  gint y = 0;
-  gint width = 0;
-  gint height = 0;
-  gtk_window_get_position(window, &x, &y);
-  gtk_window_get_size(window, &width, &height);
-  self->saved_x = x;
-  self->saved_y = y;
-  self->saved_width = width;
-  self->saved_height = height;
-  self->saved_geometry_valid = width > 0 && height > 0;
+  saved.above = self->window_above;
+  saved.sticky = self->window_sticky;
+  if (!saved.maximized) {
+    // Геометрию развёрнутого окна не сохраняем: это его развёрнутые границы,
+    // а не обычный размер. Обычную геометрию снимем после unmaximize.
+    gint x = 0;
+    gint y = 0;
+    gint width = 0;
+    gint height = 0;
+    gtk_window_get_position(window, &x, &y);
+    gtk_window_get_size(window, &width, &height);
+    saved.geometry.x = x;
+    saved.geometry.y = y;
+    saved.geometry.width = width;
+    saved.geometry.height = height;
+    saved.geometry_valid = width > 0 && height > 0;
+  }
+  self->saved_window = saved;
 }
 
 static void enter_strict_hold_x11(MyApplication* self) {
   GtkWindow* window = self->window;
-  GtkWidget* widget = GTK_WIDGET(window);
   save_window_state(self);
 
   // Развёрнутое окно менеджер окон не двигает и не растягивает: сначала
-  // снимаем развёрнутость, а геометрию переподтвердим, когда состояние
-  // сбросится (window_state_cb).
-  if (self->saved_maximized) {
+  // снимаем развёрнутость и после её сброса снимаем обычную геометрию, а
+  // затем растягиваем окно удержания. До этого геометрию удержания не
+  // применяем, чтобы она не заняла место обычной.
+  if (self->saved_window.maximized) {
+    self->hold_capture_pending = TRUE;
+    self->hold_normal_geometry_ready = FALSE;
+    schedule_hold_geometry_settle(self, kHoldGeometryFallbackMs);
     gtk_window_unmaximize(window);
   }
   // Без рамки и заголовка: на GNOME set_decorated(FALSE) скрывает и
   // GtkHeaderBar. Если окно спрятано в трей, снимаем декор до показа.
   gtk_window_set_decorated(window, FALSE);
-  if (!gtk_widget_get_visible(widget)) {
-    gtk_widget_show(widget);
-  }
-  gtk_window_deiconify(window);
+  show_and_deiconify(window);
   gtk_window_set_keep_above(window, TRUE);
   self->window_above = TRUE;
   gtk_window_stick(window);
   self->window_sticky = TRUE;
-  x11_apply_hold_geometry(window);
+  if (!self->saved_window.maximized) {
+    x11_apply_hold_geometry(window);
+  }
   start_activation_check(self);
   gtk_window_present(window);
 }
 
-static void enter_strict_hold_wayland(MyApplication* self) {
+// Вход в удержание на Wayland и неизвестном бэкенде (kOther): только
+// полноэкранный режим и попытка показать окно, без X11-операций.
+static void enter_strict_hold_best_effort(MyApplication* self) {
   GtkWindow* window = self->window;
-  GtkWidget* widget = GTK_WIDGET(window);
   save_window_state(self);
-  if (!gtk_widget_get_visible(widget)) {
-    gtk_widget_show(widget);
-  }
-  gtk_window_deiconify(window);
+  show_and_deiconify(window);
   // Wayland не даёт keep-above, липкости и позиционирования: полноэкранный
   // режим на текущем мониторе — лучшее, что доступно.
   gtk_window_fullscreen(window);
@@ -404,10 +644,10 @@ static void enter_strict_hold_wayland(MyApplication* self) {
 }
 
 static void enter_strict_hold(MyApplication* self) {
-  if (window_display_kind(self->window) == DisplayKind::kX11) {
+  if (window_is_x11(self->window)) {
     enter_strict_hold_x11(self);
   } else {
-    enter_strict_hold_wayland(self);
+    enter_strict_hold_best_effort(self);
   }
 }
 
@@ -416,66 +656,70 @@ static void enter_strict_hold(MyApplication* self) {
 // окно остаётся видимым (как на Windows).
 static void restore_window_after_hold(MyApplication* self) {
   GtkWindow* window = self->window;
-  GtkWidget* widget = GTK_WIDGET(window);
   if (self->tray_hidden) {
     // До предложения окно было спрятано в трей и человек сам его не открывал:
     // возвращаем окно в трей.
-    gtk_widget_hide(widget);
+    gtk_widget_hide(GTK_WIDGET(window));
     return;
   }
-  gtk_widget_show(widget);
-  gtk_window_deiconify(window);
+  show_and_deiconify(window);
+}
+
+// Вернуть развёрнутость окна. На X11 обычная геометрия, снятая после
+// unmaximize, возвращается до повторного разворачивания: иначе следующее
+// снятие развёрнутости вернуло бы окно к геометрии удержания.
+static void restore_maximized(GtkWindow* window,
+                              const SavedWindowState& saved,
+                              gboolean restore_geometry) {
+  if (saved.maximized) {
+    if (restore_geometry && saved.geometry_valid) {
+      apply_geometry(window, &saved.geometry);
+    }
+    gtk_window_maximize(window);
+  } else {
+    gtk_window_unmaximize(window);
+    if (restore_geometry && saved.geometry_valid) {
+      apply_geometry(window, &saved.geometry);
+    }
+  }
 }
 
 static void exit_strict_hold_x11(MyApplication* self) {
   GtkWindow* window = self->window;
 
   gtk_window_set_urgency_hint(window, FALSE);
-  gtk_window_set_keep_above(window, self->saved_above);
-  self->window_above = self->saved_above;
-  if (self->saved_sticky) {
+  gtk_window_set_keep_above(window, self->saved_window.above);
+  self->window_above = self->saved_window.above;
+  if (self->saved_window.sticky) {
     gtk_window_stick(window);
   } else {
     gtk_window_unstick(window);
   }
-  self->window_sticky = self->saved_sticky;
-  gtk_window_set_decorated(window, self->saved_decorated);
+  self->window_sticky = self->saved_window.sticky;
+  gtk_window_set_decorated(window, self->saved_window.decorated);
 
-  if (self->saved_maximized) {
-    // Позиция и размер, снятые у развёрнутого окна, — это его развёрнутые
-    // границы, а не обычная геометрия: возвращаем развёрнутость.
-    gtk_window_maximize(window);
-  } else {
-    gtk_window_unmaximize(window);
-    if (self->saved_geometry_valid) {
-      gtk_window_resize(window, self->saved_width, self->saved_height);
-      gtk_window_move(window, self->saved_x, self->saved_y);
-    }
-  }
+  restore_maximized(window, self->saved_window, TRUE);
 
   restore_window_after_hold(self);
 }
 
-static void exit_strict_hold_wayland(MyApplication* self) {
+// Выход из удержания на Wayland и неизвестном бэкенде (kOther): снимаем
+// полноэкранный режим и возвращаем развёрнутость. Keep-above, липкость, декор,
+// позиционирование и urgency там не применяются; размер и размещение
+// композитор восстанавливает сам после выхода из полноэкранного режима.
+static void exit_strict_hold_best_effort(MyApplication* self) {
   GtkWindow* window = self->window;
-  // Keep-above, липкость, декор, позиционирование и urgency на Wayland не
-  // применяются. Размер и размещение композитор восстанавливает сам после
-  // выхода из полноэкранного режима.
   gtk_window_unfullscreen(window);
-  if (self->saved_maximized) {
-    gtk_window_maximize(window);
-  } else {
-    gtk_window_unmaximize(window);
-  }
+  restore_maximized(window, self->saved_window, FALSE);
   restore_window_after_hold(self);
 }
 
 static void exit_strict_hold(MyApplication* self) {
   cancel_pending_sources(self);
-  if (window_display_kind(self->window) == DisplayKind::kX11) {
+  if (window_is_x11(self->window)) {
     exit_strict_hold_x11(self);
   } else {
-    exit_strict_hold_wayland(self);
+    exit_strict_hold_best_effort(self);
   }
 }
 
@@ -547,9 +791,9 @@ static gboolean window_state_cb(GtkWidget* widget,
   if (iconified) {
     // Окно свернули при удержании: возвращаем его на экран. На Wayland
     // iconified не приходит, но попытка безвредна.
-    schedule_hold_raise(self);
+    schedule_hold_raise(self, FALSE);
   }
-  if (window_display_kind(self->window) == DisplayKind::kX11) {
+  if (window_is_x11(self->window)) {
     const gboolean above_dropped =
         ((event->changed_mask & GDK_WINDOW_STATE_ABOVE) != 0) &&
         ((event->new_window_state & GDK_WINDOW_STATE_ABOVE) == 0);
@@ -559,8 +803,15 @@ static gboolean window_state_cb(GtkWidget* widget,
     const gboolean maximized_cleared =
         ((event->changed_mask & GDK_WINDOW_STATE_MAXIMIZED) != 0) &&
         ((event->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) == 0);
+    if (self->hold_capture_pending && maximized_cleared) {
+      // Менеджер окон снял развёрнутость: после того как он вернёт обычную
+      // геометрию, снимем её и применим геометрию удержания.
+      self->hold_normal_geometry_ready = TRUE;
+      schedule_hold_geometry_settle(self, kHoldGeometrySettleMs);
+    }
     if (!iconified &&
-        (above_dropped || sticky_dropped || maximized_cleared)) {
+        (above_dropped || sticky_dropped ||
+         (maximized_cleared && !self->hold_capture_pending))) {
       schedule_hold_reassert(self);
     }
   }
@@ -580,7 +831,7 @@ static void window_active_changed_cb(GObject* object,
   if (gtk_window_is_active(window)) {
     cancel_activation_check(self);
     cancel_hold_raise(self);
-    if (window_display_kind(window) == DisplayKind::kX11) {
+    if (window_is_x11(window)) {
       gtk_window_set_urgency_hint(window, FALSE);
       if (self->strict_hold) {
         x11_reassert_hold_state(self, FALSE);
@@ -589,8 +840,30 @@ static void window_active_changed_cb(GObject* object,
     return;
   }
   if (self->strict_hold) {
-    schedule_hold_raise(self);
+    if (active_window_is_panel_or_popup(window)) {
+      // Фокус ушёл в панель или меню трея: не поднимаем окно, иначе
+      // всплывающее меню закроется и «Выход»/«Закончить сейчас» станет
+      // недоступно нажать.
+      return;
+    }
+    schedule_hold_raise(self, TRUE);
   }
+}
+
+// Забыть окно и всё связанное с удержанием состояние, чтобы запоздалый вызов
+// канала, таймер или сигнал не трогали освобождённый виджет.
+static void reset_window_state(MyApplication* self) {
+  cancel_pending_sources(self);
+  self->window = nullptr;
+  self->close_to_tray = FALSE;
+  self->strict_hold = FALSE;
+  self->tray_hidden = FALSE;
+  self->window_above = FALSE;
+  self->window_sticky = FALSE;
+  self->saved_window = SavedWindowState{};
+  self->hold_capture_pending = FALSE;
+  self->hold_normal_geometry_ready = FALSE;
+  self->hold_raise_from_deactivation = FALSE;
 }
 
 // Окно уничтожено штатным закрытием: забываем указатель и состояние, чтобы
@@ -600,21 +873,7 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
   if (self->window != GTK_WINDOW(widget)) {
     return;
   }
-  cancel_pending_sources(self);
-  self->window = nullptr;
-  self->strict_hold = FALSE;
-  self->tray_hidden = FALSE;
-  self->window_above = FALSE;
-  self->window_sticky = FALSE;
-  self->saved_decorated = FALSE;
-  self->saved_maximized = FALSE;
-  self->saved_above = FALSE;
-  self->saved_sticky = FALSE;
-  self->saved_geometry_valid = FALSE;
-  self->saved_x = 0;
-  self->saved_y = 0;
-  self->saved_width = 0;
-  self->saved_height = 0;
+  reset_window_state(self);
 }
 
 // Канал work_rest/desktop повторяет контракт Windows-раннера: оболочка шлёт
@@ -786,10 +1045,9 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
-  cancel_pending_sources(self);
+  reset_window_state(self);
   g_clear_object(&self->desktop_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
-  self->window = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
