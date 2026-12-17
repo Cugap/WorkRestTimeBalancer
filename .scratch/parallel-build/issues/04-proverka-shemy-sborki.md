@@ -13,33 +13,33 @@
 
 **Blocked by:** 01, 02, 03, мерж PR.
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] После мержа PR автоматический workflow не запускается (изменения только в
+- [x] После мержа PR автоматический workflow не запускается (изменения только в
       `.github/**`, `.scratch/**`, README) — проверено в Actions.
-- [ ] Ручной `workflow_dispatch` на `main`: `check` зелёный; после него
+- [x] Ручной `workflow_dispatch` на `main`: `check` зелёный; после него
       одновременно стартуют `build-windows` и `build-linux`, а `approve` ждёт
       подтверждения окружения `release`; `build-android` не стартует до
       подтверждения.
-- [ ] Подтверждение запрашивается один раз на запуск; после него
+- [x] Подтверждение запрашивается один раз на запуск; после него
       `build-android` собирает и проверяет подписанный APK, затем стартует
       `release`.
-- [ ] `build-android` отработал на `ubuntu-latest` (Android SDK, keystore,
+- [x] `build-android` отработал на `ubuntu-latest` (Android SDK, keystore,
       `build.ps1 -Target android`, проверка подписи); `build-windows` — на
       `windows-latest`; `build-linux` — на `ubuntu-22.04`; `release` — на
       `windows-latest` и не запускает сборку, Flutter и шаги секретов.
-- [ ] Artifact-ы `android-build`, `windows-build`, `linux-build` содержат по
+- [x] Artifact-ы `android-build`, `windows-build`, `linux-build` содержат по
       одному файлу с ожидаемыми именами; `release` скачал их и опубликовал
       Релиз `v<version>+build.<run_number>` с APK, Windows-zip, Linux-`tar.gz`
       и `SHA256SUMS.txt`; `sha256sum -c SHA256SUMS.txt` сходится; APK подписан
       upload-ключом (отпечаток тот же, что у прошлых Релизов); Windows-zip и
       Linux-архив распаковываются, приложения запускаются.
-- [ ] Red-check и PR-поведение не изменились: PR и push в не-main выполняют
+- [x] Red-check и PR-поведение не изменились: PR и push в не-main выполняют
       только `check`; красный `check` не запускает сборки и публикацию.
-- [ ] Поведение при существующем теге/релизе и повторном запуске не
+- [x] Поведение при существующем теге/релизе и повторном запуске не
       сломано (по логу `Publish GitHub release` или повторным запуском, если
       нужно).
-- [ ] `.\check.ps1` проходит на `main` после мержа: `core: OK`, `app: OK`.
+- [x] `.\check.ps1` проходит на `main` после мержа: `core: OK`, `app: OK`.
 
 ## Comments
 
@@ -49,3 +49,9 @@
   первым Релизом 1.4.0 строгого режима Linux.
 - После успешной проверки (или вместе с ней) мержится PR строгого режима
   Linux; его Релиз 1.4.0 идёт уже через новую параллельную схему.
+- 2026-12-17: владелец прогнал ручной `workflow_dispatch` на `main` (run
+  `50054797247`, workflow `Check`): после зелёного `check` `build-windows` и
+  `build-linux` стартовали параллельно, `approve` ждал подтверждения один раз,
+  затем `build-android` собрал и проверил APK, а `release` опубликовал
+  `v1.3.0+build.55` с APK, Windows-zip, Linux-`tar.gz` и `SHA256SUMS.txt`.
+  `.\check.ps1` на `main` после мержа — `core: OK`, `app: OK`. Тикет закрыт.
