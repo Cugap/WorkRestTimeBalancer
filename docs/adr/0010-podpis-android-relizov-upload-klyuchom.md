@@ -1,6 +1,7 @@
 # Подпись Android-релизов upload-ключом из GitHub Secrets
 
 - **Status**: accepted
+- **Обновлено**: подпись и проверка APK выполняются в job `build-android`, подтверждение Релиза — на гейте `approve` (`environment: release`), см. ADR-0014.
 
 Android release сейчас подписан debug-ключом. На GitHub-hosted раннере
 debug-keystore генерируется заново на каждой машине, поэтому подписи релизов не
