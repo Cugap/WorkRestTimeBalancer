@@ -41,8 +41,8 @@ Future<void> main() async {
   // Трей на Windows и Linux: окно можно свернуть, а ритм и напоминания
   // продолжатся. Автозапуск выбирается по платформе: реестр Windows или XDG
   // autostart Linux. На Linux оболочка при старте выключает недоступные
-  // настройки (строгий режим и сворачивание в трей без хоста) и сохраняет
-  // сессию.
+  // настройки (строгий режим и сворачивание в трей без хоста StatusNotifierItem
+  // или при сбое подъёма трея) и сохраняет сессию.
   final desktop = DesktopShell(
     engine: session.engine,
     clock: clock,
@@ -118,8 +118,8 @@ class WorkRestApp extends StatefulWidget {
   /// подменяют их фейком, не поднимая ни трей, ни автозапуск.
   final DesktopPreferences? desktopPreferences;
 
-  /// Удержание окна Windows на строгом отдыхе; по умолчанию — сам трей. Тесты
-  /// подменяют его фейком, не трогая окно и канал раннера.
+  /// Удержание окна на строгом отдыхе (Windows и Linux); по умолчанию — сам
+  /// трей. Тесты подменяют его фейком, не трогая окно и канал раннера.
   final StrictHoldPort? strictHold;
 
   /// Меню трея, которое пересобирается после каждой смены состояния дня:
@@ -127,11 +127,11 @@ class WorkRestApp extends StatefulWidget {
   final TrayMenuRefresher? trayMenu;
 
   /// Удержание экрана включённым на Android; null — платформа без удержания
-  /// (тесты, Windows). `main()` передаёт настоящий адаптер канала.
+  /// (тесты, Windows и Linux). `main()` передаёт настоящий адаптер канала.
   final KeepScreenOnPort? keepScreenOn;
 
   /// Foreground-сервис строгого режима на Android; null — платформа без него
-  /// (тесты, Windows). `main()` передаёт настоящий адаптер канала.
+  /// (тесты, Windows и Linux). `main()` передаёт настоящий адаптер канала.
   final StrictBackgroundPort? strictBackground;
 
   /// Журнал диагностики; null — встроенная диагностика недоступна (тесты без
@@ -162,9 +162,8 @@ class _WorkRestAppState extends State<WorkRestApp> {
 
   Clock get _clock => widget.clock ?? _fallbackClock;
 
-  /// Платформа умеет удерживать окно на строгом отдыхе. Фейковый порт в
-  /// тестах означает ту же возможность, что и настоящий трей на Windows; на
-  /// Linux строгого режима нет, поэтому опираемся на `supportsStrictMode`, а не
+  /// Платформа умеет удерживать окно на строгом отдыхе: Windows и Linux, а в
+  /// тестах — и фейковый порт. Поэтому опираемся на `supportsStrictMode`, а не
   /// на доступность десктопных интеграций вообще.
   bool get _windowHoldSupported =>
       widget.strictHold != null ||

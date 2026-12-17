@@ -400,14 +400,8 @@ void main() {
     await openSettings(tester);
 
     expect(key('settings-exact-alarms'), findsOneWidget);
-    expect(
-      find.textContaining('пока приложение запущено'),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining('после выхода приложения'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('пока приложение запущено'), findsOneWidget);
+    expect(find.textContaining('после выхода приложения'), findsOneWidget);
     expect(find.textContaining('Напоминания точные'), findsNothing);
     // Запросы разрешений Android на Linux не показываются: статус сообщает,
     // что напоминания работают только при запущенном приложении.
@@ -710,8 +704,7 @@ void main() {
       expect(
         engine.snapshot(clock.now()).events.length,
         eventsBefore + 1,
-        reason:
-            'напоминания и трей включаются одним обновлением настроек',
+        reason: 'напоминания и трей включаются одним обновлением настроек',
       );
       expect(key('settings-desktop-error'), findsNothing);
       expect(
@@ -811,17 +804,32 @@ void main() {
   );
 
   group('настройки платформы', () {
+    const linuxStrictNoTraySubtitle =
+        'Строгий режим недоступен: нужен хост StatusNotifierItem '
+        '(расширение AppIndicator, например в GNOME)';
+    const linuxStrictSubtitle =
+        'Через 15 секунд предложенный отдых начнётся сам: окно выйдет на весь '
+        'экран и удержит внимание в пределах возможностей рабочего окружения; '
+        'на Wayland композитор может не дать удержать окно поверх других';
+    const linuxAutostartWithStrict =
+        'Приложение стартует автоматически при входе в систему. Без автозапуска '
+        'после перезагрузки строгий режим не работает, пока приложение не '
+        'запустят вручную';
+    const linuxAutostartWithoutStrict =
+        'Приложение стартует автоматически при входе в систему. Без автозапуска '
+        'после перезагрузки оно не запустится, пока его не откроют вручную';
+
     FakeDesktopPreferences linuxDesktop({bool trayAvailable = false}) =>
         FakeDesktopPreferences(
-          supportsStrictMode: false,
+          supportsStrictMode: true,
           trayAvailable: trayAvailable,
           trayNeedsStatusNotifierHost: true,
         );
 
-    testWidgets('на Linux строгий режим неактивен и честно объяснён', (
+    testWidgets('на Linux без хоста трея строгий режим неактивен и объяснён', (
       tester,
     ) async {
-      final desktop = linuxDesktop();
+      final desktop = linuxDesktop(trayAvailable: false);
       await tester.pumpWidget(
         WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
       );
@@ -830,11 +838,86 @@ void main() {
       final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
       expect(strict.onChanged, isNull);
       expect(strict.value, isFalse);
-      expect(
-        find.text('На Linux строгий режим пока недоступен'),
-        findsOneWidget,
-      );
+      expect(find.text(linuxStrictNoTraySubtitle), findsOneWidget);
       expect(find.textContaining('15 секунд'), findsNothing);
+      expect(find.textContaining('Wayland'), findsNothing);
+    });
+
+    testWidgets(
+      'на Linux с хостом трея строгий режим активен и предупреждает о '
+      'Wayland',
+      (tester) async {
+        final desktop = linuxDesktop(trayAvailable: true);
+        await tester.pumpWidget(
+          WorkRestApp(
+            engine: engine,
+            clock: clock,
+            desktopPreferences: desktop,
+          ),
+        );
+        await openSettings(tester);
+
+        final strict = tester.widget<SwitchListTile>(
+          key('settings-strict-mode'),
+        );
+        expect(strict.onChanged, isNotNull);
+        expect(strict.value, isFalse);
+        expect(find.text(linuxStrictSubtitle), findsOneWidget);
+        expect(find.textContaining('Wayland'), findsOneWidget);
+      },
+    );
+
+    testWidgets('на Linux включение строгого режима включает напоминания и '
+        'сворачивание в трей', (tester) async {
+      engine = WorkDayEngine(
+        settings: RhythmSettings.defaults.copyWith(notificationsEnabled: false),
+      );
+      final desktop = linuxDesktop(trayAvailable: true);
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      final eventsBefore = engine.snapshot(clock.now()).events.length;
+      await tap(tester, key('settings-strict-mode'));
+
+      final saved = settings();
+      expect(saved.strictMode, isTrue);
+      expect(saved.notificationsEnabled, isTrue);
+      expect(saved.minimizeToTray, isTrue);
+      expect(saved.strictModeActive, isTrue);
+      expect(desktop.closeToTray, isTrue);
+      expect(engine.snapshot(clock.now()).events.length, eventsBefore + 1);
+      final tray = tester.widget<SwitchListTile>(
+        key('settings-minimize-to-tray'),
+      );
+      expect(tray.value, isTrue);
+      expect(tray.onChanged, isNull);
+      expect(key('settings-desktop-error'), findsNothing);
+    });
+
+    testWidgets('на Linux отказ трея при включении строгого режима называет '
+        'StatusNotifierItem', (tester) async {
+      final desktop = linuxDesktop(trayAvailable: true)..accepts = false;
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-strict-mode'));
+
+      expect(settings().strictMode, isFalse);
+      expect(settings().notificationsEnabled, isTrue);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-strict-mode')).value,
+        isFalse,
+      );
+      final error = tester.widget<Text>(key('settings-desktop-error'));
+      expect(error.data, contains('StatusNotifierItem'));
+      expect(error.data, contains('недоступен'));
+      expect(error.data, contains('строгий режим не включён'));
+      expect(find.textContaining('не разрешила свернуть'), findsNothing);
+      expect(key('settings-desktop-notice'), findsNothing);
     });
 
     testWidgets('на Linux без хоста трея переключатель трея неактивен и '
@@ -856,14 +939,18 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.textContaining('AppIndicator'), findsOneWidget);
-      expect(find.textContaining('GNOME'), findsOneWidget);
+      expect(find.textContaining('AppIndicator'), findsWidgets);
+      expect(find.textContaining('GNOME'), findsWidgets);
       expect(
         find.textContaining('панели задач'),
         findsNothing,
         reason: 'на Linux подпись не обещает механику Windows',
       );
       expect(find.textContaining('Показать скрытые значки'), findsNothing);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-strict-mode')).onChanged,
+        isNull,
+      );
 
       final autostart = tester.widget<SwitchListTile>(
         key('settings-launch-at-startup'),
@@ -873,7 +960,8 @@ void main() {
         isNotNull,
         reason: 'автозапуск работает и без хоста трея',
       );
-      expect(find.textContaining('при входе в систему'), findsOneWidget);
+      expect(find.text(linuxAutostartWithoutStrict), findsOneWidget);
+      expect(find.textContaining('строгий режим'), findsNothing);
       expect(find.textContaining('Windows'), findsNothing);
 
       await tap(tester, key('settings-launch-at-startup'));
@@ -901,21 +989,121 @@ void main() {
       );
       expect(find.textContaining('панели задач'), findsNothing);
       expect(find.textContaining('Показать скрытые значки'), findsNothing);
-      expect(find.textContaining('при входе в систему'), findsOneWidget);
+      expect(find.text(linuxAutostartWithStrict), findsOneWidget);
       expect(find.textContaining('Windows'), findsNothing);
       expect(
         tester.widget<SwitchListTile>(key('settings-strict-mode')).onChanged,
-        isNull,
+        isNotNull,
       );
+      expect(find.text(linuxStrictSubtitle), findsOneWidget);
 
       await tap(tester, trayTile);
       expect(desktop.closeToTray, isTrue);
       expect(settings().minimizeToTray, isTrue);
     });
 
-    testWidgets('на Linux импорт strictMode выключает его и объясняет', (
-      tester,
-    ) async {
+    testWidgets('на Linux включение напоминаний при сохранённом строгом режиме '
+        'включает трей', (tester) async {
+      engine = WorkDayEngine(
+        settings: RhythmSettings.defaults.copyWith(
+          notificationsEnabled: false,
+          strictMode: true,
+        ),
+      );
+      final desktop = linuxDesktop(trayAvailable: true);
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-notifications'));
+
+      final saved = settings();
+      expect(saved.notificationsEnabled, isTrue);
+      expect(saved.strictMode, isTrue);
+      expect(saved.strictModeActive, isTrue);
+      expect(saved.minimizeToTray, isTrue);
+      expect(desktop.closeToTray, isTrue);
+      expect(key('settings-desktop-error'), findsNothing);
+    });
+
+    testWidgets('на Linux отказ трея при включении напоминаний называет '
+        'StatusNotifierItem', (tester) async {
+      engine = WorkDayEngine(
+        settings: RhythmSettings.defaults.copyWith(
+          notificationsEnabled: false,
+          strictMode: true,
+        ),
+      );
+      final desktop = linuxDesktop(trayAvailable: true)..accepts = false;
+      await tester.pumpWidget(
+        WorkRestApp(engine: engine, clock: clock, desktopPreferences: desktop),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-notifications'));
+
+      final saved = settings();
+      expect(saved.notificationsEnabled, isFalse);
+      expect(saved.strictMode, isTrue);
+      expect(saved.strictModeActive, isFalse);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-notifications')).value,
+        isFalse,
+      );
+      final error = tester.widget<Text>(key('settings-desktop-error'));
+      expect(error.data, contains('StatusNotifierItem'));
+      expect(error.data, contains('напоминания не включены'));
+      expect(error.data, contains('строгий режим не действует'));
+    });
+
+    testWidgets('на Linux импорт strictMode с хостом трея оставляет режим и '
+        'включает сворачивание в трей', (tester) async {
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(
+          strictMode: true,
+          minimizeToTray: false,
+        ),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = linuxDesktop(trayAvailable: true);
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(saved.strictMode, isTrue);
+      expect(saved.strictModeActive, isTrue);
+      expect(
+        saved.minimizeToTray,
+        isTrue,
+        reason: 'действующему строгому режиму нужен запущенный процесс',
+      );
+      expect(desktop.closeToTray, isTrue);
+      expect(key('settings-desktop-error'), findsNothing);
+      expect(key('settings-desktop-notice'), findsNothing);
+      final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
+      expect(strict.value, isTrue);
+      expect(strict.onChanged, isNotNull);
+      final tray = tester.widget<SwitchListTile>(
+        key('settings-minimize-to-tray'),
+      );
+      expect(tray.value, isTrue);
+      expect(tray.onChanged, isNull);
+    });
+
+    testWidgets('на Linux импорт strictMode при выключенных напоминаниях '
+        'сохраняет недействующий режим', (tester) async {
       final imported = PersistedDocument(
         settings: RhythmSettings.defaults.copyWith(
           strictMode: true,
@@ -939,24 +1127,86 @@ void main() {
       await tap(tester, key('import-confirm'));
 
       final saved = settings();
-      expect(
-        saved.strictMode,
-        isFalse,
-        reason:
-            'на Linux строгий режим выключается даже при выключенных '
-            'напоминаниях',
-      );
+      expect(saved.strictMode, isTrue);
       expect(saved.strictModeActive, isFalse);
       expect(saved.notificationsEnabled, isFalse);
+      expect(
+        desktop.closeToTray,
+        isNull,
+        reason: 'недействующий строгий режим не требует сворачивания в трей',
+      );
+      expect(key('settings-desktop-error'), findsNothing);
+      expect(key('settings-desktop-notice'), findsNothing);
+      expect(
+        tester.widget<SwitchListTile>(key('settings-strict-mode')).value,
+        isTrue,
+      );
+    });
+
+    testWidgets('на Linux импорт strictMode без хоста трея выключает его и '
+        'объясняет', (tester) async {
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(strictMode: true),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = linuxDesktop(trayAvailable: false);
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(saved.strictMode, isFalse);
+      expect(saved.strictModeActive, isFalse);
       expect(desktop.closeToTray, isNull);
       expect(key('settings-desktop-error'), findsNothing);
       expect(key('settings-desktop-notice'), findsOneWidget);
       final strictNotice = tester.widget<Text>(key('settings-desktop-notice'));
-      expect(strictNotice.data, contains('На Linux строгий режим'));
+      expect(strictNotice.data, contains('Строгий режим на Linux недоступен'));
+      expect(strictNotice.data, contains('StatusNotifierItem'));
       expect(strictNotice.data, contains('после импорта'));
       final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
       expect(strict.value, isFalse);
       expect(strict.onChanged, isNull);
+    });
+
+    testWidgets('на Linux импорт strictMode при отказе трея выключает его и '
+        'показывает Linux-ошибку', (tester) async {
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(strictMode: true),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = linuxDesktop(trayAvailable: true)..accepts = false;
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(saved.strictMode, isFalse);
+      expect(saved.strictModeActive, isFalse);
+      final error = tester.widget<Text>(key('settings-desktop-error'));
+      expect(error.data, contains('StatusNotifierItem'));
+      expect(error.data, contains('строгий режим выключен после импорта'));
+      expect(key('settings-desktop-notice'), findsNothing);
     });
 
     testWidgets('на Linux импорт minimizeToTray без хоста трея выключает его '
@@ -1030,8 +1280,50 @@ void main() {
       expect(key('settings-desktop-error'), findsNothing);
       expect(key('settings-desktop-notice'), findsOneWidget);
       final bothNotice = tester.widget<Text>(key('settings-desktop-notice'));
-      expect(bothNotice.data, contains('На Linux строгий режим'));
+      expect(bothNotice.data, contains('Строгий режим на Linux недоступен'));
+      expect(bothNotice.data, contains('StatusNotifierItem'));
       expect(bothNotice.data, contains('сворачивание в трей'));
+    });
+
+    testWidgets('импорт strictMode на десктопе без поддержки выключает его без '
+        'Linux-объяснения', (tester) async {
+      final imported = PersistedDocument(
+        settings: RhythmSettings.defaults.copyWith(strictMode: true),
+        journal: const <WorkDayEvent>[],
+      );
+      final gateway = FakeFileGateway(picked: imported.toJsonString());
+      final desktop = FakeDesktopPreferences(
+        supportsStrictMode: false,
+        trayAvailable: true,
+      );
+      await tester.pumpWidget(
+        WorkRestApp(
+          engine: engine,
+          clock: clock,
+          fileGateway: gateway,
+          desktopPreferences: desktop,
+        ),
+      );
+      await openSettings(tester);
+
+      await tap(tester, key('settings-import'));
+      await tap(tester, key('import-confirm'));
+
+      final saved = settings();
+      expect(saved.strictMode, isFalse);
+      expect(saved.strictModeActive, isFalse);
+      expect(key('settings-desktop-error'), findsNothing);
+      expect(key('settings-desktop-notice'), findsOneWidget);
+      final notice = tester.widget<Text>(key('settings-desktop-notice'));
+      expect(
+        notice.data,
+        contains('Строгий режим на этой платформе пока недоступен'),
+      );
+      expect(notice.data, isNot(contains('На Linux')));
+      expect(notice.data, isNot(contains('StatusNotifierItem')));
+      final strict = tester.widget<SwitchListTile>(key('settings-strict-mode'));
+      expect(strict.value, isFalse);
+      expect(strict.onChanged, isNull);
     });
 
     testWidgets('десктоп без строгого режима не называется Linux без признака '
@@ -1051,7 +1343,14 @@ void main() {
       );
       expect(find.textContaining('На Linux'), findsNothing);
       expect(find.textContaining('StatusNotifierItem'), findsNothing);
-      expect(find.textContaining('при входе в систему'), findsOneWidget);
+      expect(
+        find.text(
+          'Приложение стартует автоматически при входе в систему. '
+          'Без автозапуска после перезагрузки оно не запустится, '
+          'пока его не откроют вручную',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('на Windows подписи и активность переключателей прежние', (

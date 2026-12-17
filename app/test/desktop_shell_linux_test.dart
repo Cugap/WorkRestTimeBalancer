@@ -167,7 +167,8 @@ void main() {
     );
   }
 
-  test('признаки платформы: Windows и Linux поддержаны, строгий режим — Windows', () {
+  test('признаки платформы: Windows и Linux поддержаны, строгий режим есть на '
+      'обоих', () {
     final windows = buildShell(platform: TargetPlatform.windows);
     expect(windows.isSupported, isTrue);
     expect(windows.supportsStrictMode, isTrue);
@@ -176,7 +177,7 @@ void main() {
 
     final linux = buildShell(platform: TargetPlatform.linux);
     expect(linux.isSupported, isTrue);
-    expect(linux.supportsStrictMode, isFalse);
+    expect(linux.supportsStrictMode, isTrue);
     expect(
       linux.trayAvailable,
       isFalse,
@@ -203,7 +204,7 @@ void main() {
     );
 
     expect(shell.isSupported, isTrue);
-    expect(shell.supportsStrictMode, isFalse);
+    expect(shell.supportsStrictMode, isTrue);
   });
 
   test('PNG-иконка трея лежит в assets и не меньше 64×64', () async {
@@ -237,26 +238,30 @@ void main() {
     expect(shell.autostart, isA<XdgAutostart>());
   });
 
-  test('на Linux пункты меню «Выход» и «Завершить» работают как на Windows', () {
-    engine.startWorkDay(clock.now());
-    clock.advance(const Duration(minutes: 5));
-    var exits = 0;
-    final shell = buildShell(trayHostProbe: () async => true);
-    shell.onExitRequested = () => exits++;
+  test(
+    'на Linux пункты меню «Выход» и «Завершить» работают как на Windows',
+    () {
+      engine.startWorkDay(clock.now());
+      clock.advance(const Duration(minutes: 5));
+      var exits = 0;
+      final shell = buildShell(trayHostProbe: () async => true);
+      shell.onExitRequested = () => exits++;
 
-    shell.onTrayMenuItemClick(MenuItem(key: DesktopShell.exitItemKey));
-    expect(exits, 1);
+      shell.onTrayMenuItemClick(MenuItem(key: DesktopShell.exitItemKey));
+      expect(exits, 1);
 
-    shell.onTrayMenuItemClick(MenuItem(key: DesktopShell.finishItemKey));
-    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.finished);
-  });
+      shell.onTrayMenuItemClick(MenuItem(key: DesktopShell.finishItemKey));
+      expect(engine.snapshot(clock.now()).phase, WorkDayPhase.finished);
+    },
+  );
 
-  test('Linux при старте выключает сохранённый strictMode и сохраняет '
+  test('Linux без хоста трея выключает strictMode и minimizeToTray и сохраняет '
       'сессию', () async {
     final store = FakeDocumentStore(
       PersistedDocument(
         settings: const RhythmSettings(
           strictMode: true,
+          minimizeToTray: true,
           launchAtStartup: true,
         ),
         journal: const <WorkDayEvent>[],
@@ -271,7 +276,7 @@ void main() {
       platform: TargetPlatform.linux,
       autostart: autostart,
       tray: tray,
-      trayHostProbe: () async => true,
+      trayHostProbe: () async => false,
       saveSession: session.save,
     );
 
@@ -280,20 +285,22 @@ void main() {
     final saved = session.engine.snapshot(clock.now()).settings;
     expect(saved.strictMode, isFalse);
     expect(saved.strictModeActive, isFalse);
+    expect(saved.minimizeToTray, isFalse);
+    expect(saved.launchAtStartup, isTrue);
     expect(
       store.writes,
       1,
-      reason: 'выключенная настройка сохраняется в сессию',
+      reason: 'выключенные настройки сохраняются в сессию',
     );
     final persisted = PersistedDocument.fromJsonString(store.document!);
     expect(persisted.settings.strictMode, isFalse);
-    expect(
-      autostart.calls,
-      [true],
-      reason: 'остальные настройки не теряются при выключении strictMode',
-    );
-    expect(tray.icons, ['assets/tray_icon.png']);
-    expect(shell.closeToTray, isFalse);
+    expect(persisted.settings.minimizeToTray, isFalse);
+    expect(persisted.settings.launchAtStartup, isTrue);
+    expect(autostart.calls, [
+      true,
+    ], reason: 'остальные настройки не теряются при выключении недоступных');
+    expect(tray.icons, isEmpty);
+    expect(windowCalls, isEmpty);
   });
 
   test('Linux без хоста трея выключает minimizeToTray при старте и сохраняет '
@@ -334,8 +341,8 @@ void main() {
     expect(autostart.calls, [true]);
   });
 
-  test('Linux с хостом трея выключает strictMode, но сохраняет '
-      'minimizeToTray', () async {
+  test('Linux с хостом трея сохраняет strictMode и minimizeToTray и не '
+      'выключает настройки', () async {
     engine = engineWith(
       strictMode: true,
       minimizeToTray: true,
@@ -357,16 +364,41 @@ void main() {
     await shell.start();
 
     final saved = engine.snapshot(clock.now()).settings;
-    expect(saved.strictMode, isFalse);
+    expect(saved.strictMode, isTrue);
     expect(saved.minimizeToTray, isTrue);
-    expect(saves, 1);
+    expect(saves, 0);
     expect(shell.closeToTray, isTrue);
     expect(tray.icons, ['assets/tray_icon.png']);
     expect(autostart.calls, [true]);
   });
 
-  test('ошибка инициализации трея выключает сохранённый minimizeToTray', () async {
-    engine = engineWith(minimizeToTray: true, launchAtStartup: true);
+  test('Linux с хостом трея включает перехват закрытия по strictModeActive '
+      'даже без minimizeToTray', () async {
+    engine = engineWith(strictMode: true, minimizeToTray: false);
+    final tray = FakeTray(events: events);
+    final shell = buildShell(tray: tray, trayHostProbe: () async => true);
+
+    await shell.start();
+
+    final saved = engine.snapshot(clock.now()).settings;
+    expect(saved.strictMode, isTrue);
+    expect(saved.strictModeActive, isTrue);
+    expect(saved.minimizeToTray, isFalse);
+    expect(shell.closeToTray, isTrue);
+    expect(
+      windowCalls.where((call) => call.method == 'setCloseToTray'),
+      hasLength(1),
+    );
+    expect(windowCalls.single.arguments, isTrue);
+  });
+
+  test('ошибка инициализации трея выключает сохранённые strictMode и '
+      'minimizeToTray и сохраняет сессию', () async {
+    engine = engineWith(
+      strictMode: true,
+      minimizeToTray: true,
+      launchAtStartup: true,
+    );
     final autostart = FakeAutostart(events: events);
     final tray = FakeTray(events: events)
       ..iconFailure = StateError('icon not found');
@@ -383,8 +415,10 @@ void main() {
 
     await shell.start();
 
+    final saved = engine.snapshot(clock.now()).settings;
     expect(shell.trayAvailable, isFalse);
-    expect(engine.snapshot(clock.now()).settings.minimizeToTray, isFalse);
+    expect(saved.strictMode, isFalse);
+    expect(saved.minimizeToTray, isFalse);
     expect(saves, 1);
     expect(autostart.calls, [true]);
   });
@@ -416,7 +450,7 @@ void main() {
     expect(shell.closeToTray, isTrue);
   });
 
-  test('Linux setHold не отправляет удержание окна', () async {
+  test('Linux setHold отправляет setStrictHold true и false', () async {
     final shell = buildShell(trayHostProbe: () async => true);
     await shell.start();
     windowCalls.clear();
@@ -424,7 +458,29 @@ void main() {
     await shell.setHold(true);
     await shell.setHold(false);
 
-    expect(windowCalls, isEmpty);
+    expect(windowCalls.map((call) => call.method), [
+      'setStrictHold',
+      'setStrictHold',
+    ]);
+    expect(windowCalls.map((call) => call.arguments), [true, false]);
+  });
+
+  test('Linux setHold логирует ошибку канала и не срывает отдых', () async {
+    final logs = <String>[];
+    final original = debugPrint;
+    debugPrint = (String? message, {int? wrapWidth}) {
+      logs.add(message ?? '');
+    };
+    addTearDown(() => debugPrint = original);
+    final shell = buildShell(trayHostProbe: () async => true);
+    await shell.start();
+    channelFailure = PlatformException(code: 'unavailable');
+
+    await expectLater(shell.setHold(true), completes);
+    await expectLater(shell.setHold(false), completes);
+
+    expect(logs, hasLength(2));
+    expect(logs.every((message) => message.contains('window channel')), isTrue);
   });
 
   test('Linux без хоста трея: трей не поднимается, закрытие не '
@@ -459,25 +515,25 @@ void main() {
     expect(autostart.calls, [true]);
     expect(events.first, 'probe', reason: 'сначала проверяется хост трея');
     expect(events, contains('autostart:true'));
-    expect(
-      events.where((event) => event.startsWith('tray:')),
-      isEmpty,
-    );
+    expect(events.where((event) => event.startsWith('tray:')), isEmpty);
   });
 
-  test('Linux без хоста трея всё равно выключает автозапуск по настройке', () async {
-    engine = engineWith(launchAtStartup: false);
-    final autostart = FakeAutostart(events: events);
-    final shell = buildShell(
-      autostart: autostart,
-      trayHostProbe: () async => false,
-    );
+  test(
+    'Linux без хоста трея всё равно выключает автозапуск по настройке',
+    () async {
+      engine = engineWith(launchAtStartup: false);
+      final autostart = FakeAutostart(events: events);
+      final shell = buildShell(
+        autostart: autostart,
+        trayHostProbe: () async => false,
+      );
 
-    await shell.start();
+      await shell.start();
 
-    expect(autostart.calls, [false]);
-    expect(autostart.enabled, isFalse);
-  });
+      expect(autostart.calls, [false]);
+      expect(autostart.enabled, isFalse);
+    },
+  );
 
   test('ошибка проверки хоста трея считается недоступностью', () async {
     engine = engineWith(minimizeToTray: true, launchAtStartup: true);
@@ -498,57 +554,57 @@ void main() {
     expect(autostart.calls, [true]);
   });
 
-  test('Linux с хостом трея поднимает трей с PNG и включает перехват по настройке', () async {
-    engine = engineWith(minimizeToTray: true, launchAtStartup: false);
-    final autostart = FakeAutostart(events: events);
-    final tray = FakeTray(events: events);
-    final shell = buildShell(
-      autostart: autostart,
-      tray: tray,
-      trayHostProbe: () async {
-        events.add('probe');
-        return true;
-      },
-    );
+  test(
+    'Linux с хостом трея поднимает трей с PNG и включает перехват по настройке',
+    () async {
+      engine = engineWith(minimizeToTray: true, launchAtStartup: false);
+      final autostart = FakeAutostart(events: events);
+      final tray = FakeTray(events: events);
+      final shell = buildShell(
+        autostart: autostart,
+        tray: tray,
+        trayHostProbe: () async {
+          events.add('probe');
+          return true;
+        },
+      );
 
-    await shell.start();
+      await shell.start();
 
-    expect(shell.trayAvailable, isTrue);
-    expect(shell.closeToTray, isTrue);
-    expect(tray.icons, ['assets/tray_icon.png']);
-    expect(tray.toolTips, ['WorkRestTimeBalancer']);
-    expect(tray.menus, hasLength(1));
-    expect(tray.menus.single.items!.map((item) => item.key), [
-      DesktopShell.openItemKey,
-      DesktopShell.finishItemKey,
-      DesktopShell.exitItemKey,
-    ]);
-    expect(tray.listenersAdded, 1);
-    expect(
-      windowCalls.where(
-        (call) => call.method == 'setCloseToTray' && call.arguments == true,
-      ),
-      hasLength(1),
-    );
-    expect(events.first, 'probe');
-    expect(
-      events.indexOf('tray:listener'),
-      lessThan(events.indexOf('channel:setCloseToTray:true')),
-      reason: 'перехват включается только после успешного подъёма трея',
-    );
-    expect(events, contains('tray:icon:assets/tray_icon.png'));
-    expect(events, contains('tray:menu'));
-    expect(autostart.calls, [false]);
-  });
+      expect(shell.trayAvailable, isTrue);
+      expect(shell.closeToTray, isTrue);
+      expect(tray.icons, ['assets/tray_icon.png']);
+      expect(tray.toolTips, ['WorkRestTimeBalancer']);
+      expect(tray.menus, hasLength(1));
+      expect(tray.menus.single.items!.map((item) => item.key), [
+        DesktopShell.openItemKey,
+        DesktopShell.finishItemKey,
+        DesktopShell.exitItemKey,
+      ]);
+      expect(tray.listenersAdded, 1);
+      expect(
+        windowCalls.where(
+          (call) => call.method == 'setCloseToTray' && call.arguments == true,
+        ),
+        hasLength(1),
+      );
+      expect(events.first, 'probe');
+      expect(
+        events.indexOf('tray:listener'),
+        lessThan(events.indexOf('channel:setCloseToTray:true')),
+        reason: 'перехват включается только после успешного подъёма трея',
+      );
+      expect(events, contains('tray:icon:assets/tray_icon.png'));
+      expect(events, contains('tray:menu'));
+      expect(autostart.calls, [false]);
+    },
+  );
 
   test('Linux с хостом трея при выключенном сворачивании не перехватывает '
       'закрытие', () async {
     engine = engineWith(minimizeToTray: false);
     final tray = FakeTray(events: events);
-    final shell = buildShell(
-      tray: tray,
-      trayHostProbe: () async => true,
-    );
+    final shell = buildShell(tray: tray, trayHostProbe: () async => true);
 
     await shell.start();
 
@@ -595,10 +651,7 @@ void main() {
     engine = engineWith(minimizeToTray: true);
     final tray = FakeTray(events: events)
       ..menuFailure = StateError('menu failed');
-    final shell = buildShell(
-      tray: tray,
-      trayHostProbe: () async => true,
-    );
+    final shell = buildShell(tray: tray, trayHostProbe: () async => true);
 
     await expectLater(shell.start(), completes);
 
@@ -608,52 +661,61 @@ void main() {
     expect(windowCalls, isEmpty);
   });
 
-  test('Linux setCloseToTray(true) при недоступном трее возвращает false', () async {
-    engine = engineWith(minimizeToTray: true);
-    final shell = buildShell(trayHostProbe: () async => false);
-    await shell.start();
-    windowCalls.clear();
-    events.clear();
+  test(
+    'Linux setCloseToTray(true) при недоступном трее возвращает false',
+    () async {
+      engine = engineWith(minimizeToTray: true);
+      final shell = buildShell(trayHostProbe: () async => false);
+      await shell.start();
+      windowCalls.clear();
+      events.clear();
 
-    expect(await shell.setCloseToTray(true), isFalse);
-    expect(shell.closeToTray, isFalse);
-    expect(
-      windowCalls.where(
-        (call) => call.method == 'setCloseToTray' && call.arguments == true,
-      ),
-      isEmpty,
-    );
-  });
+      expect(await shell.setCloseToTray(true), isFalse);
+      expect(shell.closeToTray, isFalse);
+      expect(
+        windowCalls.where(
+          (call) => call.method == 'setCloseToTray' && call.arguments == true,
+        ),
+        isEmpty,
+      );
+    },
+  );
 
-  test('Linux setCloseToTray(true) при доступном трее включает перехват', () async {
-    engine = engineWith();
-    final shell = buildShell(trayHostProbe: () async => true);
-    await shell.start();
-    windowCalls.clear();
+  test(
+    'Linux setCloseToTray(true) при доступном трее включает перехват',
+    () async {
+      engine = engineWith();
+      final shell = buildShell(trayHostProbe: () async => true);
+      await shell.start();
+      windowCalls.clear();
 
-    expect(await shell.setCloseToTray(true), isTrue);
-    expect(shell.closeToTray, isTrue);
-    expect(windowCalls.single.method, 'setCloseToTray');
-    expect(windowCalls.single.arguments, true);
+      expect(await shell.setCloseToTray(true), isTrue);
+      expect(shell.closeToTray, isTrue);
+      expect(windowCalls.single.method, 'setCloseToTray');
+      expect(windowCalls.single.arguments, true);
 
-    expect(await shell.setCloseToTray(false), isTrue);
-    expect(shell.closeToTray, isFalse);
-    expect(windowCalls.last.arguments, false);
-  });
+      expect(await shell.setCloseToTray(false), isTrue);
+      expect(shell.closeToTray, isFalse);
+      expect(windowCalls.last.arguments, false);
+    },
+  );
 
-  test('Linux setLaunchAtStartup работает независимо от доступности трея', () async {
-    final autostart = FakeAutostart(events: events);
-    final shell = buildShell(
-      autostart: autostart,
-      trayHostProbe: () async => false,
-    );
-    await shell.start();
-    expect(shell.trayAvailable, isFalse);
+  test(
+    'Linux setLaunchAtStartup работает независимо от доступности трея',
+    () async {
+      final autostart = FakeAutostart(events: events);
+      final shell = buildShell(
+        autostart: autostart,
+        trayHostProbe: () async => false,
+      );
+      await shell.start();
+      expect(shell.trayAvailable, isFalse);
 
-    expect(await shell.setLaunchAtStartup(true), isTrue);
-    expect(autostart.calls, [false, true]);
-    expect(autostart.enabled, isTrue);
-  });
+      expect(await shell.setLaunchAtStartup(true), isTrue);
+      expect(autostart.calls, [false, true]);
+      expect(autostart.enabled, isTrue);
+    },
+  );
 
   test('Linux refresh при недоступном трее — no-op', () async {
     final tray = FakeTray(events: events);
@@ -731,14 +793,23 @@ void main() {
 
   test('на Windows ошибка инициализации трея делает трей недоступным и '
       'выключает перехват закрытия', () async {
-    engine = engineWith(minimizeToTray: true, launchAtStartup: true);
+    engine = engineWith(
+      strictMode: true,
+      minimizeToTray: true,
+      launchAtStartup: true,
+    );
+    var saves = 0;
     final autostart = FakeAutostart(events: events);
     final tray = FakeTray(events: events)
       ..iconFailure = StateError('icon not found');
-    final shell = buildShell(
+    final shell = DesktopShell(
+      engine: engine,
+      clock: clock,
       platform: TargetPlatform.windows,
       autostart: autostart,
       tray: tray,
+      trayHostProbe: () async => false,
+      saveSession: () async => saves++,
     );
 
     await expectLater(shell.start(), completes);
@@ -746,6 +817,9 @@ void main() {
     expect(shell.trayAvailable, isFalse);
     expect(shell.closeToTray, isFalse);
     expect(tray.destroyCalls, 1);
+    expect(engine.snapshot(clock.now()).settings.strictMode, isTrue);
+    expect(engine.snapshot(clock.now()).settings.minimizeToTray, isTrue);
+    expect(saves, 0, reason: 'Windows-путь не выключает настройки');
     expect(
       windowCalls
           .where((call) => call.method == 'setCloseToTray')
@@ -777,36 +851,42 @@ void main() {
     expect(shell.closeToTray, isFalse);
   });
 
-  test('пункт трея «Открыть приложение» на Linux показывает скрытое окно', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    final shell = buildShell(trayHostProbe: () async => true);
-    var opened = 0;
-    shell.onOpenRequested = () => opened++;
+  test(
+    'пункт трея «Открыть приложение» на Linux показывает скрытое окно',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final shell = buildShell(trayHostProbe: () async => true);
+      var opened = 0;
+      shell.onOpenRequested = () => opened++;
 
-    shell.onTrayMenuItemClick(MenuItem(key: DesktopShell.openItemKey));
-    await pumpEventQueue();
+      shell.onTrayMenuItemClick(MenuItem(key: DesktopShell.openItemKey));
+      await pumpEventQueue();
 
-    expect(opened, 1);
-    expect(
-      windowCalls.map((call) => call.method),
-      containsAll(<String>['showWindow', 'markUserOpened']),
-    );
-  });
+      expect(opened, 1);
+      expect(
+        windowCalls.map((call) => call.method),
+        containsAll(<String>['showWindow', 'markUserOpened']),
+      );
+    },
+  );
 
-  test('markUserOpened на Linux отправляет метод и переживает ошибку канала', () async {
-    final shell = buildShell();
+  test(
+    'markUserOpened на Linux отправляет метод и переживает ошибку канала',
+    () async {
+      final shell = buildShell();
 
-    await shell.markUserOpened();
-    expect(
-      windowCalls.where((call) => call.method == 'markUserOpened'),
-      hasLength(1),
-    );
+      await shell.markUserOpened();
+      expect(
+        windowCalls.where((call) => call.method == 'markUserOpened'),
+        hasLength(1),
+      );
 
-    channelFailure = PlatformException(code: 'unavailable');
-    await expectLater(shell.markUserOpened(), completes);
+      channelFailure = PlatformException(code: 'unavailable');
+      await expectLater(shell.markUserOpened(), completes);
 
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(windowChannel, null);
-    await expectLater(shell.markUserOpened(), completes);
-  });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(windowChannel, null);
+      await expectLater(shell.markUserOpened(), completes);
+    },
+  );
 }

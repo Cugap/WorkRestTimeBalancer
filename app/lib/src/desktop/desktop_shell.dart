@@ -33,11 +33,13 @@ abstract interface class DesktopPreferences {
   /// Десктопные интеграции доступны: Windows и Linux.
   bool get isSupported;
 
-  /// Строгий режим с удержанием окна доступен: только Windows.
+  /// Строгий режим с удержанием окна доступен платформе: Windows и Linux.
+  /// Это свойство платформы, а не текущая доступность: на Linux режиму ещё
+  /// нужен работающий трей.
   bool get supportsStrictMode;
 
   /// Трей доступен сейчас: на Windows всегда, если запуск не сорвался, на
-  /// Linux — по проверке хоста.
+  /// Linux — по проверке хоста и успешному подъёму.
   bool get trayAvailable;
 
   /// Трею нужен внешний хост StatusNotifierItem (Linux). На Windows трей
@@ -61,9 +63,9 @@ abstract interface class TrayMenuRefresher {
 ///
 /// Ядро о трее не знает: ритм и напоминания идут как обычно, а трей только
 /// прячет окно и даёт открыть приложение или завершить рабочий день. На Linux
-/// оболочка при старте выключает в ядре настройки, которые платформа не
-/// поддерживает (строгий режим и сворачивание в трей без хоста
-/// StatusNotifierItem), и сохраняет сессию. Ошибки платформы логируются:
+/// оболочка при старте выключает в ядре настройки, недоступные без трея
+/// (строгий режим и сворачивание в трей без хоста StatusNotifierItem или при
+/// сбое подъёма трея), и сохраняет сессию. Ошибки платформы логируются:
 /// интеграции не должны срывать работу приложения.
 final class DesktopShell
     with TrayListener
@@ -121,13 +123,21 @@ final class DesktopShell
       _targetPlatform == TargetPlatform.linux;
 
   @override
-  bool get supportsStrictMode => _targetPlatform == TargetPlatform.windows;
+  bool get supportsStrictMode =>
+      _targetPlatform == TargetPlatform.windows ||
+      _targetPlatform == TargetPlatform.linux;
 
   @override
-  bool get trayAvailable =>
-      _targetPlatform == TargetPlatform.windows
+  bool get trayAvailable => _targetPlatform == TargetPlatform.windows
       ? !_trayUnavailable
       : _trayAvailable;
+
+  /// Строгий режим доступен сейчас: платформа его поддерживает, а на Linux
+  /// ещё и работает трей. На Windows отказ трея не выключает режим: попытка
+  /// включения честно покажет ошибку.
+  bool get _strictModeAvailable =>
+      supportsStrictMode &&
+      (_targetPlatform != TargetPlatform.linux || trayAvailable);
 
   @override
   bool get trayNeedsStatusNotifierHost =>
@@ -153,7 +163,8 @@ final class DesktopShell
   ///
   /// Сбой автозапуска не должен ломать трей, поэтому каждый шаг ловит ошибку
   /// сам. На Windows сбой трея не лишает приложение перехвата закрытия, а на
-  /// Linux без трея перехват намеренно не включается.
+  /// Linux без трея перехват намеренно не включается и строгий режим
+  /// выключается.
   Future<void> start() async {
     if (!isSupported || _started) {
       return;
@@ -208,8 +219,9 @@ final class DesktopShell
 
   /// Старт на Linux: сначала проверяется хост StatusNotifierItem. Без него
   /// трей не поднимается и закрытие окна не перехватывается — иначе закрытое
-  /// окно нечем было бы вернуть. Автозапуск синхронизируется в любом случае.
-  /// Недоступные платформе настройки выключаются в ядре до их применения.
+  /// окно нечем было бы вернуть. Без доступного трея строгий режим и
+  /// сворачивание в трей выключаются в ядре и сохраняются в сессию.
+  /// Автозапуск синхронизируется в любом случае.
   Future<void> _startLinux(RhythmSettings settings) async {
     _trayAvailable = await _checkTrayHost();
     settings = await _disableUnavailableSettings(settings);
@@ -223,17 +235,15 @@ final class DesktopShell
       // Значок мог успеть появиться до ошибки меню или подписки: убираем
       // частично поднятый трей, чтобы не оставить висящий значок.
       await _attempt('tray cleanup', _tray.destroy);
-      // Трей так и не поднялся: сохранённое сворачивание в трей выключаем,
-      // иначе оно останется в документе обещанием несуществующего трея.
+      // Трей так и не поднялся: сохранённые строгий режим и сворачивание в
+      // трей выключаем, иначе они останутся в документе обещанием
+      // несуществующего трея.
       await _disableUnavailableSettings(settings);
       return;
     }
     // Перехват закрытия включается только после успешного подъёма трея.
     final desired = settings.minimizeToTray || settings.strictModeActive;
-    final applied = await _invokeWindowMethod<void>(
-      'setCloseToTray',
-      desired,
-    );
+    final applied = await _invokeWindowMethod<void>('setCloseToTray', desired);
     _closeToTray = desired && applied;
   }
 
@@ -245,14 +255,15 @@ final class DesktopShell
   );
 
   /// Выключить в ядре настройки, недоступные платформе сейчас: строгий режим
-  /// без удержания окна и сворачивание в трей без хоста. Ядро о платформах не
-  /// знает, поэтому оболочка сама обновляет настройки и просит сохранить
-  /// сессию, чтобы выключенное не вернулось после перезапуска.
+  /// без поддержки платформы или без трея на Linux и сворачивание в трей без
+  /// хоста. Ядро о платформах не знает, поэтому оболочка сама обновляет
+  /// настройки и просит сохранить сессию, чтобы выключенное не вернулось после
+  /// перезапуска.
   Future<RhythmSettings> _disableUnavailableSettings(
     RhythmSettings settings,
   ) async {
     final updated = settings.copyWith(
-      strictMode: supportsStrictMode ? null : false,
+      strictMode: _strictModeAvailable ? null : false,
       minimizeToTray: trayAvailable ? null : false,
     );
     if (updated == settings) {
@@ -400,10 +411,11 @@ final class DesktopShell
     return autostart.setEnabled(enabled);
   }
 
-  /// Удержать окно на время строгого отдыха. Решение принимает раннер:
-  /// полноэкранный topmost-режим, перехват закрытия и сворачивания.
-  /// Удержания нет на платформах без `supportsStrictMode` (Linux, Android), а
-  /// ошибка канала не должна срывать отдых.
+  /// Удержать окно на время строгого отдыха. Решение принимает раннер: на
+  /// Windows и Linux (X11 — в полном объёме, Wayland — в пределах возможностей
+  /// композитора) он разворачивает окно, перехватывает закрытие и возвращает
+  /// его наверх. Удержания нет на платформах без `supportsStrictMode`
+  /// (Android), а ошибка канала не должна срывать отдых.
   @override
   Future<void> setHold(bool hold) async {
     if (!supportsStrictMode) {

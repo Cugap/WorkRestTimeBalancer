@@ -55,18 +55,25 @@ void main() {
     return resting;
   }
 
-  test('в предложении удержание не включается, на отдыхе — включается', () async {
-    final offered = offerShortRest();
-    await controller.sync(offered);
-    expect(port.calls, isEmpty, reason: 'в предложении человек ещё отвечает сам');
+  test(
+    'в предложении удержание не включается, на отдыхе — включается',
+    () async {
+      final offered = offerShortRest();
+      await controller.sync(offered);
+      expect(
+        port.calls,
+        isEmpty,
+        reason: 'в предложении человек ещё отвечает сам',
+      );
 
-    clock.advance(const Duration(seconds: 15));
-    final resting = snapshot();
-    expect(resting.phase, WorkDayPhase.resting);
-    await controller.sync(resting);
+      clock.advance(const Duration(seconds: 15));
+      final resting = snapshot();
+      expect(resting.phase, WorkDayPhase.resting);
+      await controller.sync(resting);
 
-    expect(port.calls, [true]);
-  });
+      expect(port.calls, [true]);
+    },
+  );
 
   test('длинный строгий отдых тоже удерживает окно', () async {
     // Короткие отдыхи отодвинуты, чтобы первым предложением был длинный.
@@ -145,10 +152,7 @@ void main() {
 
     final settings = snapshot().settings;
     expect(
-      engine.updateSettings(
-        clock.now(),
-        settings.copyWith(strictMode: false),
-      ),
+      engine.updateSettings(clock.now(), settings.copyWith(strictMode: false)),
       isA<WorkDayCommandAccepted>(),
     );
     final after = snapshot();
@@ -195,16 +199,57 @@ void main() {
     expect(port.calls, [true]);
   });
 
-  test('DesktopShell реализует порт удержания и переживает отсутствие канала', () async {
+  test(
+    'DesktopShell реализует порт удержания и переживает отсутствие канала',
+    () async {
+      final shell = DesktopShell(
+        engine: engine,
+        clock: clock,
+        autostart: _NoopAutostart(),
+      );
+
+      expect(shell, isA<StrictHoldPort>());
+      // В тестовом окружении канала раннера нет: ошибка должна быть поглощена.
+      await expectLater(shell.setHold(true), completes);
+      await expectLater(shell.setHold(false), completes);
+    },
+  );
+
+  test('на Linux DesktopShell удерживает окно через setStrictHold на всём '
+      'строгом отдыхе', () async {
+    const windowChannel = MethodChannel('work_rest/desktop');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(windowChannel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(windowChannel, null);
+    });
     final shell = DesktopShell(
       engine: engine,
       clock: clock,
+      platform: TargetPlatform.linux,
       autostart: _NoopAutostart(),
     );
+    final shellController = StrictHoldController(shell);
 
-    expect(shell, isA<StrictHoldPort>());
-    // В тестовом окружении канала раннера нет: ошибка должна быть поглощена.
-    await expectLater(shell.setHold(true), completes);
-    await expectLater(shell.setHold(false), completes);
+    final resting = startStrictRest();
+    await shellController.sync(resting);
+    expect(
+      calls.where((call) => call.method == 'setStrictHold').single.arguments,
+      isTrue,
+    );
+
+    expect(engine.finishRest(clock.now()), isA<WorkDayCommandAccepted>());
+    await shellController.sync(snapshot());
+    expect(
+      calls
+          .where((call) => call.method == 'setStrictHold')
+          .map((call) => call.arguments),
+      [true, false],
+    );
   });
 }
