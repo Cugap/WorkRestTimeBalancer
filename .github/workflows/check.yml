@@ -1,3 +1,7 @@
+# Do not rename this workflow: GitHub Actions `run_number` is scoped to the
+# workflow and is used as the Android versionCode and build number (ADR-0009).
+# After `check`, Android, Windows and Linux build in parallel jobs and the
+# `release` job publishes their artifacts (ADR-0014).
 name: Check
 
 on:
@@ -35,6 +39,11 @@ jobs:
       - name: Run check.ps1
         run: pwsh ./check.ps1
 
+  # Release approval gate. Keeping approval in a small separate job gives one
+  # approval per run, before the Android APK is signed (build-android needs
+  # approve) and before anything is published (release depends on it).
+  # `environment: release` is only here: putting it on build-android or release
+  # as well would ask for approval a second time.
   approve:
     name: Approve release
     needs: check
@@ -42,8 +51,9 @@ jobs:
     # Pull requests and pushes to other branches run check only.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
-    # One approval per run, before the Android APK is signed and before
-    # anything is published. No secrets or checkout are needed here.
+    # Signing secrets are repository secrets read by build-android without an
+    # environment; this job holds only the approval gate. No checkout or
+    # secrets are needed here.
     environment: release
     permissions:
       contents: read
@@ -51,6 +61,10 @@ jobs:
       - name: Confirm release
         run: echo "Release $GITHUB_SHA approved."
 
+  # Android, Windows and Linux build in separate jobs so they run in parallel
+  # after check instead of waiting for each other. Each job uploads one
+  # ready-to-publish asset as an artifact. Windows and Linux start as soon as
+  # check is green; Android waits for approve because it signs the APK.
   build-android:
     name: Build Android
     needs: [check, approve]
@@ -85,7 +99,7 @@ jobs:
               [string]::IsNullOrWhiteSpace([System.Environment]::GetEnvironmentVariable($_))
           })
           if ($missing.Count -gt 0) {
-              throw "Missing required secrets: $($missing -join ', '). Configure them before releasing (see ticket 04)."
+              throw "Missing required secrets: $($missing -join ', '). Configure them before releasing (see README: «Секреты GitHub и ключ подписи»)."
           }
 
           $keystorePath = Join-Path $env:RUNNER_TEMP 'upload-keystore.jks'
@@ -468,8 +482,11 @@ jobs:
     needs: [build-android, build-windows, build-linux]
     # Only a push to main or a manual dispatch on main publishes a release.
     # Pull requests and pushes to other branches run the check job only.
-    # The single release approval happens in the approve job before
-    # build-android starts, so this job needs no environment of its own.
+    # Publication only: download the three ready artifacts, write
+    # SHA256SUMS.txt and publish. This job builds nothing, uses no Flutter and
+    # no signing secrets (only github.token). The single release approval
+    # happened in the approve job before build-android started, so this job
+    # needs no environment of its own.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-latest
     permissions:
