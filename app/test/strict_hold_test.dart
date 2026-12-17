@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:work_rest_core/work_rest_core.dart';
@@ -6,6 +5,7 @@ import 'package:work_rest_time_balancer/src/desktop/autostart.dart';
 import 'package:work_rest_time_balancer/src/desktop/desktop_shell.dart';
 import 'package:work_rest_time_balancer/src/desktop/strict_hold.dart';
 
+import 'debug_print_capture.dart';
 import 'fake_clock.dart';
 import 'fake_strict_hold_port.dart';
 
@@ -55,18 +55,25 @@ void main() {
     return resting;
   }
 
-  test('в предложении удержание не включается, на отдыхе — включается', () async {
-    final offered = offerShortRest();
-    await controller.sync(offered);
-    expect(port.calls, isEmpty, reason: 'в предложении человек ещё отвечает сам');
+  test(
+    'в предложении удержание не включается, на отдыхе — включается',
+    () async {
+      final offered = offerShortRest();
+      await controller.sync(offered);
+      expect(
+        port.calls,
+        isEmpty,
+        reason: 'в предложении человек ещё отвечает сам',
+      );
 
-    clock.advance(const Duration(seconds: 15));
-    final resting = snapshot();
-    expect(resting.phase, WorkDayPhase.resting);
-    await controller.sync(resting);
+      clock.advance(const Duration(seconds: 15));
+      final resting = snapshot();
+      expect(resting.phase, WorkDayPhase.resting);
+      await controller.sync(resting);
 
-    expect(port.calls, [true]);
-  });
+      expect(port.calls, [true]);
+    },
+  );
 
   test('длинный строгий отдых тоже удерживает окно', () async {
     // Короткие отдыхи отодвинуты, чтобы первым предложением был длинный.
@@ -145,10 +152,7 @@ void main() {
 
     final settings = snapshot().settings;
     expect(
-      engine.updateSettings(
-        clock.now(),
-        settings.copyWith(strictMode: false),
-      ),
+      engine.updateSettings(clock.now(), settings.copyWith(strictMode: false)),
       isA<WorkDayCommandAccepted>(),
     );
     final after = snapshot();
@@ -176,12 +180,7 @@ void main() {
   });
 
   test('ошибка порта логируется и не срывает отдых', () async {
-    final logs = <String>[];
-    final original = debugPrint;
-    debugPrint = (String? message, {int? wrapWidth}) {
-      logs.add(message ?? '');
-    };
-    addTearDown(() => debugPrint = original);
+    final logs = captureDebugPrint();
     port.failure = PlatformException(code: 'unavailable');
 
     final resting = startStrictRest();
@@ -195,16 +194,57 @@ void main() {
     expect(port.calls, [true]);
   });
 
-  test('DesktopShell реализует порт удержания и переживает отсутствие канала', () async {
+  test(
+    'DesktopShell реализует порт удержания и переживает отсутствие канала',
+    () async {
+      final shell = DesktopShell(
+        engine: engine,
+        clock: clock,
+        autostart: _NoopAutostart(),
+      );
+
+      expect(shell, isA<StrictHoldPort>());
+      // В тестовом окружении канала раннера нет: ошибка должна быть поглощена.
+      await expectLater(shell.setHold(true), completes);
+      await expectLater(shell.setHold(false), completes);
+    },
+  );
+
+  test('на Linux DesktopShell удерживает окно через setStrictHold на всём '
+      'строгом отдыхе', () async {
+    const windowChannel = MethodChannel('work_rest/desktop');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(windowChannel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(windowChannel, null);
+    });
     final shell = DesktopShell(
       engine: engine,
       clock: clock,
+      platform: TargetPlatform.linux,
       autostart: _NoopAutostart(),
     );
+    final shellController = StrictHoldController(shell);
 
-    expect(shell, isA<StrictHoldPort>());
-    // В тестовом окружении канала раннера нет: ошибка должна быть поглощена.
-    await expectLater(shell.setHold(true), completes);
-    await expectLater(shell.setHold(false), completes);
+    final resting = startStrictRest();
+    await shellController.sync(resting);
+    expect(
+      calls.where((call) => call.method == 'setStrictHold').single.arguments,
+      isTrue,
+    );
+
+    expect(engine.finishRest(clock.now()), isA<WorkDayCommandAccepted>());
+    await shellController.sync(snapshot());
+    expect(
+      calls
+          .where((call) => call.method == 'setStrictHold')
+          .map((call) => call.arguments),
+      [true, false],
+    );
   });
 }

@@ -361,8 +361,8 @@ void main() {
     expect(key('rest-screen-close'), findsNothing);
   });
 
-  testWidgets('на Linux строгий тикер не удерживает окно и не переоткрывает '
-      'экран отдыха', (tester) async {
+  testWidgets('на Linux строгий тикер удерживает окно, переоткрывает закрытый '
+      'экран отдыха и снимает удержание по «Закончить сейчас»', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     const windowChannel = MethodChannel('work_rest/desktop');
     final channelCalls = <MethodCall>[];
@@ -383,7 +383,7 @@ void main() {
       clock: clock,
       platform: TargetPlatform.linux,
       autostart: _NoopAutostart(),
-      trayHostProbe: () async => false,
+      trayHostProbe: () async => true,
     );
     await tester.pumpWidget(
       WorkRestApp(engine: engine, clock: clock, desktop: shell),
@@ -396,27 +396,57 @@ void main() {
     await tester.pump();
     expect(find.byType(RestScreen), findsOneWidget);
 
+    // В предложении удержания ещё нет, экран можно закрыть.
     await tester.tap(key('rest-screen-close'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(RestScreen), findsNothing);
+    expect(
+      channelCalls.where((call) => call.method == 'setStrictHold'),
+      isEmpty,
+    );
 
+    // Через 15 секунд строгий отдых начинается сам: экран открывается заново
+    // и удерживается, закрыть его крестиком нельзя.
     clock.advance(const Duration(seconds: 15));
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     await tester.pump();
 
     expect(engine.snapshot(clock.now()).phase, WorkDayPhase.resting);
     expect(
       find.byType(RestScreen),
-      findsNothing,
-      reason: 'на Linux окно не удерживается, экран работы остаётся',
+      findsOneWidget,
+      reason: 'на Linux удержанное окно показывает экран отдыха, а не работу',
     );
     expect(
-      channelCalls.where((call) => call.method == 'setStrictHold'),
-      isEmpty,
-      reason: 'Linux не удерживает окно строгого режима',
+      channelCalls.where(
+        (call) => call.method == 'setStrictHold' && call.arguments == true,
+      ),
+      hasLength(1),
     );
+    expect(
+      key('rest-screen-close'),
+      findsNothing,
+      reason: 'удержанный отдых на Linux нельзя закрыть крестиком',
+    );
+
+    // «Закончить сейчас» снимает удержание и возвращает к работе.
+    await tester.tap(key('rest-command-finishRest'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      channelCalls
+          .where((call) => call.method == 'setStrictHold')
+          .map((call) => call.arguments),
+      [true, false],
+      reason: 'завершение отдыха снимает удержание окна',
+    );
+    expect(find.byType(RestScreen), findsNothing);
+    expect(engine.snapshot(clock.now()).phase, WorkDayPhase.running);
     debugDefaultTargetPlatformOverride = null;
   });
 

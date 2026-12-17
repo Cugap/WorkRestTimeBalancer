@@ -26,6 +26,11 @@ enum _Field {
   final String key;
 }
 
+/// Единая формулировка требования хоста StatusNotifierItem: подписи и
+/// пояснения на экране настроек не должны расходиться.
+const String _statusNotifierHostRequirement =
+    'нужен хост StatusNotifierItem (расширение AppIndicator, например в GNOME)';
+
 /// Экран настроек. Показывает значения из снимка ядра и отправляет изменённые
 /// обратно в движок: диапазоны и тексты отказов — правила ядра, экран их не
 /// повторяет и сам ничего не вычисляет.
@@ -115,11 +120,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// тестах без неё — нет.
   bool get _hasDesktopSettings => widget.desktop?.isSupported ?? false;
 
-  /// Строгий режим доступен на платформе. У десктопной оболочки он есть только
-  /// на Windows (`supportsStrictMode`); Android без десктопных интеграций его
-  /// поддерживает, а Linux — нет.
+  /// Строгий режим доступен на платформе. У десктопной оболочки это
+  /// `supportsStrictMode` (Windows и Linux); Android без десктопных
+  /// интеграций его поддерживает. Нужен только для различения текстов:
+  /// недоступность из-за трея на Linux и недоступность платформы.
   bool get _strictModeSupported =>
       _hasDesktopSettings ? widget.desktop!.supportsStrictMode : true;
+
+  /// Строгий режим доступен сейчас: у десктопной оболочки ответ даёт её
+  /// возможность `strictModeAvailable` (на Linux нужен работающий трей). Без
+  /// десктопных интеграций (Android, тесты без оболочки) режим доступен.
+  bool get _strictModeAvailable =>
+      _hasDesktopSettings ? widget.desktop!.strictModeAvailable : true;
 
   /// Подписи Linux-оболочки: область уведомлений и «вход в систему» вместо
   /// панели задач и входа в Windows, а объяснение трея называет
@@ -132,25 +144,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// StatusNotifierItem.
   bool get _trayAvailable => widget.desktop?.trayAvailable ?? false;
 
-  /// Действующий строгий режим: без напоминаний он не действует, поэтому
-  /// экран показывает не только сохранённый флаг, но и связку с ними. На
-  /// платформе без строгого режима он не может действовать.
+  /// Действующий строгий режим: без напоминаний он не действует, а без
+  /// доступного трея на Linux не может работать, поэтому экран показывает не
+  /// только сохранённый флаг, но и связку с ними.
   bool get _strictModeActive =>
-      _strictModeSupported && _strictMode && _notificationsEnabled;
+      _strictModeAvailable && _strictMode && _notificationsEnabled;
 
-  String get _strictModeSubtitle => _strictModeSupported
-      ? 'Через 15 секунд предложенный отдых начнётся сам: '
-            'приложение выйдет на передний план и удержит внимание '
-            'на отдыхе в пределах возможностей системы'
-      : _usesLinuxTexts
-      ? 'На Linux строгий режим пока недоступен'
-      : 'Строгий режим на этой платформе пока недоступен';
+  /// Причина отказа трея в подписи ошибки: на Linux — недоступность хоста
+  /// StatusNotifierItem, на Windows — прежняя формулировка.
+  String get _trayFailureReason => _usesLinuxTexts
+      ? 'Трей недоступен: $_statusNotifierHostRequirement'
+      : 'Система не разрешила свернуть окно в трей';
+
+  String get _strictModeSubtitle {
+    if (!_strictModeAvailable) {
+      return _usesLinuxTexts && _strictModeSupported
+          ? 'Строгий режим недоступен: $_statusNotifierHostRequirement'
+          : 'Строгий режим на этой платформе пока недоступен';
+    }
+    return _usesLinuxTexts
+        ? 'Через 15 секунд предложенный отдых начнётся сам: окно выйдет на '
+              'весь экран и удержит внимание в пределах возможностей '
+              'рабочего окружения; на Wayland композитор может не дать '
+              'удержать окно поверх других'
+        : 'Через 15 секунд предложенный отдых начнётся сам: '
+              'приложение выйдет на передний план и удержит внимание '
+              'на отдыхе в пределах возможностей системы';
+  }
 
   String get _traySubtitle {
     if (!_trayAvailable) {
       return _usesLinuxTexts
-          ? 'Трей недоступен: нужен хост StatusNotifierItem '
-                '(расширение AppIndicator, например в GNOME). '
+          ? 'Трей недоступен: $_statusNotifierHostRequirement. '
                 'Пока его нет, окно закрывается как обычно'
           : 'Трей недоступен: пока его нет, окно закрывается как обычно';
     }
@@ -173,13 +198,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         '«Показать скрытые значки» на панели задач';
   }
 
-  String get _launchAtStartupSubtitle => _strictModeSupported
-      ? 'Приложение стартует автоматически при входе в Windows. '
-            'Без автозапуска после перезагрузки строгий режим не '
-            'работает, пока приложение не запустят вручную'
-      : 'Приложение стартует автоматически при входе в систему. '
-            'Без автозапуска после перезагрузки оно не запустится, '
-            'пока его не откроют вручную';
+  String get _launchAtStartupSubtitle {
+    if (!_strictModeAvailable) {
+      return 'Приложение стартует автоматически при входе в систему. '
+          'Без автозапуска после перезагрузки оно не запустится, '
+          'пока его не откроют вручную';
+    }
+    if (_usesLinuxTexts) {
+      return 'Приложение стартует автоматически при входе в систему. '
+          'Без автозапуска после перезагрузки строгий режим не '
+          'работает, пока приложение не запустят вручную';
+    }
+    return 'Приложение стартует автоматически при входе в Windows. '
+        'Без автозапуска после перезагрузки строгий режим не '
+        'работает, пока приложение не запустят вручную';
+  }
 
   @override
   void dispose() {
@@ -372,14 +405,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           case WorkDayCommandAccepted():
             var settings = _currentSettings();
             final notices = <String>[];
-            // На Linux недоступны сам строгий режим и сворачивание в трей без
-            // хоста StatusNotifierItem: выключаем их в ядре, чтобы импорт не
-            // оставил неработающую настройку.
-            if (!_strictModeSupported && settings.strictMode) {
+            // На Linux без хоста StatusNotifierItem и на платформах без
+            // строгого режима выключаем его в ядре, чтобы импорт не оставил
+            // неработающую настройку.
+            if (!_strictModeAvailable && settings.strictMode) {
               settings = settings.copyWith(strictMode: false);
               notices.add(
                 _usesLinuxTexts
-                    ? 'На Linux строгий режим пока недоступен, поэтому он '
+                    ? 'Строгий режим на Linux недоступен: '
+                          '$_statusNotifierHostRequirement, поэтому он '
                           'выключен после импорта'
                     : 'Строгий режим на этой платформе пока недоступен, '
                           'поэтому он выключен после импорта',
@@ -391,8 +425,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               settings = settings.copyWith(minimizeToTray: false);
               notices.add(
                 _usesLinuxTexts
-                    ? 'Трей недоступен: нужен хост StatusNotifierItem '
-                          '(расширение AppIndicator, например в GNOME), '
+                    ? 'Трей недоступен: $_statusNotifierHostRequirement, '
                           'поэтому сворачивание в трей выключено после импорта'
                     : 'Трей недоступен, поэтому сворачивание в трей выключено '
                           'после импорта',
@@ -413,8 +446,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               traySatisfied = await _ensureTrayForStrictMode(
                 settings,
                 failureText:
-                    'Система не разрешила свернуть окно в трей, '
-                    'поэтому строгий режим выключен после импорта',
+                    '$_trayFailureReason, поэтому строгий режим выключен '
+                    'после импорта',
               );
               if (!mounted) {
                 return;
@@ -435,7 +468,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // выключаем его одним обновлением. Напоминания остаются
                 // такими, какими пришли в файле.
                 settings =
-                    _updateSettings(now, settings.copyWith(strictMode: false)) ??
+                    _updateSettings(
+                      now,
+                      settings.copyWith(strictMode: false),
+                    ) ??
                     settings;
               }
             }
@@ -471,17 +507,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Строгий режим — усиленное напоминание, поэтому без напоминаний он не
   /// действует: выключение напоминаний выключает и его, одним обновлением.
   /// Обратное включение при уже сохранённом строгом режиме создаёт
-  /// действующий режим, а действующий строгий режим на Windows требует
-  /// свёрнутого в трей окна.
+  /// действующий режим, а действующий строгий режим требует свёрнутого в трей
+  /// окна.
   Future<void> _setNotificationsEnabled(bool value) async {
-    final needTray = _strictModeSupported && _hasDesktopSettings;
+    final needTray = _strictModeAvailable && _hasDesktopSettings;
     final current = _currentSettings();
-    if (value && current.strictMode && _strictModeSupported) {
+    if (value && current.strictMode && _strictModeAvailable) {
       final trayReady = await _ensureTrayForStrictMode(
         current.copyWith(notificationsEnabled: true),
         failureText:
-            'Система не разрешила свернуть окно в трей, поэтому напоминания '
-            'не включены и строгий режим не действует',
+            '$_trayFailureReason, поэтому напоминания не включены и '
+            'строгий режим не действует',
       );
       if (!trayReady) {
         // Отказ уже показан на экране: ядро и локальные зеркала не меняются.
@@ -511,12 +547,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       (settings) => value
           ? settings.copyWith(
               notificationsEnabled: true,
-              strictMode: _strictModeSupported ? settings.strictMode : false,
+              strictMode: _strictModeAvailable ? settings.strictMode : false,
             )
           : settings.copyWith(notificationsEnabled: false, strictMode: false),
       () {
         _notificationsEnabled = value;
-        if (!value || !_strictModeSupported) {
+        if (!value || !_strictModeAvailable) {
           _strictMode = false;
         }
       },
@@ -534,7 +570,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     RhythmSettings settings, {
     required String failureText,
   }) async {
-    if (!settings.strictModeActive || !_strictModeSupported) {
+    if (!settings.strictModeActive || !_strictModeAvailable) {
       return true;
     }
     final desktop = widget.desktop;
@@ -563,12 +599,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   /// Строгий режим: включение одним обновлением включает напоминания, а на
-  /// Windows ещё и сворачивание в трей. Сворачивание сначала применяется к
-  /// системе: если она отказала, режим молча не включится — экран покажет
-  /// ошибку. Выключение напоминаний и звук на этот переключатель не влияют.
-  /// На платформе без поддержки (Linux) переключатель неактивен.
+  /// Windows и Linux ещё и сворачивание в трей. Сворачивание сначала
+  /// применяется к системе: если она отказала, режим молча не включится —
+  /// экран покажет ошибку. Выключение напоминаний и звук на этот переключатель
+  /// не влияют. На платформе без поддержки и на Linux без трея переключатель
+  /// неактивен.
   Future<void> _setStrictMode(bool value) async {
-    if (!_strictModeSupported) {
+    if (!_strictModeAvailable) {
       return;
     }
     if (!value) {
@@ -584,9 +621,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // проверяется по настройкам, которые вот-вот станут действующими.
     final trayReady = await _ensureTrayForStrictMode(
       _currentSettings().copyWith(strictMode: true, notificationsEnabled: true),
-      failureText:
-          'Система не разрешила свернуть окно в трей, '
-          'поэтому строгий режим не включён',
+      failureText: '$_trayFailureReason, поэтому строгий режим не включён',
     );
     if (!trayReady) {
       return;
@@ -852,7 +887,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: const Text('Строгий режим'),
                   subtitle: Text(_strictModeSubtitle),
                   value: _strictMode,
-                  onChanged: _strictModeSupported ? _setStrictMode : null,
+                  onChanged: _strictModeAvailable ? _setStrictMode : null,
                 ),
                 if (widget.reminderStatus != null)
                   ReminderPermissionsSection(
