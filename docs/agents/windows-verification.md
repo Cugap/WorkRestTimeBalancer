@@ -20,7 +20,8 @@ AUMID, ярлык в меню «Пуск», реестр, трей Avalonia и �
 ## Подготовка
 
 1. Скачайте из последнего Релиза (GitHub → Releases → Latest → Assets) все
-   четыре файла: APK, Windows-zip, Linux-`tar.gz` и `SHA256SUMS.txt`. APK и
+   шесть файлов: APK, Windows-zip, Linux-`tar.gz`, macOS-`arm64.zip`,
+   macOS-`x64.zip` и `SHA256SUMS.txt`. APK и
    Linux-архив понадобятся для краткого регресса в конце.
 2. Сверьте контрольные суммы в папке с файлами. В PowerShell:
 
@@ -33,7 +34,8 @@ AUMID, ярлык в меню «Пуск», реестр, трей Avalonia и �
    }
    ```
 
-   **Ожидаемо:** три строки `OK` — APK, Windows-zip и Linux-архив. В Git Bash
+   **Ожидаемо:** пять строк `OK` — APK, Windows-zip, Linux-архив,
+   macOS-arm64.zip и macOS-x64.zip. В Git Bash
    или WSL работает `sha256sum -c SHA256SUMS.txt`.
 3. Распакуйте Windows-zip и запустите
    `work_rest_time_balancer\work_rest_time_balancer.exe` из распакованной папки.
@@ -353,7 +355,7 @@ AUMID, ярлык в меню «Пуск», реестр, трей Avalonia и �
   [`linux-verification.md`](./linux-verification.md).
 - [ ] **3. Единая нумерация и сборка.** APK, Windows-zip и Linux-архив из одного
   Релиза собраны одним workflow `Check` с одним номером сборки и тегом; в Релизе
-  четыре файла; хеши совпали на шаге «Подготовка».
+  шесть файлов; хеши совпали на шаге «Подготовка».
 
 ## Ограничения
 

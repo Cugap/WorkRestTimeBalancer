@@ -40,8 +40,8 @@ SmartScreen на Windows).
 
 ## Consequences
 
-- В Релизе пять файлов: APK, Windows-zip, Linux-`tar.gz`, macOS-`arm64.zip`,
-  macOS-`x64.zip` и `SHA256SUMS.txt`. Имена ассетов —
+- В Релизе шесть файлов: пять архивов — APK, Windows-zip, Linux-`tar.gz`,
+  macOS-`arm64.zip`, macOS-`x64.zip` — и `SHA256SUMS.txt`. Имена ассетов —
   `work_rest_time_balancer-<version>-build.<run_number>-macos-{arm64,x64}.zip`.
 - macOS-Сборка идёт на Linux-раннере (`build-macos` на `ubuntu-latest`);
   инвариант ADR-0015 «все Сборки на Linux» соблюдён.

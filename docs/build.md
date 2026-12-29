@@ -1,7 +1,8 @@
 # Сборка, проверка и CI нового стека
 
 Сборка решения .NET (Avalonia UI + C#/.NET 10) в `src/` и `tests/`.
-Стек и ограничения поставки — [ADR-0015](adr/0015-avalonia-ui-i-net-kak-stek.md) и
+Стек и ограничения поставки — [ADR-0015](adr/0015-avalonia-ui-i-net-kak-stek.md),
+[ADR-0016](adr/0016-macos-kak-celevaya-platforma.md) и
 [спецификация миграции](../.scratch/avalonia-migration/spec.md).
 
 ## Структура решения
@@ -40,7 +41,9 @@
 JDK, Android SDK и workload нужны и для проверки: решение включает
 Android-голову, и `dotnet restore`/`dotnet build` решения используют
 Android workload. Для десктопа MSVC, GTK, CMake и ninja не нужны:
-Windows-цель кросс-публикуется с Linux благодаря `EnableWindowsTargeting=true`.
+Windows-цель кросс-публикуется с Linux благодаря `EnableWindowsTargeting=true`,
+macOS-цели — кросс-публикацией `-r osx-arm64`/`osx-x64` без macOS-раннера
+(ADR-0016).
 
 Локальный пример (Linux-хост, как в spike): JDK 21 в `~/tools/jdk21`,
 Android SDK в `~/tools/android-sdk`; .NET SDK в `~/.dotnet`:
@@ -66,19 +69,21 @@ dotnet test --nologo
 
 Она собирает проекты (анализаторы и `TreatWarningsAsErrors=true` через
 сборку) и запускает оба набора тестов xUnit: `Core.Tests` (294 теста) и
-`App.Tests` (349 тестов, Avalonia.Headless.XUnit; дисплей, X11 и Wayland не
+`App.Tests` (402 теста, Avalonia.Headless.XUnit; дисплей, X11 и Wayland не
 нужны). PowerShell-обвязка не используется; команда одинаково работает на
 Linux и Windows.
 
 ## Сборка (publish)
 
-Поставка — self-contained папка x64 для Windows/Linux и универсальный APK для
-Android; без Native AOT, ReadyToRun, trimming и single-file. Ограничения
+Поставка — self-contained папка x64 для Windows/Linux, `.app`-бандл для
+macOS и универсальный APK для Android; без Native AOT, ReadyToRun, trimming и
+single-file. Ограничения
 заданы явно в `Directory.Build.props`; для Android дополнительно отключены
 `RunAOTCompilation` и `AndroidEnableProfiledAot` (иначе Release-сборка
 Android включает Mono AOT и linker). Все команды выполняются на Linux;
 Windows-цель кросс-публикуется без Windows-хоста и MSVC благодаря
-`EnableWindowsTargeting=true`.
+`EnableWindowsTargeting=true`, macOS-цели — кросс-публикацией с Linux без
+macOS-раннера (Path B из ADR-0016).
 
 ### Linux (x64)
 
@@ -123,6 +128,30 @@ MSVC не нужны. Целевая ОС — Windows 10 (сборка 10.0.1904
 В Релизе CI упаковывает содержимое папки в `work_rest_time_balancer/` внутри
 `windows-x64.zip`.
 
+### macOS (arm64 и x64, кросс-публикация с Linux)
+
+```bash
+dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+  -c Release -f net10.0 -r osx-arm64 --self-contained true -o dist/release/osx-arm64
+
+build/macos/build_app_bundle.sh \
+  --publish-dir dist/release/osx-arm64 \
+  --output-dir dist/release \
+  --version 2.1.0 \
+  --build-number 42 \
+  --rid osx-arm64
+```
+
+Результат — `dist/release/work_rest_time_balancer-<version>-build.<n>-macos-arm64.zip`,
+в корне архива — `WorkRestTimeBalancer.app`: вся self-contained публикация в
+`Contents/MacOS` (бинарник с `+x`), `Contents/Info.plist` и
+`Contents/Resources/AppIcon.icns`. Для Intel — `-r osx-x64` и `--rid osx-x64`
+(архив `…-macos-x64.zip`). Ни macOS-раннера, ни Xcode не нужны: Avalonia.Native
+и Skia приходят из runtime-паков по RID; `net10.0-macos` и workload `macos` не
+используются, иначе `dotnet test` на Linux не собрал бы решение (Path B из
+ADR-0016). Бандл unsigned — как Windows без Authenticode. Скрипт и генератор
+иконки — в [`build/macos/README.md`](../build/macos/README.md).
+
 ### Android
 
 ```bash
@@ -144,7 +173,7 @@ upload-ключа APK подписан отладочным ключом (`CN=An
 ## Версия
 
 Единственный источник версии — `<Version>` в `Directory.Build.props`: сейчас
-`2.0.0` (первый .NET-Релиз). От этого значения автоматически берутся версии
+`2.1.0`. От этого значения автоматически берутся версии
 .NET-сборок и `ApplicationDisplayVersion` Android; менять версию нужно только
 здесь. Android `versionCode` — `ApplicationVersion` (по умолчанию `1`; в
 Релизе — `run_number` workflow `Check`).
@@ -173,13 +202,16 @@ upload-ключа APK подписан отладочным ключом (`CN=An
   Linux-раннерах: `build-android` (`ubuntu-latest`, подпись upload-ключом из
   секретов `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), `build-windows`
-  (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`
-  ради glibc 2.35); каждый job упаковывает и загружает готовый файл Сборки
-  как artifact GitHub Actions;
-- job `release` на `ubuntu-latest` скачивает готовые файлы трёх Сборок, считает
+  (`ubuntu-latest`, кросс-публикация `win-x64`), `build-linux` (`ubuntu-22.04`
+  ради glibc 2.35) и `build-macos` (`ubuntu-latest`, кросс-публикация
+  `osx-arm64` и `osx-x64` и собрание `.app` скриптом `build/macos/
+  build_app_bundle.sh`); каждый job упаковывает и загружает готовые файлы
+  Сборки как artifact GitHub Actions;
+- job `release` на `ubuntu-latest` скачивает готовые файлы четырёх Сборок, считает
   `SHA256SUMS.txt`, создаёт тег и Релиз `v<version>+build.<run_number>` с
   ассетами `work_rest_time_balancer-<version>-build.<run_number>-android.apk`,
-  `...-windows-x64.zip`, `...-linux-x64.tar.gz` и `SHA256SUMS.txt`;
+  `...-windows-x64.zip`, `...-linux-x64.tar.gz`, `...-macos-arm64.zip`,
+  `...-macos-x64.zip` и `SHA256SUMS.txt`;
 - права `contents: read` у проверки и сборок, `contents: write` только у
   `release`; контракт Релиза и секретов — в [README](../README.md#релизы) и
   ADR-0009/0010/0014.
