@@ -61,7 +61,7 @@ public sealed class DiagnosticsController
         {
             try
             {
-                permissions = await source.ReadAsync().ConfigureAwait(false);
+                permissions = await source.ReadAsync().ConfigureAwait(true);
             }
             catch (Exception error)
             {
