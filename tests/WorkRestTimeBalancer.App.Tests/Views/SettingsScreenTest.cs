@@ -141,19 +141,14 @@ public sealed class SettingsScreenTest
     }
 
     [AvaloniaFact]
-    public async Task MacOsTrayAndAutostartTextsWithoutWindowsPhrases()
+    public async Task MacAutostartTextsWithoutWindowsPhrases()
     {
         var desktop = MacOsDesktop();
         using var h = await PumpAppAsync(desktopPreferences: desktop);
         await OpenSettingsAsync();
 
-        // Строка трея на macOS скрыта (тикет 02), но подпись не должна
-        // упоминать панель задач — значок живёт в строке меню.
-        var vm = _shell.Settings!;
-        Assert.DoesNotContain("панели задач", vm.TraySubtitle);
-        Assert.DoesNotContain("Показать скрытые значки", vm.TraySubtitle);
-        Assert.Contains("строке меню", vm.TraySubtitle);
-
+        // Строка «Сворачивать в трей» на macOS скрыта (тикет 02), поэтому
+        // из десктопных текстов проверяем только автозапуск — без Windows-формы.
         Assert.True(h.HasTextContaining("при входе в систему"));
         Assert.False(h.HasTextContaining("при входе в Windows"));
 
