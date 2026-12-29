@@ -1,5 +1,6 @@
 using WorkRestTimeBalancer.App.Desktop;
 using WorkRestTimeBalancer.App.Ports;
+using WorkRestTimeBalancer.App.Session;
 using WorkRestTimeBalancer.App.Tests.Support;
 using WorkRestTimeBalancer.Core;
 using Xunit;
@@ -150,6 +151,86 @@ public sealed class DesktopShellMacOsTest
         Assert.True(await shell.SetCloseToTrayAsync(false));
         Assert.False(shell.CloseToTray);
         Assert.Equal(false, _window.Calls[^1].Argument);
+    }
+
+    [Fact]
+    public async Task MacOsStoredStrictDisabledAtStartAndSavesSession()
+    {
+        var store = new FakeDocumentStore(
+            new PersistedDocument(
+                settings: new RhythmSettings
+                {
+                    StrictMode = true,
+                    MinimizeToTray = true,
+                    LaunchAtStartup = true,
+                },
+                journal: Array.Empty<WorkDayEvent>()).ToJsonString());
+        var session = await WorkDaySession.RestoreAsync(store);
+        var autostart = new FakeAutostart(_events);
+        var tray = new FakeTrayPort(_events);
+        var shell = new DesktopShell(
+            session.Engine,
+            _clock,
+            platform: PlatformKind.MacOS,
+            autostart: autostart,
+            tray: tray,
+            trayHostProbe: new FakeTrayHostProbe(false, _events),
+            saveSession: session.SaveAsync,
+            window: _window,
+            log: _logs.Add);
+
+        await shell.StartAsync();
+
+        var saved = session.Engine.Snapshot(_clock.Now()).Settings;
+        Assert.False(shell.StrictModeAvailable);
+        Assert.False(saved.StrictMode);
+        Assert.False(saved.StrictModeActive);
+        Assert.True(saved.MinimizeToTray);
+        Assert.True(saved.LaunchAtStartup);
+        Assert.Equal(1, store.Writes);
+        var persisted = PersistedDocument.FromJsonString(store.Document!);
+        Assert.False(persisted.Settings.StrictMode);
+        Assert.True(persisted.Settings.MinimizeToTray);
+        Assert.True(persisted.Settings.LaunchAtStartup);
+        Assert.Equal([true], autostart.Calls);
+    }
+
+    [Fact]
+    public async Task MacOsStoredStrictAloneDoesNotEnableCloseInterception()
+    {
+        _engine = EngineWith(strictMode: true, minimizeToTray: false);
+        var saves = 0;
+        var tray = new FakeTrayPort(_events);
+        var shell = BuildShell(
+            tray: tray,
+            saveSession: () => { saves++; return Task.CompletedTask; });
+
+        await shell.StartAsync();
+
+        var saved = _engine.Snapshot(_clock.Now()).Settings;
+        Assert.False(saved.StrictMode);
+        Assert.False(saved.StrictModeActive);
+        Assert.False(shell.CloseToTray);
+        Assert.Equal(1, saves);
+        Assert.DoesNotContain(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
+    }
+
+    [Fact]
+    public async Task MacOsStartWithoutUnavailableSettingsDoesNotSave()
+    {
+        _engine = EngineWith(minimizeToTray: true, launchAtStartup: true);
+        var saves = 0;
+        var shell = BuildShell(
+            tray: new FakeTrayPort(_events),
+            saveSession: () => { saves++; return Task.CompletedTask; });
+
+        await shell.StartAsync();
+
+        var saved = _engine.Snapshot(_clock.Now()).Settings;
+        Assert.True(saved.MinimizeToTray);
+        Assert.Equal(0, saves);
     }
 
     [Fact]
