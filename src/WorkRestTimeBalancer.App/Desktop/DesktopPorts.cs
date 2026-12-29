@@ -19,6 +19,12 @@ public interface IDesktopPreferences
     /// </summary>
     bool ShowsMinimizeToTrayToggle { get; }
 
+    /// <summary>
+    /// Живёт ли значок трея в строке меню: на macOS это так, и тексты настроек
+    /// говорят о строке меню, а не о панели задач Windows.
+    /// </summary>
+    bool TrayLivesInMenuBar { get; }
+
     Task<bool> SetCloseToTrayAsync(bool enabled);
 
     Task<bool> SetLaunchAtStartupAsync(bool enabled);

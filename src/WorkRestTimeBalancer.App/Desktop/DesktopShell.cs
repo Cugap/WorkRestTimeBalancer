@@ -97,6 +97,12 @@ public sealed class DesktopShell :
     /// </summary>
     public bool ShowsMinimizeToTrayToggle => TargetPlatform != PlatformKind.MacOS;
 
+    /// <summary>
+    /// На macOS значок трея живёт в строке меню, а не на панели задач,
+    /// поэтому тексты настроек используют формулировки строки меню.
+    /// </summary>
+    public bool TrayLivesInMenuBar => TargetPlatform == PlatformKind.MacOS;
+
     private string TrayIconPath =>
         TargetPlatform is PlatformKind.Linux or PlatformKind.MacOS
             ? "assets/tray_icon.png"
@@ -115,6 +121,14 @@ public sealed class DesktopShell :
         {
             await StartLinuxAsync(settings).ConfigureAwait(false);
             return;
+        }
+
+        // macOS: строгий режим не поддерживается, поэтому сохранённый
+        // strictMode выключается при старте с сохранением — как на Linux
+        // без хоста трея. На Windows настройки не трогаются.
+        if (TargetPlatform == PlatformKind.MacOS)
+        {
+            settings = await DisableUnavailableSettingsAsync(settings).ConfigureAwait(false);
         }
 
         // Windows и macOS: трей поднимается сразу, без D-Bus-пробы.

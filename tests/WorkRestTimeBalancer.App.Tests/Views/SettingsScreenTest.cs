@@ -82,6 +82,86 @@ public sealed class SettingsScreenTest
             trayNeedsStatusNotifierHost: true,
             accepts: accepts);
 
+    /// <summary>macOS: трей поднимается сразу, строгий режим недоступен, значок — в строке меню.</summary>
+    private static FakeDesktopPreferences MacOsDesktop() =>
+        new(
+            supportsStrictMode: false,
+            trayAvailable: true,
+            trayLivesInMenuBar: true,
+            showsMinimizeToTrayToggle: false);
+
+    [AvaloniaFact]
+    public async Task MacOsStrictModeInactiveAndExplained()
+    {
+        var desktop = MacOsDesktop();
+        using var h = await PumpAppAsync(desktopPreferences: desktop);
+        await OpenSettingsAsync();
+
+        var strict = h.Toggle("settings-strict-mode");
+        Assert.False(strict.IsEffectivelyEnabled);
+        Assert.False(strict.IsChecked ?? false);
+        Assert.True(h.HasText("На macOS строгий режим пока недоступен"));
+        Assert.False(h.HasTextContaining("15 секунд"));
+        Assert.False(h.HasTextContaining("Wayland"));
+        Assert.False(h.HasTextContaining("панели задач"));
+        Assert.False(h.HasTextContaining("при входе в Windows"));
+
+        await TapAsync("settings-strict-mode");
+        Assert.False(Settings().StrictMode);
+    }
+
+    [AvaloniaFact]
+    public async Task MacOsImportStrictDisablesAndExplains()
+    {
+        var imported = new PersistedDocument(
+            settings: RhythmSettings.Defaults with { StrictMode = true },
+            journal: Array.Empty<WorkDayEvent>());
+        var gateway = new FakeFileGateway(picked: imported.ToJsonString());
+        var desktop = MacOsDesktop();
+        using var h = await PumpAppAsync(fileGateway: gateway, desktopPreferences: desktop);
+        await OpenSettingsAsync();
+
+        await TapAsync("settings-import");
+        await TapAsync("import-confirm");
+
+        var saved = Settings();
+        Assert.False(saved.StrictMode);
+        Assert.False(saved.StrictModeActive);
+        Assert.Null(desktop.CloseToTray);
+        Assert.False(h.IsVisible("settings-desktop-error"));
+        Assert.True(h.IsVisible("settings-desktop-notice"));
+        var notice = h.ControlText("settings-desktop-notice");
+        Assert.Contains("На macOS строгий режим пока недоступен", notice);
+        Assert.Contains("после импорта", notice);
+        Assert.DoesNotContain("На Linux", notice);
+        Assert.DoesNotContain("StatusNotifierItem", notice);
+        var strict = h.Toggle("settings-strict-mode");
+        Assert.False(strict.IsChecked ?? false);
+        Assert.False(strict.IsEffectivelyEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task MacOsTrayAndAutostartTextsWithoutWindowsPhrases()
+    {
+        var desktop = MacOsDesktop();
+        using var h = await PumpAppAsync(desktopPreferences: desktop);
+        await OpenSettingsAsync();
+
+        // Строка трея на macOS скрыта (тикет 02), но подпись не должна
+        // упоминать панель задач — значок живёт в строке меню.
+        var vm = _shell.Settings!;
+        Assert.DoesNotContain("панели задач", vm.TraySubtitle);
+        Assert.DoesNotContain("Показать скрытые значки", vm.TraySubtitle);
+        Assert.Contains("строке меню", vm.TraySubtitle);
+
+        Assert.True(h.HasTextContaining("при входе в систему"));
+        Assert.False(h.HasTextContaining("при входе в Windows"));
+
+        await TapAsync("settings-launch-at-startup");
+        Assert.True(desktop.LaunchAtStartup);
+        Assert.True(Settings().LaunchAtStartup);
+    }
+
     [AvaloniaFact]
     public async Task InvalidCoreSettingsExplainedAndFixable()
     {
