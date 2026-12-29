@@ -11,7 +11,7 @@
 - `src/WorkRestTimeBalancer.Desktop` — голова Windows, Linux и macOS: трей, системные уведомления, автозапуск, single instance, файловые диалоги, удержание окна, JSON-хранилище в каталоге данных приложения.
 - `src/WorkRestTimeBalancer.Android` — голова Android: Activity, каналы и уведомления, точные будильники, foreground-сервис строгого режима, приёмники загрузки и будильников, пробуждение экрана.
 - `tests/WorkRestTimeBalancer.Core.Tests` — 294 теста ядра (xUnit), контракт паритета с Dart-ядром 1.4.0.
-- `tests/WorkRestTimeBalancer.App.Tests` — 402 теста оболочки и экранов (xUnit + Avalonia.Headless.XUnit; дисплей, X11 и Wayland не нужны).
+- `tests/WorkRestTimeBalancer.App.Tests` — 408 тестов оболочки и экранов (xUnit + Avalonia.Headless.XUnit; дисплей, X11 и Wayland не нужны).
 - `WorkRestTimeBalancer.slnx` — решение, включающее все проекты `src/` и `tests/`.
 - `Directory.Build.props` — общие свойства сборки: `net10.0` по умолчанию, `Nullable`, `ImplicitUsings`, `LangVersion`, `TreatWarningsAsErrors=true`, единое место версии `<Version>` и явные `PublishAot`, `PublishReadyToRun`, `PublishTrimmed`, `PublishSingleFile` = `false`.
 - `Directory.Packages.props` — централизованные версии NuGet-пакетов (Avalonia 12.2.2, CommunityToolkit.Mvvm 8.4.2, xUnit, `Tmds.DBus.Protocol` и др.).

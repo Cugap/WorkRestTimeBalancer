@@ -69,7 +69,7 @@ dotnet test --nologo
 
 Она собирает проекты (анализаторы и `TreatWarningsAsErrors=true` через
 сборку) и запускает оба набора тестов xUnit: `Core.Tests` (294 теста) и
-`App.Tests` (402 теста, Avalonia.Headless.XUnit; дисплей, X11 и Wayland не
+`App.Tests` (408 тестов, Avalonia.Headless.XUnit; дисплей, X11 и Wayland не
 нужны). PowerShell-обвязка не используется; команда одинаково работает на
 Linux и Windows.
 
