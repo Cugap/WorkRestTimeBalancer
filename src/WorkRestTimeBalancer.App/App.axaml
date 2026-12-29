@@ -1,0 +1,17 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="WorkRestTimeBalancer.App.SharedApp"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <Color x:Key="SystemAccentColor">#00897B</Color>
+    <Color x:Key="SystemAccentColorLight1">#26A69A</Color>
+    <Color x:Key="SystemAccentColorLight2">#4DB6AC</Color>
+    <Color x:Key="SystemAccentColorLight3">#80CBC4</Color>
+    <Color x:Key="SystemAccentColorDark1">#00796B</Color>
+    <Color x:Key="SystemAccentColorDark2">#00695C</Color>
+    <Color x:Key="SystemAccentColorDark3">#004D40</Color>
+  </Application.Resources>
+  <Application.Styles>
+    <Fluent2Theme />
+  </Application.Styles>
+</Application>

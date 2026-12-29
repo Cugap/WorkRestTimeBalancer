@@ -1,0 +1,133 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WorkRestTimeBalancer.App.ViewModels"
+             x:Class="WorkRestTimeBalancer.App.Views.RestView"
+             x:DataType="vm:RestViewModel">
+  <Grid RowDefinitions="Auto,*">
+    <Border Grid.Row="0" Padding="16,8">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Button IsVisible="{Binding IsCloseVisible}"
+                Command="{Binding CloseCommand}"
+                ToolTip.Tip="Закрыть"
+                AutomationProperties.AutomationId="rest-screen-close"
+                Margin="0,0,12,0">
+          <TextBlock Text="✕" />
+        </Button>
+        <TextBlock Grid.Column="1"
+                   Text="{Binding Title}"
+                   FontSize="20"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="1">
+      <StackPanel MaxWidth="560" Margin="24" HorizontalAlignment="Center" Spacing="8">
+        <TextBlock Text="{Binding RestKindLabel}"
+                   IsVisible="{Binding HasRestKind}"
+                   AutomationProperties.AutomationId="rest-screen-kind"
+                   FontSize="18"
+                   TextAlignment="Center"
+                   HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding RestDurationText}"
+                   IsVisible="{Binding ShowRestDuration}"
+                   AutomationProperties.AutomationId="rest-screen-duration"
+                   FontSize="16"
+                   TextAlignment="Center"
+                   HorizontalAlignment="Center" />
+        <TextBlock Text="Строгий режим"
+                   IsVisible="{Binding ShowStrictMode}"
+                   AutomationProperties.AutomationId="rest-screen-strict-mode"
+                   Foreground="#00897B"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   TextAlignment="Center"
+                   HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding StrictCountdownText}"
+                   IsVisible="{Binding ShowStrictMode}"
+                   AutomationProperties.AutomationId="rest-screen-strict-countdown"
+                   FontSize="16"
+                   TextAlignment="Center"
+                   HorizontalAlignment="Center" />
+
+        <StackPanel IsVisible="{Binding IsResting}" Spacing="8">
+          <TextBlock Text="{Binding RestCountdownText}"
+                     AutomationProperties.AutomationId="rest-screen-countdown"
+                     FontSize="36"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <Border IsVisible="{Binding HasCurrentExercise}"
+                  AutomationProperties.AutomationId="exercise-current"
+                  BorderBrush="#D0D0D0"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="20"
+                  Margin="0,16">
+            <StackPanel Spacing="12">
+              <TextBlock Text="{Binding CurrentExerciseName}"
+                         AutomationProperties.AutomationId="exercise-current-name"
+                         FontSize="24"
+                         FontWeight="SemiBold" />
+              <TextBlock Text="{Binding CurrentExerciseDescription}"
+                         AutomationProperties.AutomationId="exercise-current-description"
+                         FontSize="16"
+                         TextWrapping="Wrap" />
+              <TextBlock Text="{Binding CurrentExerciseDurationText}"
+                         AutomationProperties.AutomationId="exercise-current-duration"
+                         FontSize="14"
+                         FontWeight="SemiBold" />
+              <TextBlock Text="{Binding CurrentExerciseCountdownText}"
+                         AutomationProperties.AutomationId="exercise-current-countdown"
+                         FontSize="32" />
+            </StackPanel>
+          </Border>
+          <TextBlock Text="{Binding NextExerciseText}"
+                     IsVisible="{Binding HasNextExercise}"
+                     AutomationProperties.AutomationId="exercise-next"
+                     FontSize="16"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding RotationFinishedText}"
+                     IsVisible="{Binding ShowRotationFinished}"
+                     AutomationProperties.AutomationId="rest-rotation-finished"
+                     FontSize="18"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <Button HorizontalAlignment="Center"
+                  Margin="0,24,0,0"
+                  Command="{Binding FinishRestCommand}"
+                  AutomationProperties.AutomationId="rest-command-finishRest">
+            <TextBlock Text="Закончить сейчас" />
+          </Button>
+        </StackPanel>
+
+        <ItemsControl IsVisible="{Binding IsOffer}"
+                      ItemsSource="{Binding OfferCommands}"
+                      Margin="0,16,0,0"
+                      HorizontalAlignment="Center">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel HorizontalAlignment="Center" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ActionButtonViewModel">
+              <Button Command="{Binding Command}"
+                      Margin="6"
+                      AutomationProperties.AutomationId="{Binding Key}">
+                <TextBlock Text="{Binding Label}" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Text="{Binding RejectionText}"
+                   IsVisible="{Binding HasRejection}"
+                   Foreground="#B3261E"
+                   TextAlignment="Center"
+                   TextWrapping="Wrap"
+                   Margin="0,24,0,0" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

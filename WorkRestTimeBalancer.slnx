@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WorkRestTimeBalancer.Core/WorkRestTimeBalancer.Core.csproj" />
+    <Project Path="src/WorkRestTimeBalancer.App/WorkRestTimeBalancer.App.csproj" />
+    <Project Path="src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj" />
+    <Project Path="src/WorkRestTimeBalancer.Android/WorkRestTimeBalancer.Android.csproj">
+      <Deploy />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WorkRestTimeBalancer.Core.Tests/WorkRestTimeBalancer.Core.Tests.csproj" />
+    <Project Path="tests/WorkRestTimeBalancer.App.Tests/WorkRestTimeBalancer.App.Tests.csproj" />
+  </Folder>
+</Solution>

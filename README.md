@@ -2,433 +2,241 @@
 
 Приложение для баланса работы и отдыха в течение рабочего дня для Android, Windows и Linux.
 
+Версия 2.0.0 — перенос Flutter-версии 1.4.0 на Avalonia UI + C#/.NET 10: экраны, тексты и поведение перенесены 1:1. Редизайн UI и перепроектирование ядра остаются отдельными будущими этапами и в эту версию не входят.
+
 ## Структура
 
-- `core/` — чистое Dart-ядро (`work_rest_core`): рабочий день и правила ритма. Без импортов Flutter, тестируется без UI.
-- `app/` — Flutter-оболочка: экраны, уведомления, хранение, системные интеграции. Состояние и время считает только ядро.
+- `src/WorkRestTimeBalancer.Core` — чистое C#-ядро без Avalonia: рабочий день, правила ритма, ротация упражнений, формат документа `formatVersion: 1` и экспорт/импорт.
+- `src/WorkRestTimeBalancer.App` — общий Avalonia UI, ViewModels, порты и логика оболочки: экраны, тексты, уведомления, строгий режим, диагностика. Без платформенного кода.
+- `src/WorkRestTimeBalancer.Desktop` — голова Windows и Linux: трей, системные уведомления, автозапуск, single instance, файловые диалоги, удержание окна, JSON-хранилище в каталоге данных приложения.
+- `src/WorkRestTimeBalancer.Android` — голова Android: Activity, каналы и уведомления, точные будильники, foreground-сервис строгого режима, приёмники загрузки и будильников, пробуждение экрана.
+- `tests/WorkRestTimeBalancer.Core.Tests` — 294 теста ядра (xUnit), контракт паритета с Dart-ядром 1.4.0.
+- `tests/WorkRestTimeBalancer.App.Tests` — 349 тестов оболочки и экранов (xUnit + Avalonia.Headless.XUnit; дисплей, X11 и Wayland не нужны).
+- `WorkRestTimeBalancer.slnx` — решение, включающее все проекты `src/` и `tests/`.
+- `Directory.Build.props` — общие свойства сборки: `net10.0` по умолчанию, `Nullable`, `ImplicitUsings`, `LangVersion`, `TreatWarningsAsErrors=true`, единое место версии `<Version>` и явные `PublishAot`, `PublishReadyToRun`, `PublishTrimmed`, `PublishSingleFile` = `false`.
+- `Directory.Packages.props` — централизованные версии NuGet-пакетов (Avalonia 12.2.2, CommunityToolkit.Mvvm 8.4.2, xUnit, `Tmds.DBus.Protocol` и др.).
+- `global.json` — закрепляет .NET SDK `10.0.405` (`rollForward: latestPatch`).
+- `.editorconfig` — кодировка UTF-8, LF, отступы и предпочтения стиля/именования C# (стилевые правила — `suggestion`, сборка остаётся с `TreatWarningsAsErrors=true`).
+- `docs/` — ADR в [`docs/adr/`](./docs/adr), сборка в [`docs/build.md`](./docs/build.md), чек-листы ручной проверки в [`docs/agents/`](./docs/agents).
+- `.scratch/` — спецификации и тикеты.
 
-Подробности — в [AGENTS.md](./AGENTS.md), [GLOSSARY.md](./GLOSSARY.md), [`docs/adr/`](./docs/adr) и спецификации MVP в `.scratch/mvp/spec.md`.
+Подробности — в [AGENTS.md](./AGENTS.md), [GLOSSARY.md](./GLOSSARY.md), [`docs/adr/`](./docs/adr), [`docs/build.md`](./docs/build.md) и [спецификации миграции](./.scratch/avalonia-migration/spec.md).
+
+## Требования к окружению
+
+| Что | Версия и зачем |
+| --- | --- |
+| .NET SDK | `10.0.405` (runtime 10.0.16), закреплён в `global.json`; нужен для проверки и всех сборок |
+| Android workload | `android`, Microsoft.Android.Sdk 36.1.135: `dotnet workload install android` |
+| JDK | OpenJDK 21 (Microsoft OpenJDK 21.0.13.1); поддерживаются 17–21, JDK 25 падает с `XA0030`; задайте `JAVA_HOME` |
+| Android SDK | cmdline-tools, платформа `android-36`, `build-tools;36.0.0`; задайте `ANDROID_HOME` и `ANDROID_SDK_ROOT` |
+| Desktop-сборка | MSVC, GTK, CMake и ninja **не нужны**: Windows-цель (`win-x64`) кросс-публикуется с Linux, Linux-цель собирается там же |
+| Linux-запуск | x86_64, glibc ≥ 2.27; системные библиотеки X11/Wayland и Skia (см. [«Сборка → Linux»](#linux-x64)) |
+
+Android-тулчейн нужен и для `dotnet test`: решение включает Android-голову, и `dotnet restore`/`dotnet build` решения используют Android workload. Подробный пример локального окружения и установка компонентов Android SDK — в [`docs/build.md`](./docs/build.md#требования-к-окружению):
+
+```bash
+export JAVA_HOME="$HOME/tools/jdk21"
+export ANDROID_HOME="$HOME/tools/android-sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$HOME/.dotnet:$PATH"
+
+dotnet workload install android
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+  --install 'platforms;android-36' 'build-tools;36.0.0'
+```
 
 ## Разработка
 
 Единственная команда проверки — из корня репозитория:
 
-```powershell
-.\check.ps1
+```bash
+dotnet test --nologo
 ```
 
-Скрипт ставит зависимости и запускает анализ и тесты обоих пакетов. При зелёном
-прогоне он печатает только `core: OK` и `app: OK`; при первом падении показывает
-пакет, упавшую команду и её вывод и завершается с ненулевым кодом.
+Она собирает все проекты решения (анализаторы и `TreatWarningsAsErrors=true` действуют через сборку) и запускает оба набора тестов xUnit: `Core.Tests` и `App.Tests`. Команда одинаково работает на Linux и Windows; PowerShell-обвязка не нужна. Перед запуском должны быть выполнены [требования к окружению](#требования-к-окружению), включая Android-тулчейн.
 
-Отдельные шаги — если нужно разобраться в одном пакете:
+Если нужно разобраться в одном наборе тестов, можно запустить его отдельно, но полной проверкой считается только `dotnet test` из корня:
 
-```powershell
-# ядро: тесты и анализ
-cd core
-dart pub get
-dart test
-dart analyze
-
-# приложение: тесты и анализ
-cd app
-flutter pub get
-flutter test
-flutter analyze
-
-# запуск на Windows
-flutter run -d windows
-
-# запуск на Linux
-flutter run -d linux
+```bash
+dotnet test tests/WorkRestTimeBalancer.Core.Tests/WorkRestTimeBalancer.Core.Tests.csproj
+dotnet test tests/WorkRestTimeBalancer.App.Tests/WorkRestTimeBalancer.App.Tests.csproj
 ```
-
-На Linux для запуска и сборки нужен toolchain Flutter для десктопа: GTK 3,
-`clang`, `cmake`, `ninja` и `pkg-config` (полный список — в разделе
-[«Требования»](#требования)). Проверьте окружение командой `flutter doctor -v`:
-у пункта Linux toolchain должна стоять галочка. Скрипты `check.ps1` и `build.ps1`
-на Linux запускаются через PowerShell 7: `pwsh ./check.ps1` и
-`pwsh ./build.ps1 ...`.
 
 ## Сборка
 
-Собираются три платформы: Android, Windows и Linux. iOS выведен из MVP (см.
-[docs/adr/0006-bez-ios-v-mvp.md](./docs/adr/0006-bez-ios-v-mvp.md)), а Linux
-добавлен третьей целевой платформой (см.
-[docs/adr/0012-linux-kak-celevaya-platforma.md](./docs/adr/0012-linux-kak-celevaya-platforma.md)).
-Готовые сборки всех трёх платформ складываются в одну папку `dist\` в корне
-репозитория.
+Собираются три платформы: Android, Windows и Linux; iOS выведен из MVP
+([ADR-0006](./docs/adr/0006-bez-ios-v-mvp.md)), Linux добавлен третьей целевой платформой
+([ADR-0012](./docs/adr/0012-linux-kak-celevaya-platforma.md)). Все три Сборки собираются на
+Linux-хосте; Windows-цель кросс-публикуется с Linux без Windows-хоста и MSVC благодаря
+`EnableWindowsTargeting=true`. Поставка — self-contained папка x64 для Windows и Linux и
+универсальный APK для Android, без Native AOT, ReadyToRun, trimming и single-file (значения явно
+зафиксированы в `Directory.Build.props`; у Android дополнительно отключены `RunAOTCompilation` и
+`AndroidEnableProfiledAot`).
 
-### Одной командой
+Версия приложения — единственное поле `<Version>` в `Directory.Build.props`; сейчас это `2.0.0`.
+Менять версию нужно только там. Android `versionName` берётся из `<Version>`, `versionCode` в
+Релизе — из `github.run_number` (см. [«Релизы»](#релизы)).
 
-Из корня репозитория:
-
-```powershell
-.\build.ps1                               # release: Android + Windows на Windows, Linux на Linux
-.\build.ps1 -Mode debug                   # debug-сборки выбранных платформ
-.\build.ps1 -Target android               # только Android
-.\build.ps1 -Target windows               # только Windows
-.\build.ps1 -Target linux                 # только Linux (на Linux-хосте)
-.\build.ps1 -Target android -SplitPerAbi  # отдельные APK под ABI (release)
-.\build.ps1 -BuildName 1.0.0 -BuildNumber 999  # версия без правки pubspec
-```
-
-На Windows `-Target all` (и значение по умолчанию) собирает Android и Windows,
-на Linux — только Linux. `-Target linux` собирается только на Linux-хосте:
-Flutter не кросс-компилирует Linux с Windows, и на не-Linux хосте скрипт
-завершается понятной ошибкой до вызова Flutter. На Linux команды запускаются
-через PowerShell 7:
+### Linux (x64)
 
 ```bash
-pwsh ./build.ps1 -Target linux
-pwsh ./build.ps1 -Target linux -Mode debug
-pwsh ./build.ps1 -BuildName 1.0.0 -BuildNumber 999
+dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+  -c Release -f net10.0 -r linux-x64 --self-contained true -o dist/release/linux-x64
 ```
 
-Скрипт делает `flutter pub get`, собирает выбранные платформы и перезаписывает
-`dist\android`, `dist\windows` и `dist\linux`. Для Android он всегда добавляет
-`-P kotlin.incremental=false` — обход известного падения Gradle на инкрементальном
-Kotlin-кеше (см. «Решение проблем»).
+Результат — `dist/release/linux-x64/` с исполняемым файлом `work_rest_time_balancer` и
+библиотеками: около 106 МиБ (архив `tar.gz` ~46,4 МБ). Запускается без установленного .NET.
+Папка Сборки переносится целиком: рядом с бинарником лежат библиотеки и файлы рантайма.
 
-`-BuildName` и `-BuildNumber` передаются в `flutter build apk` и
-`flutter build windows` и переопределяют `version` из `app/pubspec.yaml`: на
-Android это `versionName` и `versionCode`, на Windows — версия файла (номер
-сборки идёт в четвёртую часть). Для Linux те же параметры передаются в
-`flutter build linux` как `--build-name` и `--build-number`. Без этих параметров
-берётся `version` из pubspec. Ту же схему использует CI — см.
-[«Релизы»](#релизы).
+Для запуска нужны системные библиотеки (в поставку не входят):
 
-Результат:
+- glibc ≥ 2.27 (максимальная требуемая версия символов в бинарниках; Сборка Релиза идёт на
+  `ubuntu-22.04` с glibc 2.35);
+- X11: `libX11.so.6`, `libXext.so.6`, `libXi.so.6`, `libXrandr.so.2`, `libXcursor.so.1`,
+  `libICE.so.6`, `libSM.so.6` — или Wayland: `libwayland-client.so.0`,
+  `libwayland-cursor.so.0`, `libwayland-egl.so.1`, `libxkbcommon.so.0`;
+- Skia: `libfontconfig.so.1`, `libfreetype.so.6`, `libexpat.so.1`, `libpng16.so.16`, `libz.so.1`,
+  `libbz2.so.1.0`;
+- базовые: `libstdc++.so.6`, `libgcc_s.so.1`, `libc.so.6`.
 
-```text
-dist\
-  android\
-    work_rest_time_balancer-release.apk
-  windows\
-    work_rest_time_balancer\
-      work_rest_time_balancer.exe
-      data\
-      *.dll
-  linux\
-    work_rest_time_balancer\
-      work_rest_time_balancer
-      data\
-      lib\
+На обычных Ubuntu-десктопах это пакеты `libx11-6`, `libxext6`, `libxi6`, `libxrandr2`,
+`libxcursor1`, `libice6`, `libsm6`, `libfontconfig1`, `libfreetype6`, `libxkbcommon0`,
+`libwayland-client0`, `libwayland-cursor0`, `libwayland-egl1`. Только x86_64; ARM64 и
+дистрибутивы с glibc старше 2.27 не поддерживаются.
+
+### Windows (x64, кросс-публикация с Linux)
+
+```bash
+dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+  -c Release -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained true -o dist/release/win-x64
 ```
 
-Windows- и Linux-сборку копируйте целиком: `.exe` не работает без соседних
-`data\` и DLL, а Linux-бинарник — без соседних `data/` и `lib/`. Папка `dist\` в
-репозиторий не попадает.
-
-### Требования
-
-| Что | Версия и зачем |
-| --- | --- |
-| Flutter | 3.47+ (приносит Dart 3.13); `flutter --version` |
-| Android SDK | платформа `android-37` — её требует `compileSdk 37` из-за `flutter_local_notifications`; build-tools 36+; принятые лицензии |
-| JDK | 17+; Flutter берёт JBR из Android Studio, пока путь не задан через `flutter config --jdk-dir`. `java` из PATH не используется |
-| Visual Studio | workload «Desktop development with C++» и Windows 10 SDK — только для сборки под Windows |
-| Windows | включённый режим разработчика — иначе `flutter pub get` не создаст symlink-ссылки плагинов (см. «Решение проблем») |
-| Linux-сборка | Ubuntu 22.04 (glibc 2.35) как база Сборки, только x86_64; пакеты `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libx11-dev`, `libxi-dev`, `liblzma-dev`, `libstdc++-12-dev` |
-| PowerShell 7 | `pwsh` — для `build.ps1` и `check.ps1` на Linux |
-
-Одного взгляда на окружение достаточно:
-
-```powershell
-flutter doctor -v
-```
-
-У Android toolchain, Visual Studio и Linux toolchain должны стоять галочки для
-тех платформ, на которых вы работаете.
+Результат — `dist/release/win-x64/` с `work_rest_time_balancer.exe` и библиотеками: около 233 МиБ
+(архив `zip` ~81,4 МБ). Ни Windows-хост, ни MSVC не нужны. Целевая ОС — Windows 10 (сборка
+10.0.19041) и Windows 11; `.exe` и соседние DLL и файлы рантайма копируются только папкой
+целиком.
 
 ### Android
 
-```powershell
-# из корня репозитория: собрать и положить APK в dist\android
-.\build.ps1 -Target android -Mode debug
-
-# либо вручную из app\
-cd app
-flutter pub get
-
-# отладочная сборка (все ABI, debug-ключ)
-flutter build apk --debug
-
-# готовый файл: app\build\app\outputs\flutter-apk\app-debug.apk
-# (build.ps1 копирует его в dist\android\work_rest_time_balancer-debug.apk)
-```
-
-Если Gradle падает на инкрементальной компиляции Kotlin (`Could not close
-incremental caches ... kotlin`), соберите с выключенным инкрементом — проверенный
-на этой машине обход:
-
-```powershell
-flutter build apk --debug -P kotlin.incremental=false
-```
-
-Путь к Android SDK Flutter записывает в `app/android/local.properties` при первой
-сборке (`sdk.dir=...`, рядом `flutter.sdk=...`); файл машинно-зависимый и в
-репозиторий не попадает.
-
-**Установка на устройство.** Отладочный APK содержит все ABI и весит под 200 МБ;
-на телефон удобнее ставить собранный файл напрямую:
-
-```powershell
-flutter devices                          # список устройств и их id
-flutter install -d <device-id>           # установка собранного APK
-
-# либо через adb; -d добавляется, если на телефоне стоит сборка новее
-adb devices
-adb install -r dist\android\work_rest_time_balancer-debug.apk
-
-# запуск установленного приложения
-adb shell am start -n com.cugap.work_rest_time_balancer/.MainActivity
-```
-
-**Эмулятор.**
-
-```powershell
-flutter emulators                        # список эмуляторов
-flutter emulators --launch <name>        # запуск
-flutter run -d emulator-5554             # запуск с горячей перезагрузкой
-```
-
-**Release и подпись.** [app/android/app/build.gradle.kts](./app/android/app/build.gradle.kts)
-сам читает `app/android/key.properties`, если файл существует, и подписывает
-release-APK ключом из него. Без файла release-сборка откатывается на debug-ключ:
-этого хватает для `flutter run --release` и ручных проверок, но такие APK нельзя
-публиковать — подпись не совпадёт с CI и не встанет обновлением.
-
-Чтобы локальная сборка совпадала по подписи с CI, создайте upload-ключ (один раз)
-и укажите его в `key.properties`:
-
-```powershell
-# keytool лежит рядом с JDK из Android Studio
-& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair `
-  -v -keystore $env:USERPROFILE\wrb-upload.jks -keyalg RSA -keysize 2048 `
-  -validity 10000 -alias upload
-```
-
-Файл `app/android/key.properties` (он, как и `*.jks`, уже в
-`app/android/.gitignore` — секреты в репозиторий не попадут):
-
-```properties
-storePassword=<пароль>
-keyPassword=<пароль>
-keyAlias=upload
-storeFile=C:/Users/<вы>/wrb-upload.jks
-```
-
-`storeFile` — абсолютный путь с прямыми слэшами (так его пишет CI). Относительный
-путь Gradle разрешает от `app/android/app/`, поэтому указывайте только абсолютный.
-Сохраняйте файл без BOM: Java `Properties` иначе испортит первый ключ. Если
-`key.properties` указывает на тот же ключ, что лежит в
-секретах GitHub, подпись локального release-APK совпадёт с CI; проверить её
-можно через `apksigner` — см. [«Релизы»](#релизы).
-
-```powershell
-flutter build apk --release                            # один APK на все ABI
-flutter build apk --release --split-per-abi             # отдельные APK под arm64/armeabi/x86_64
-flutter build appbundle --release                       # .aab для Google Play
-```
-
-**Разрешения.** Напоминания требуют `POST_NOTIFICATIONS` (спрашивается при
-запуске), `SCHEDULE_EXACT_ALARM` и на Android 14+ `USE_FULL_SCREEN_INTENT`;
-сборка объявляет их в `app/android/app/src/main/AndroidManifest.xml`. Если
-разрешение на точные будильники не выдано, приложение честно работает с
-неточными и пишет об этом в настройках.
-
-Пошаговая проверка напоминаний на реальном устройстве — в
-[`docs/agents/android-verification.md`](./docs/agents/android-verification.md):
-установка, разрешения, `dumpsys`, экран блокировки и переустановка.
-
-Пошаговая проверка строгого режима на Windows, Android и Linux — в
-[`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md):
-удержание окна, заблокированный экран и ограничения платформ; Linux-часть — в
-разделе «Строгий режим»
-[`docs/agents/linux-verification.md`](./docs/agents/linux-verification.md).
-
-### Windows
-
-```powershell
-# из корня репозитория: собрать и положить в dist\windows\work_rest_time_balancer
-.\build.ps1 -Target windows
-
-# либо вручную из app\
-cd app
-flutter pub get
-
-flutter build windows --debug            # app\build\windows\x64\runner\Debug\work_rest_time_balancer.exe
-flutter build windows --release          # app\build\windows\x64\runner\Release\work_rest_time_balancer.exe
-
-flutter run -d windows                   # запуск с горячей перезагрузкой
-```
-
-`.exe` не переносится в одиночку: рядом лежат `data\` и DLL из того же каталога —
-копируйте папку целиком.
-
-Запланированные уведомления на Windows доставляются только приложению с
-идентичностью в системе. Для ручной проверки напоминаний создайте ярлык
-`work_rest_time_balancer.exe` в меню «Пуск»: без ярлыка немедленные toast'ы
-появляются, а запланированные молча теряются (подробности — тикет 12).
-
-Проверка строгого режима на Windows, Android и Linux — в
-[`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md):
-удержание окна из трея, все мониторы, «Закончить сейчас» и ограничения
-платформ.
-
-### Linux
-
 ```bash
-# из корня репозитория: собрать и положить bundle в dist/linux/work_rest_time_balancer
-pwsh ./build.ps1 -Target linux
-
-# либо вручную из app/
-cd app
-flutter pub get
-
-flutter build linux --debug    # app/build/linux/x64/debug/bundle/work_rest_time_balancer
-flutter build linux --release  # app/build/linux/x64/release/bundle/work_rest_time_balancer
-
-flutter run -d linux           # запуск с горячей перезагрузкой
+dotnet publish src/WorkRestTimeBalancer.Android/WorkRestTimeBalancer.Android.csproj \
+  -c Release -f net10.0-android -o dist/release/android
 ```
 
-Linux-сборка собирается только на Linux-хосте; `-Target linux` на Windows
-завершается ошибкой до вызова Flutter. `build.ps1` копирует bundle в
-`dist/linux/work_rest_time_balancer/` и выставляет главному файлу бит
-исполняемости. Копируйте папку целиком: бинарник не работает без соседних
-`data/` и `lib/`.
+Результат — `dist/release/android/com.cugap.work_rest_time_balancer.apk` и
+`com.cugap.work_rest_time_balancer-Signed.apk`: универсальный APK для `armeabi-v7a`, `arm64-v8a`
+и `x86_64`, около 98 МБ каждый (каталог ~187 МиБ), без trimming и AOT. 32-битный ARM
+(`armeabi-v7a`) сохранён, чтобы обновляться с Flutter 1.4.0 на 32-битных устройствах.
+`applicationId` — `com.cugap.work_rest_time_balancer`, `minSdk` 24, `targetSdk` 36. Локально без
+upload-ключа APK подписывается отладочным ключом (`CN=Android Debug`); Релизный APK в CI
+подписывается upload-ключом (см. [«Секреты GitHub и ключ подписи»](#секреты-github-и-ключ-подписи)).
 
-Зависимости сборки на Ubuntu 22.04:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
-  libx11-dev libxi-dev liblzma-dev libstdc++-12-dev
-```
-
-База Сборки — Ubuntu 22.04 (glibc 2.35), архитектура x86_64: дистрибутивы со
-старой glibc и ARM64 в первой версии не поддерживаются. На Linux `build.ps1`
-требует PowerShell 7 (`pwsh`); как и на других платформах, `build.ps1` умеет
-`-BuildName` и `-BuildNumber`.
-
-Ограничения Linux, установка из Релиза и ручная проверка описаны ниже — в
-разделе «Установка → Linux» и
-[`docs/agents/linux-verification.md`](./docs/agents/linux-verification.md).
-Строгий режим на Linux, его границы X11 и Wayland и решение — в
-[ADR-0013](./docs/adr/0013-strogiy-rezhim-na-linux.md) и разделе «Строгий
-режим» чек-листа.
+Полное описание окружения и команд — в [`docs/build.md`](./docs/build.md).
 
 ## Релизы
 
 **Релиз** — это [Сборка](#сборка), опубликованная в
 [GitHub Releases](https://github.com/Cugap/WorkRestTimeBalancer/releases): тег,
-автоматические заметки и файлы для Android, Windows и Linux. Публикует Релизы
-workflow [`.github/workflows/check.yml`](./.github/workflows/check.yml); папка
-`dist\` — это ещё не Релиз. Термины «Релиз» и «Сборка» различаются в
-[GLOSSARY.md](./GLOSSARY.md).
+автоматические заметки и файлы для Android, Windows и Linux. Публикует Релизы workflow
+[`.github/workflows/check.yml`](./.github/workflows/check.yml) с именем `Check`; папка `dist/` —
+это ещё не Релиз. Термины «Релиз» и «Сборка» различаются в [GLOSSARY.md](./GLOSSARY.md).
 
 ### Когда создаётся Релиз
 
-Релиз создаётся автоматически после push в `main`, если в push есть изменения в
-`app/**` или `core/**` и job `check` завершился зелёным. После зелёного `check`
-запрашивается одно подтверждение на гейте `approve` (`environment: release`): оно
-нужно до подписи Android-APK и до публикации. Сборки трёх платформ идут
-параллельными job'ами: `build-android` (`ubuntu-latest`), `build-windows`
-(`windows-latest`) и `build-linux` (`ubuntu-22.04`). `build-windows` и
-`build-linux` стартуют сразу после `check`, а `build-android` ждёт
-подтверждения, потому что подписывает APK upload-ключом. Каждый build-job
-проверяет и загружает готовый ассет artifact-ом, после чего job `release`
-(`windows-latest`) только скачивает три artifact-а, считает `SHA256SUMS.txt` и
-публикует Релиз с тремя Сборками. Красный `check.ps1` Релиз не выпускает.
-Подробнее о схеме — в
-[ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
+- На PR и push в не-`main` ветки workflow выполняет только проверку: `dotnet test` на Linux и
+  smoke-проверку `dotnet test` на `windows-latest`. Сборок и Релиза нет.
+- Push-триггер ограничен релизно-значимыми путями: `src/**`, `tests/**` и инфраструктура
+  решения (`WorkRestTimeBalancer.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+  `global.json`). Релиз создаётся после push в `main` с изменениями в этих путях, когда job
+  `check` завершился зелёным. Push, меняющий только `.github/**` (например, `dependabot.yml` или
+  сам workflow), `docs/**` или `.scratch/**`, workflow не запускает и Релиз не создаёт;
+  изменения workflow и CI проверяются на PR (`pull_request` дополнительно включает `.github/**`)
+  или вручную через `workflow_dispatch` (см. ниже).
+- После зелёного `check` запрашивается одно подтверждение на гейте `approve`
+  (`environment: release`): оно нужно до подписи Android-APK и до публикации. Сборки трёх
+  платформ идут параллельными job'ами на Linux-раннерах: `build-android` (`ubuntu-latest`),
+  `build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`
+  ради glibc 2.35). `build-windows` и `build-linux` стартуют сразу после `check`, а
+  `build-android` ждёт подтверждения, потому что подписывает APK upload-ключом. Job `release`
+  (`ubuntu-latest`) только скачивает готовые файлы трёх Сборок, считает `SHA256SUMS.txt` и
+  публикует Релиз. `windows-latest` используется только для smoke-проверки `dotnet test` без
+  Сборок. Красный `check` Релиз не выпускает. Подробнее о схеме — в
+  [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
 
-Вручную — Actions → Check → Run workflow на ветке `main` (`workflow_dispatch`).
-Проверка, подтверждение и сборка трёх платформ проходят заново, а Релиз получает
-новый номер сборки. Ручной запуск нужен, если автоматический не сработал, для
-перевыпуска или для проверки изменений в самом workflow; на другой ветке
-`workflow_dispatch` выполняет только `check`.
+Вручную — Actions → Check → Run workflow на ветке `main` (`workflow_dispatch`). Проверка,
+подтверждение и сборка трёх платформ проходят заново, а Релиз получает новый номер сборки.
+Ручной запуск нужен, если автоматический не сработал, для перевыпуска или для проверки
+изменений в самом workflow; на другой ветке `workflow_dispatch` выполняет только проверки
+(`dotnet test` на Linux и smoke на `windows-latest`).
 
-Push, меняющий только `docs/**`, `.scratch/**`, `.github/**`, `build.ps1` или
-`check.ps1`, workflow не запускает и Релиз не создаёт: триггер ограничен путями
-`app/**` и `core/**`. PR и push в не-`main` ветки проходят только job `check` —
-Сборки и Релиза для них нет.
-
-Если подряд приходит несколько push в `main`, выполняющийся Релиз не
-обрывается: правило concurrency стоит на job'е `release`, GitHub оставляет
-только самый свежий ожидающий запуск, поэтому промежуточный push может остаться
-без Релиза.
+Если подряд приходит несколько push в `main`, выполняющийся Релиз не обрывается: правило
+concurrency стоит на job'е `release`, GitHub оставляет только самый свежий ожидающий запуск,
+поэтому промежуточный push может остаться без Релиза.
 
 ### Версия, номер сборки и тег
 
-- Версия для людей — поле `version` в
-  [`app/pubspec.yaml`](./app/pubspec.yaml) — меняется вручную в PR, когда это
-  нужно. CI требует `x.y.z` до `+` (например, `1.2.3`); всё после `+`
-  (например, `+1`) игнорируется. Другие формы — `1.0`, `1.0.0-rc.1` — CI
-  отвергает с понятной ошибкой.
-- Номер сборки — `github.run_number`: он монотонно растёт, не требует хранения
-  состояния и становится Android `versionCode`.
+- Версия для людей — поле `<Version>` в
+  [`Directory.Build.props`](./Directory.Build.props) — меняется вручную в PR, когда это нужно.
+  Формат — `x.y.z` (например, `2.0.0`). Это единственный источник версии: от него берутся версии
+  .NET-сборок и Android `versionName`.
+- Номер сборки — `github.run_number`: он монотонно растёт, не требует хранения состояния и
+  становится Android `versionCode` (`ApplicationVersion`).
 - Тег и заголовок Релиза — `v<version>+build.<run_number>`, например
-  `v1.0.0+build.42` для версии `1.0.0` и 42-го запуска workflow. Build metadata
-  в semver отличает повторные релизы одной версии.
+  `v2.0.0+build.42` для версии `2.0.0` и 42-го запуска workflow. Build metadata в semver
+  отличает повторные релизы одной версии.
 
-Номер сборки обязан только расти: Android не установит APK, у которого
-`versionCode` меньше уже установленного. `run_number` гарантирует монотонность,
-но номера идут с пропусками — он растёт и на PR-прогонах, которые Релиз не
-создают.
+Номер сборки обязан только расти: Android не установит APK, у которого `versionCode` меньше уже
+установленного. `run_number` гарантирует монотонность, но номера идут с пропусками — он растёт и
+на PR-прогонах, которые Релиз не создают.
 
-**Не переименовывайте `.github/workflows/check.yml`.** `run_number` привязан к
-workflow: после переименования нумерация начнётся заново, `versionCode`
-откатится, и обновления перестанут ставиться. Решение и альтернативы — в
+**Не переименовывайте `.github/workflows/check.yml` и workflow `Check`.** `run_number` привязан к
+workflow: после переименования нумерация начнётся заново, `versionCode` откатится, и обновления
+перестанут ставиться. Решение и альтернативы — в
 [ADR-0009](./docs/adr/0009-avto-reliz-iz-main-i-numeraciya-sborok.md).
 
-Повторный запуск того же workflow (Re-run jobs) обновляет тот же тег и Релиз, а
-не создаёт дубликат. Если тег уже существует и указывает на другой коммит, job
-`release` падает и не двигает тег: поднимите версию в `pubspec.yaml` или удалите
-устаревший тег вручную.
+Повторный запуск того же workflow (Re-run jobs) обновляет тот же тег и Релиз, а не создаёт
+дубликат. Если тег уже существует и указывает на другой коммит, job `release` падает и не двигает
+тег: поднимите `<Version>` в `Directory.Build.props` или удалите устаревший тег вручную.
 
 ### Файлы в Релизе
 
-Скачивать файлы — со страницы последнего Релиза: GitHub → Releases → Latest →
-Assets. В Релизе ровно четыре файла:
+Скачивать файлы — со страницы последнего Релиза: GitHub → Releases → Latest → Assets. В Релизе
+ровно четыре файла:
 
 | Файл | Что внутри |
 | --- | --- |
-| `work_rest_time_balancer-<version>-build.<run_number>-android.apk` | Универсальный APK для всех ABI, подписанный upload-ключом |
-| `work_rest_time_balancer-<version>-build.<run_number>-windows-x64.zip` | Папка `work_rest_time_balancer/` целиком: `.exe`, `data/`, DLL |
-| `work_rest_time_balancer-<version>-build.<run_number>-linux-x64.tar.gz` | Папка `work_rest_time_balancer/` целиком: исполняемый файл, `data/`, `lib/`; бит исполняемости сохранён |
-| `SHA256SUMS.txt` | SHA-256 всех трёх архивов в формате `<hash>  <filename>` |
+| `work_rest_time_balancer-<version>-build.<run_number>-android.apk` | Универсальный APK для всех ABI (`armeabi-v7a`, `arm64-v8a`, `x86_64`), подписанный upload-ключом |
+| `work_rest_time_balancer-<version>-build.<run_number>-windows-x64.zip` | Папка `work_rest_time_balancer/` целиком: `work_rest_time_balancer.exe`, DLL и файлы рантайма |
+| `work_rest_time_balancer-<version>-build.<run_number>-linux-x64.tar.gz` | Папка `work_rest_time_balancer/` целиком: исполняемый файл `work_rest_time_balancer` и библиотеки; бит исполняемости сохранён |
+| `SHA256SUMS.txt` | SHA-256 всех трёх архивов: `<hash>  <filename>` (нижний регистр, два пробела), порядок — APK, Windows-zip, Linux-архив |
 
 Три Сборки собираются параллельными job'ами `build-android` (`ubuntu-latest`),
-`build-windows` (`windows-latest`) и `build-linux` (`ubuntu-22.04`), а job
-`release` только скачивает готовые artifact-ы и публикует их вместе с
-`SHA256SUMS.txt`. Linux-архив собирается в job `build-linux` (`ubuntu-22.04`,
-база glibc 2.35, x86_64); в корне архива лежит папка
+`build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`,
+glibc 2.35, x86_64), а job `release` (`ubuntu-latest`) только скачивает готовые файлы Сборок и
+публикует их вместе с `SHA256SUMS.txt`. В корне Windows-zip и Linux-архива лежит папка
 `work_rest_time_balancer/`.
 
-Например, для `v1.0.0+build.42`:
-`work_rest_time_balancer-1.0.0-build.42-android.apk`,
-`work_rest_time_balancer-1.0.0-build.42-windows-x64.zip` и
-`work_rest_time_balancer-1.0.0-build.42-linux-x64.tar.gz`.
+Например, для `v2.0.0+build.42`:
+`work_rest_time_balancer-2.0.0-build.42-android.apk`,
+`work_rest_time_balancer-2.0.0-build.42-windows-x64.zip` и
+`work_rest_time_balancer-2.0.0-build.42-linux-x64.tar.gz`.
 
-Релиз публикуется сразу, не черновиком и не pre-release, и помечается как
-latest. Заметки генерирует GitHub (`--generate-notes`): список PR и коммитов с
-прошлого тега. Первый Релиз не имеет прошлого тега, поэтому его заметки включают
-всю историю репозитория — это ожидаемо.
+Релиз публикуется сразу, не черновиком и не pre-release, и помечается как latest. Заметки
+генерирует GitHub (`--generate-notes`): список PR и коммитов с прошлого тега. Первый Релиз не
+имеет прошлого тега, поэтому его заметки включают всю историю репозитория — это ожидаемо.
 
 ### Проверка контрольных сумм
 
-Скачайте все четыре файла в одну папку. В PowerShell:
+Скачайте все четыре файла в одну папку. В Linux, Git Bash или WSL:
 
-```powershell
-Get-FileHash .\work_rest_time_balancer-1.0.0-build.42-android.apk -Algorithm SHA256
-Get-FileHash .\work_rest_time_balancer-1.0.0-build.42-windows-x64.zip -Algorithm SHA256
-Get-FileHash .\work_rest_time_balancer-1.0.0-build.42-linux-x64.tar.gz -Algorithm SHA256
+```bash
+sha256sum -c SHA256SUMS.txt
 ```
 
-`Get-FileHash` печатает хеш в верхнем регистре, а `SHA256SUMS.txt` хранит нижний;
-сравнивайте без учёта регистра. Проверить весь файл сумм разом:
+**Ожидаемо:** три строки `OK` — APK, Windows-zip и Linux-архив.
+
+В PowerShell:
 
 ```powershell
 Get-Content .\SHA256SUMS.txt | ForEach-Object {
@@ -439,105 +247,8 @@ Get-Content .\SHA256SUMS.txt | ForEach-Object {
 }
 ```
 
-Если удобнее Git Bash или WSL, подойдёт `sha256sum -c`: формат файла
-`<hash>  <filename>` для него стандартный.
-
-```bash
-sha256sum -c SHA256SUMS.txt
-```
-
-### Установка
-
-#### Android
-
-Первый Релиз ставится только поверх пустого места: debug-Сборка подписана другим
-ключом, и Android откажется обновлять её (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`).
-Порядок один раз:
-
-1. В установленной debug-Сборке откройте Настройки → Данные → «Экспорт в файл»
-   и сохраните файл вне приложения.
-2. Удалите debug-Сборку — с телефона (долгое нажатие на иконку → «Удалить») или
-   командой `adb uninstall com.cugap.work_rest_time_balancer`.
-3. Установите APK из Релиза:
-   `adb install .\work_rest_time_balancer-1.0.0-build.42-android.apk`
-   (разрешите установку из этого источника, если телефон спросит).
-4. Запустите приложение и импортируйте данные: Настройки → Данные →
-   «Импорт из файла».
-
-Дальнейшие Релизы ставятся поверх предыдущего с сохранением данных:
-
-```powershell
-adb install -r .\work_rest_time_balancer-1.0.1-build.57-android.apk
-```
-
-`flutter install -d <device-id>` устанавливает собранный локально APK тем же
-способом. `versionName` берётся из `pubspec.yaml` и виден в системных сведениях
-(Настройки → Приложения → work_rest_time_balancer → «О приложении»). `versionCode`
-равен номеру сборки, но некоторые прошивки (например, realme UI) его не
-показывают: номер сборки есть в теге и имени файла Релиза, а успешная установка
-поверх предыдущего Релиза подтверждает, что `versionCode` вырос. Если adb
-доступен, точное значение выводит
-`adb shell dumpsys package com.cugap.work_rest_time_balancer`.
-
-#### Windows
-
-Распакуйте zip и запустите `work_rest_time_balancer.exe` из распакованной папки
-`work_rest_time_balancer\`. Не переносите `.exe` отдельно: без соседних `data\`
-и DLL он не запустится. Версия из Релиза видна в свойствах `.exe` (вкладка
-«Подробности»). Authenticode-подписи у `.exe` нет, поэтому SmartScreen может
-показать предупреждение — это ожидаемо.
-
-#### Linux
-
-Распакуйте архив и запустите бинарник из распакованной папки:
-
-```bash
-tar -xzf work_rest_time_balancer-1.0.0-build.42-linux-x64.tar.gz
-./work_rest_time_balancer/work_rest_time_balancer
-```
-
-Архив сохраняет бит исполняемости главного файла, поэтому `chmod +x` не нужен.
-Запускайте бинарник из папки `work_rest_time_balancer/`: рядом лежат `data/` и
-`lib/`, поэтому копируйте папку целиком, если переносите её в другое место.
-Нужны x86_64 и glibc 2.35+ (Ubuntu 22.04 или новее).
-
-**Ограничения Linux.**
-
-- **Строгий режим — с границами X11 и Wayland.** Доступен только при
-  работающем хосте StatusNotifierItem (в KDE он есть, в GNOME — расширение
-  AppIndicator): без трея переключатель «Строгий режим» неактивен с пояснением,
-  а сохранённый или импортированный `strictMode` выключается. На X11 удержание
-  полное в пределах возможностей оконного менеджера: окно без рамки на всех
-  мониторах, поверх всех, липкое на рабочих областях, возвращается при
-  сворачивании и потере фокуса, закрытие перехватывается. На Wayland — лучшее
-  усилие: полноэкранно на текущем мониторе и перехват закрытия, без гарантии
-  фокуса и «поверх всех»; смена рабочей области может увести окно. Блокировка
-  экрана и сон не преодолеваются.
-  Границы решения — в
-  [ADR-0013](./docs/adr/0013-strogiy-rezhim-na-linux.md).
-- **Напоминания только пока приложение запущено.** После выхода приложения
-  напоминаний нет; это прямо написано в настройках.
-- **Трей требует хоста StatusNotifierItem.** В KDE он есть, в GNOME нужно
-  расширение AppIndicator (в Ubuntu включено). Без хоста трей не поднимается:
-  переключатель «Сворачивать в трей» неактивен с пояснением, а окно закрывается
-  как обычно — спрятать его навсегда невозможно; строгий режим также недоступен
-  (см. выше). «Запускать вместе с системой» работает и без трея.
-- **Wayland.** Приложение работает, но показ скрытого окна из трея, показ по
-  клику на уведомление и удержание строгого режима — лучшее усилие
-  (`gtk_window_present`, полноэкранный режим); композитор может не дать фокус и
-  не удержать окно поверх других. X11 и Wayland поддерживаются в объёме
-  возможностей платформы.
-- **Автозапуск.** Включение пишет `work-rest-time-balancer.desktop` в
-  `$XDG_CONFIG_HOME/autostart` (`~/.config/autostart`, если переменная не
-  задана). При входе в систему окно показывается как обычное видимое.
-- **Только `tar.gz`.** Форматов `.deb`, AppImage, Flatpak и snap, а также ARM64 и
-  дистрибутивов со старой glibc в первой версии нет.
-
-Пошаговая ручная проверка Linux-Сборки — в
-[`docs/agents/linux-verification.md`](./docs/agents/linux-verification.md).
-Строгий режим на Linux проверяется по разделу «Строгий режим» того же
-чек-листа; общий чек-лист строгого режима для трёх платформ — в
-[`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md).
+`Get-FileHash` печатает хеш в верхнем регистре, а `SHA256SUMS.txt` хранит нижний; сравнение в
+PowerShell без учёта регистра, поэтому строки сходятся.
 
 ### Секреты GitHub и ключ подписи
 
@@ -550,120 +261,340 @@ Job `build-android` требует четыре секрета репозито�
 | `ANDROID_KEY_ALIAS` | alias ключа |
 | `ANDROID_KEY_PASSWORD` | пароль ключа |
 
-Перед сборкой job `build-android` проверяет, что все четыре заданы, и при
-отсутствии хотя бы одного падает до сборки; секреты заданы на уровне
-репозитория, поэтому `build-android` читает их без окружения `release`.
-Debug-подписанный APK в Релиз не попадёт. Job `release` секреты подписи не
-использует: он только скачивает готовые artifact-ы и публикует Релиз.
-Подтверждение запрашивается один раз на гейте `approve` (`environment: release`)
-до подписи APK и публикации — см.
-[ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md). Настройка keystore и
-секретов — разовая ручная операция из
-[тикета 04](./.scratch/github-releases/issues/04-keystore-i-github-secrets.md);
-пароли не хранятся в репозитории.
+Перед сборкой job `build-android` проверяет, что все четыре заданы, и при отсутствии хотя бы
+одного падает до сборки; секреты заданы на уровне репозитория, поэтому `build-android` читает их
+без окружения `release`. Подпись выполняется средствами .NET Android из этих секретов (без Gradle
+и `key.properties`); после сборки подпись APK сверяется с сертификатом keystore через
+`apksigner`/`keytool`. Debug-подписанный APK в Релиз не попадёт. Job `release` секреты подписи не
+использует: он только скачивает готовые файлы Сборок и публикует Релиз. Подтверждение запрашивается
+один раз на гейте `approve` (`environment: release`) до подписи APK и публикации — см.
+[ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
 
-Keystore создаётся один раз и бэкапится вместе с паролями. Потеря ключа означает,
-что установленные копии нельзя обновить — их придётся удалить и поставить заново
-(с экспортом и импортом данных). Смена ключа по той же причине требует
-переустановки у всех. Подробности — в
+Keystore создаётся один раз и бэкапится вместе с паролями. Потеря ключа означает, что
+установленные копии нельзя обновить — их придётся удалить и поставить заново (с экспортом и
+импортом данных). Смена ключа по той же причине требует переустановки у всех. Подробности — в
 [ADR-0010](./docs/adr/0010-podpis-android-relizov-upload-klyuchom.md).
 
-### Локальная проверка
+### Локальная проверка подписи и версии
 
-Сборка с `app/android/key.properties` подписывается тем же upload-ключом, что и
-CI (если файл указывает на тот же ключ), поэтому подпись можно сверить до
-публикации:
+APK из Релиза подписан upload-ключом. Подпись можно проверить до установки (`apksigner` лежит в
+`build-tools/36.0.0` внутри Android SDK):
 
-```powershell
-.\build.ps1 -Target android
-# apksigner лежит в <Android SDK>\build-tools\36.0.0\
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs `
-  .\dist\android\work_rest_time_balancer-release.apk
+```bash
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+  work_rest_time_balancer-2.0.0-build.42-android.apk
 ```
 
-Если `ANDROID_HOME` не задан, подставьте путь к SDK из `flutter config --list`
-или `app/android/local.properties`. APK с `minSdk 24` использует только APK
-Signature Scheme v2+, поэтому `keytool -printcert -jarfile` его не читает —
-нужен `apksigner` из build-tools.
+На Windows — `apksigner.bat` из того же каталога. Сертификат в выводе должен совпадать с
+upload-ключом, который лежит в секретах GitHub. APK с `minSdk 24` использует APK Signature
+Scheme v2+, поэтому `keytool -printcert -jarfile` его не читает — нужен `apksigner`.
 
-Проверить параметры версии, не меняя `pubspec.yaml`:
+Локальная `dotnet publish` без upload-ключа подписывает release-APK отладочным ключом
+(`CN=Android Debug`): этого хватает для ручных проверок, но такой APK нельзя публиковать и нельзя
+поставить обновлением поверх Релиза — подписи не совпадут. Локальное значение версии и
+`versionCode` смотрятся в APK так же, как у любого установленного пакета:
 
-```powershell
-.\build.ps1 -BuildName 1.0.0 -BuildNumber 999
+```bash
+adb shell dumpsys package com.cugap.work_rest_time_balancer | grep -E "versionName|versionCode"
 ```
 
-У Android-APK будет `versionName 1.0.0` и `versionCode 999`, у Windows-`.exe` —
-файловая версия с `999` в четвёртой части, а Linux-Сборка получит те же
-`--build-name` и `--build-number`. Без `-BuildName`/`-BuildNumber` берутся
-значения из `pubspec.yaml`. Ту же схему использует CI: версия из pubspec, номер
-сборки — `github.run_number`.
+## Установка
 
-Спецификация процесса — в
-[`.scratch/github-releases/spec.md`](./.scratch/github-releases/spec.md).
+### Android
+
+Пакет — `com.cugap.work_rest_time_balancer`, в системных списках приложение называется
+`work_rest_time_balancer`. Релиз 2.0.0 ставится обновлением поверх Flutter-версии 1.4.0: тот же
+`applicationId`, тот же upload-ключ, а `versionCode` продолжает расти из `run_number` того же
+workflow `Check`. Поэтому установленные данные приложения при обновлении не удаляются, но **старое
+хранилище новой версией не читается** — данные переносятся экспортом и импортом, см.
+[«Перенос данных из Flutter 1.4.0»](#перенос-данных-из-flutter-140). Экспорт в старой версии
+лучше сделать **до** установки обновления.
+
+Установка APK из Релиза (разрешите установку из этого источника, если телефон спросит):
+
+```bash
+adb install -r work_rest_time_balancer-2.0.0-build.42-android.apk
+```
+
+Дальнейшие Релизы ставятся поверх предыдущего с сохранением файлов данных:
+
+```bash
+adb install -r work_rest_time_balancer-2.1.0-build.57-android.apk
+```
+
+`versionName` — версия из `Directory.Build.props` (2.0.0), она видна в системных сведениях
+(Настройки → Приложения → `work_rest_time_balancer` → «О приложении»). `versionCode` равен
+номеру сборки; некоторые прошивки (например, realme UI) его не показывают — номер сборки есть в
+теге и имени файла Релиза, а успешная установка поверх предыдущего Релиза подтверждает, что
+`versionCode` вырос. Точное значение выводит
+`adb shell dumpsys package com.cugap.work_rest_time_balancer`.
+
+Локально собранный APK без upload-ключа подписан debug-ключом и не встанет поверх APK из
+Релиза (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). Порядок для перехода между debug- и
+release-подписью один раз: экспорт данных в приложении → `adb uninstall
+com.cugap.work_rest_time_balancer` → установка APK → импорт данных.
+
+```bash
+adb shell am start -n com.cugap.work_rest_time_balancer/.MainActivity
+```
+
+Пошаговая проверка разрешений, будильников, уведомлений, экрана блокировки и переустановки — в
+[`docs/agents/android-verification.md`](./docs/agents/android-verification.md).
+
+### Windows
+
+Распакуйте zip и запустите `work_rest_time_balancer.exe` из распакованной папки
+`work_rest_time_balancer/`. Не переносите `.exe` отдельно: без соседних DLL и файлов рантайма он
+не запустится. Версия видна в свойствах `.exe` (вкладка «Подробности»). Установщика и
+Authenticode-подписи нет, поэтому SmartScreen может показать предупреждение — это ожидаемо.
+
+При первом запуске приложение само создаёт ярлык `WorkRestTimeBalancer.lnk` в меню «Пуск»
+(`%APPDATA%\Microsoft\Windows\Start Menu\Programs`) с AppUserModelID
+`Com.Cugap.WorkRestTimeBalancer`: без этой идентичности Windows не доставляет запланированные
+toast-уведомления. Данные хранятся в `%APPDATA%\WorkRestTimeBalancer`. Строгий режим и
+автозапуск работают в пределах, описанных в [«Ограничения платформ»](#ограничения-платформ);
+подробный чек-лист — в
+[`docs/agents/windows-verification.md`](./docs/agents/windows-verification.md).
+
+### Linux
+
+Распакуйте архив и запустите бинарник из распакованной папки:
+
+```bash
+tar -xzf work_rest_time_balancer-2.0.0-build.42-linux-x64.tar.gz
+./work_rest_time_balancer/work_rest_time_balancer
+```
+
+Архив сохраняет бит исполняемости главного файла, поэтому `chmod +x` не нужен. Копируйте папку
+`work_rest_time_balancer/` целиком: рядом с бинарником лежат библиотеки и файлы рантайма. Нужны
+x86_64, glibc ≥ 2.27 и системные библиотеки из раздела [«Сборка → Linux»](#linux-x64); на
+Ubuntu-десктопах обычно достаточно перечисленных там пакетов. Данные хранятся в
+`$XDG_CONFIG_HOME/WorkRestTimeBalancer` (по умолчанию `~/.config/WorkRestTimeBalancer`).
+
+**Ограничения Linux.**
+
+- **Строгий режим — с границами X11 и Wayland.** Доступен только при работающем хосте
+  StatusNotifierItem (в KDE он есть, в GNOME — расширение AppIndicator): без трея переключатель
+  «Строгий режим» неактивен с пояснением, а сохранённый или импортированный `strictMode`
+  выключается. На X11 удержание полное в пределах возможностей оконного менеджера: окно без
+  рамки на объединении всех мониторов, поверх всех, липкое на рабочих областях, возвращается при
+  сворачивании и потере фокуса, закрытие перехватывается. На Wayland — лучшее усилие:
+  полноэкранно на текущем мониторе и перехват закрытия, без гарантии фокуса и «поверх всех»;
+  смена рабочей области может увести окно. Блокировка экрана и сон не преодолеваются. Границы
+  решения — в [ADR-0013](./docs/adr/0013-strogiy-rezhim-na-linux.md).
+- **Напоминания только пока приложение запущено.** Системного планировщика уведомлений в
+  desktop-сессии нет: напоминания — таймеры в процессе. После выхода приложения напоминаний нет;
+  это прямо написано в настройках и диагностике. После повторного запуска раскладка строится
+  заново из сохранённого дня.
+- **Трей требует хоста StatusNotifierItem.** Проверяется D-Bus-имя
+  `org.kde.StatusNotifierWatcher` (таймаут 2 с). В KDE он есть, в GNOME нужно расширение
+  AppIndicator (в Ubuntu включено). Без хоста трей не поднимается: переключатель «Сворачивать в
+  трей» неактивен с пояснением, сохранённые `minimizeToTray` и `strictMode` выключаются при
+  старте и сохраняются выключенными, окно закрывается как обычно. «Запускать вместе с системой»
+  работает и без трея.
+- **Wayland.** Приложение работает нативно через `Avalonia.Wayland` (с fallback), но показ
+  скрытого окна из трея, показ по клику на уведомление и удержание строгого режима — лучшее
+  усилие; композитор может не дать фокус и не удержать окно поверх других. X11 и Wayland
+  поддерживаются в объёме возможностей платформы.
+- **Автозапуск.** Включение пишет `work-rest-time-balancer.desktop` в
+  `$XDG_CONFIG_HOME/autostart` (`~/.config/autostart`, если переменная не задана). При входе в
+  систему окно показывается как обычное видимое.
+- **Только `tar.gz`.** Форматов `.deb`, AppImage, Flatpak и snap, а также ARM64 и дистрибутивов
+  с glibc старше 2.27 нет.
+
+Пошаговая ручная проверка Linux-Сборки — в
+[`docs/agents/linux-verification.md`](./docs/agents/linux-verification.md); общий чек-лист
+строгого режима для трёх платформ — в
+[`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md).
+
+## Перенос данных из Flutter 1.4.0
+
+Формат данных сохранён: документ — JSON `formatVersion: 1`, экспортный файл —
+`work-rest-backup.json`. В экспорт попадают только настройки и журнал событий; текущий рабочий
+день в файл не входит. Импорт заменяет настройки и журнал событий, а идущий рабочий день, отдых
+и предложение отдыха не меняет. Повреждённый файл, чужая версия формата или недопустимые
+настройки отклоняются с сообщением, текущие данные не меняются.
+
+**Автоматической миграции старого хранилища нет:** Flutter-версия 1.4.0 хранила документ в
+`shared_preferences` под ключом `work_rest_document`, новая версия это хранилище не читает.
+Перенос выполняется вручную:
+
+1. В установленной Flutter-версии 1.4.0 откройте Настройки → Данные → «Экспорт в файл» и
+   сохраните `work-rest-backup.json` в доступное место. Сделайте это **до** удаления или
+   обновления старой версии.
+2. Установите версию 2.0.0: на Android — обновлением поверх 1.4.0 (тот же `applicationId` и
+   upload-ключ, `versionCode` больше); на Windows и Linux — новую Сборку.
+3. В версии 2.0.0 откройте Настройки → Данные → «Импорт из файла», выберите
+   `work-rest-backup.json` и подтвердите «Заменить». Настройки и журнал заменятся; идущий
+   рабочий день сохранится. Если на Linux недоступны трей или строгий режим, приложение честно
+   выключит их после импорта с пояснением.
+
+Локальное хранилище новой версии — JSON-файлы в каталоге данных приложения:
+
+| Платформа | Каталог | Файлы |
+| --- | --- | --- |
+| Windows | `%APPDATA%\WorkRestTimeBalancer` | `work_rest_document.json`, `work_rest_diagnostics.json` |
+| Linux | `$XDG_CONFIG_HOME/WorkRestTimeBalancer` или `~/.config/WorkRestTimeBalancer` | `work_rest_document.json`, `work_rest_diagnostics.json` |
+| Android | приватный каталог приложения (`Context.FilesDir`, `/data/data/com.cugap.work_rest_time_balancer/files/`) | `work_rest_document.json`, `work_rest_diagnostics.json`, `work_rest_scheduled_reminders.json` |
+
+Документ `work_rest_document.json` содержит `formatVersion: 1`; запись атомарна и последовательна.
+Повреждённый или чужой по версии документ не перезаписывается молча: приложение стартует с
+чистого состояния в памяти и не сохраняет поверх нечитаемого файла.
+
+## Ограничения платформ
+
+### Windows
+
+- **Уведомления и ярлык.** Системные toast доставляются через WinRT с AppUserModelID
+  `Com.Cugap.WorkRestTimeBalancer`; приложение создаёт ярлык `WorkRestTimeBalancer.lnk` в меню
+  «Пуск» при запуске. Без ярлыка запланированные toast'ы молча теряются. При нормальном выходе
+  приложение снимает запланированные toast'ы и очищает историю — после выхода напоминаний нет.
+- **Фокус — лучшее усилие.** При показе окна из трея или по предложению Windows может отказать
+  `SetForegroundWindow`: окно остаётся видимым и поднимается поверх обычных окон, а при отказе
+  мигает кнопка на панели задач. Клавиатурный фокус может остаться у прежнего приложения;
+  низкоуровневых хуков клавиатуры нет. В строгом режиме окно остаётся topmost и возвращается
+  наверх при потере активации, но фокус по-прежнему не гарантирован.
+- **Строгий режим — удержание, а не блокировка.** Это не пароль и не запрет работы: другие
+  приложения не блокируются. Блокировка сеанса (Win+L) и сон не преодолеваются; в это время
+  строгий режим не действует. Человек всегда может нажать «Закончить сейчас», выключить режим
+  или выбрать «Выход» в трее.
+- **Поставка.** Только `zip` и x64, без установщика и Authenticode-подписи; SmartScreen может
+  предупредить. Данные — в `%APPDATA%\WorkRestTimeBalancer`.
+
+### Android
+
+- **Строгий режим.** Выключен по умолчанию, 15 секунд фиксированы. В разблокированном фоне
+  приложение само не открывается — остаётся heads-up-уведомление; автостарт возможен только при
+  живом процессе и не гарантирован. Прошивки вроде realme UI, Xiaomi и других могут замораживать
+  фоновые приложения даже с foreground-сервисом: автозапуск после долгого фона не гарантирован.
+  Если разрешения на полноэкранные уведомления нет (Android 14+), строгий режим не разбудит
+  заблокированный экран — придёт обычное уведомление, нажатие на него откроет приложение. Home,
+  Back и сворачивание не блокируются; экран может погаснуть по системному таймауту.
+- **Пробуждение экрана.** Экран держится флагом Activity `FLAG_KEEP_SCREEN_ON`, разрешение
+  `WAKE_LOCK` не объявляется и не запрашивается. На заблокированном экране Activity включается с
+  `showWhenLocked`/`turnScreenOn`; для этого нужен `USE_FULL_SCREEN_INTENT` (на Android 14+
+  отдельное разрешение), а уведомлению — `fullScreenIntent=true` и `visibility=public`.
+- **Точные напоминания.** Используются будильники `RTC_WAKEUP`: точные
+  (`setExactAndAllowWhileIdle`) при выданном `SCHEDULE_EXACT_ALARM`, иначе — неточные
+  (`setAndAllowWhileIdle`) с честной надписью в настройках. Разрешения `POST_NOTIFICATIONS`
+  (Android 13+), `SCHEDULE_EXACT_ALARM` и `USE_FULL_SCREEN_INTENT` объявлены в манифесте;
+  `POST_NOTIFICATIONS` и точные будильники запрашиваются при старте, полноэкранные уведомления —
+  кнопкой в настройках или в диалоге нехватки доступов. После перезагрузки и обновления
+  приложения будильники восстанавливаются приёмником из сохранённой раскладки.
+- **Уведомления и каналы.** Каналы `rest_short` («Короткий отдых»), `rest_long` («Длинный
+  отдых»), `rest_meal` («Обед») высокой важности; постоянное тихое уведомление foreground-сервиса
+  строгого режима — канал `strict_mode_service` («Строгий режим»). Нажатие на напоминание
+  открывает приложение и экран отдыха (в том числе при холодном старте).
+- **Хранение и файлы.** Документ, диагностика и раскладка напоминаний лежат в приватном каталоге
+  `Context.FilesDir`; файловые диалоги экспорта/импорта открывают системный DocumentsUI через
+  Avalonia StorageProvider.
+
+### Linux
+
+Ограничения Linux перечислены выше в разделе [«Установка → Linux»](#linux):
+строгий режим с границами X11 и Wayland, напоминания только пока приложение запущено, трей
+только при хосте StatusNotifierItem, Wayland как лучшее усилие, XDG-автозапуск и только
+`tar.gz`/x86_64/glibc ≥ 2.27.
 
 ## Решение проблем
 
-- **Релиз ждёт подтверждения** — после зелёного `check` запуск останавливается
-  на гейте `approve` (job «Approve release», окружение `release`); подтвердите
-  запуск в разделе Actions. До подтверждения `build-windows` и `build-linux` уже
-  собираются, а `build-android` и `release` ждут. Если подтверждение отклонено,
-  Релиза не будет — см. [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
+- **`dotnet test` или `dotnet restore` падает на Android-тулчейне.** Решение включает
+  Android-голову, поэтому нужны SDK `10.0.405` (из `global.json`), workload `android`
+  (`dotnet workload install android`), JDK 17–21 (предпочтительно OpenJDK 21; JDK 25 падает с
+  `XA0030`), Android SDK с платформой `android-36` и `build-tools;36.0.0`, а также переменные
+  `JAVA_HOME` и `ANDROID_HOME`/`ANDROID_SDK_ROOT`. Недостающие компоненты ставятся
+  `sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'`; лицензии — `sdkmanager
+  --licenses`. Для desktop-сборок MSVC, GTK, CMake и ninja не нужны.
 
-- **`flutter pub get` падает на symlink-ссылках** (`Building with plugins
-  requires the Windows Developer Mode to be enabled`). Первый путь — включить
-  режим разработчика: Параметры → Система → Для разработчиков. Второй — создать
-  junction-ы вручную там, где Flutter ждёт symlink:
+- **Linux-бинарник не запускается или падает на загрузке библиотек.** Нужны x86_64, glibc ≥ 2.27
+  и системные библиотеки из [«Сборка → Linux»](#linux-x64): на Ubuntu это пакеты `libx11-6`,
+  `libxext6`, `libxi6`, `libxrandr2`, `libxcursor1`, `libice6`, `libsm6`, `libfontconfig1`,
+  `libfreetype6`, `libxkbcommon0`, `libwayland-client0`, `libwayland-cursor0`,
+  `libwayland-egl1`. На старом дистрибутиве с glibc < 2.27 Сборка не запустится — обновите
+  систему.
 
-  ```powershell
-  $deps = Get-Content -Raw app\.flutter-plugins-dependencies | ConvertFrom-Json
-  $links = 'app\windows\flutter\ephemeral\.plugin_symlinks'
-  New-Item -ItemType Directory -Force -Path $links | Out-Null
-  foreach ($plugin in $deps.plugins.windows) {
-      $link = Join-Path $links $plugin.name
-      if (-not (Test-Path $link)) { cmd /c mklink /J "$link" "$($plugin.path)" }
-  }
-  ```
+- **Релиз ждёт подтверждения** — после зелёного `check` запуск останавливается на гейте
+  `approve` (job «Approve release», окружение `release`); подтвердите запуск в разделе Actions.
+  До подтверждения `build-windows` и `build-linux` уже собираются, а `build-android` и `release`
+  ждут. Если подтверждение отклонено, Релиза не будет — см.
+  [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
 
-- **`Could not close incremental caches ... kotlin`** — добавить
-  `-P kotlin.incremental=false` к команде `flutter build apk`.
-- **`flutter doctor` ругается на незакрытые лицензии** —
-  `flutter doctor --android-licenses`, принять все.
-- **Gradle берёт не ту Java или не видит Android SDK** — посмотреть, что
-  настроено, и задать явно:
+- **В GNOME нет значка в трее и недоступны сворачивание/строгий режим.** Нужен хост
+  StatusNotifierItem: расширение AppIndicator (в Ubuntu включено по умолчанию). В стандартном
+  GNOME установите расширение и перезайдите в сессию. Без хоста приложение не поднимает трей:
+  переключатели «Сворачивать в трей» и «Строгий режим» неактивны с пояснениями, сохранённые
+  значения выключаются при старте, окно закрывается штатно. Установить расширение за
+  пользователя приложение не может.
 
-  ```powershell
-  flutter config --list                         # строки android-sdk и jdk-dir
-  flutter config --android-sdk D:\tools\androidSDK
-  flutter config --jdk-dir "C:\Program Files\Android\Android Studio\jbr"
-  flutter doctor -v
-  ```
+- **На Linux не приходят напоминания при закрытом приложении.** Так и задумано: планировщика в
+  системе нет, напоминания работают таймерами в процессе. Не закрывайте приложение (при
+  включённом сворачивании в трей окно можно скрыть) и проверьте статус в «Настройки →
+  Диагностика напоминаний». После выхода приложения раскладка восстанавливается при следующем
+  запуске.
 
-  `JAVA_HOME` на JDK 8 сборку не улучшит: для Android нужен JDK 17+.
-- **Сборка под Windows падает на MSVC или Windows SDK** — в Visual Studio
-  Installer не хватает workload «Desktop development with C++» либо Windows 10
-  SDK; `flutter doctor -v` покажет, что именно не видно.
-- **На Linux `flutter doctor` не видит Linux toolchain или сборка падает на
-  GTK/pkg-config** — установите нативные зависимости:
+- **Клик по уведомлению или показ окна из трея не передаёт фокус на Linux/Wayland.** Окно
+  становится видимым, но композитор может оставить фокус у другого окна — это записанное
+  ограничение Wayland, а не сбой. На X11 фокус тоже лучшее усилие; при отказе активации виден
+  сигнал внимания (urgency hint).
+
+- **Windows: не приходят запланированные toast-уведомления или молчит клик.** Проверьте, что при
+  первом запуске приложение создало ярлык
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\WorkRestTimeBalancer.lnk` (нужна запись в
+  меню «Пуск»), что уведомления приложения не отключены в системе и не включён режим «Не
+  беспокоить». При нормальном выходе приложение снимает запланированные toast'ы — напоминаний
+  после выхода нет; клик по toast работает, пока приложение запущено (в том числе скрыто в трее).
+  Подробности — в `work_rest_diagnostics.json` и на экране диагностики.
+
+- **Windows: SmartScreen ругается на `.exe`.** Authenticode-подписи нет (как и в 1.4.0) —
+  это ожидаемо; запускайте файл из распакованной папки `work_rest_time_balancer/`.
+
+- **Windows: автозапуск не срабатывает.** Включение пишет в
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` значение `WorkRestTimeBalancer` с путём к
+  `.exe` в кавычках. Проверьте его:
+  `reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v WorkRestTimeBalancer`. Если
+  папку приложения перенесли, запустите его из новой папки — при старте путь в реестре
+  обновится; либо выключите и включите «Запускать вместе с системой» заново. Если система не
+  разрешила запись, настройка покажет ошибку и останется прежней.
+
+- **Android: не приходят напоминания или они неточные.** Проверьте в приложении «Настройки →
+  Диагностика напоминаний» и раздел разрешений настроек: `POST_NOTIFICATIONS`, точные будильники,
+  полноэкранные уведомления и оптимизацию батареи; на realme, Xiaomi и других прошивках отдельно
+  разрешите автозапуск, фоновую активность и показ уведомлений на экране блокировки. Команды
+  `dumpsys` для проверки будильников, уведомлений и разрешений —
+  в [`docs/agents/android-verification.md`](./docs/agents/android-verification.md).
+
+- **Android: APK не ставится поверх установленной версии
+  (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`).** Подписи разные: локальная debug-сборка подписана
+  debug-ключом, а Релиз — upload-ключом. Сделайте экспорт данных, удалите приложение
+  (`adb uninstall com.cugap.work_rest_time_balancer`), установите APK из Релиза и импортируйте
+  данные. Релизы между собой и поверх Flutter 1.4.0 ставятся обновлением — если только не был
+  переименован workflow `Check` или сброшена его нумерация.
+
+- **Android: после обновления с 1.4.0 не видно старых настроек и дня.** Автомиграции из
+  `shared_preferences` нет. Если экспорт из 1.4.0 не был сделан до обновления, автоматически
+  перенести данные нельзя; при наличии `work-rest-backup.json` импортируйте его через Настройки →
+  Данные → «Импорт из файла».
+
+- **Android: логи приложения.** Сообщения приложения пишутся в logcat с тегом
+  `WorkRestTimeBalancer`, журнал рантайма .NET — с тегами `DOTNET` и `mono-rt`:
 
   ```bash
-  sudo apt-get update
-  sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
-    libx11-dev libxi-dev liblzma-dev libstdc++-12-dev
+  adb logcat -s WorkRestTimeBalancer
+  adb logcat | grep -E "WorkRestTimeBalancer|DOTNET|mono-rt"
   ```
 
-  Если `pkg-config` не находит `gtk+-3.0`, `x11` или `xi`, не хватает
-  `libgtk-3-dev`, `libx11-dev` или `libxi-dev` соответственно. На не-Linux хосте
-  `-Target linux` тоже завершится ошибкой: Linux собирается только на Linux.
-- **В GNOME нет значка в трее** — нужен хост StatusNotifierItem: расширение
-  AppIndicator (в Ubuntu включено по умолчанию). В стандартном GNOME установите
-  расширение и перезайдите в сессию. Без хоста приложение не поднимает трей:
-  переключатели «Сворачивать в трей» и «Строгий режим» неактивны с
-  пояснениями, а окно закрывается штатно; установить расширение за
-  пользователя приложение не может.
-- **`build.ps1` или `check.ps1` не запускаются на Linux** — нужен PowerShell 7
-  (`pwsh`), установленный по инструкции Microsoft для вашего дистрибутива.
-  Запускайте `pwsh ./check.ps1` и `pwsh ./build.ps1 -Target linux` (или просто
-  `pwsh ./build.ps1`: на Linux `-Target all` собирает Linux).
-- **Linux-бинарник не запускается на старом дистрибутиве** — Сборка собрана на
-  Ubuntu 22.04 и требует glibc 2.35+, только x86_64. На более старых системах и
-  ARM64 запускайте сборку из исходников или обновите дистрибутив.
+  Экран «Настройки → Диагностика напоминаний» показывает то же состояние без adb, а журнал
+  событий переживает перезапуск (`work_rest_diagnostics.json`).
+
+- **Второй запуск приложения не открывает второе окно.** Так работает single instance: второй
+  процесс передаёт первому команду показа окна (и открытия экрана отдыха, если пришло
+  предложение) и выходит с кодом 0. На Windows и Linux это ожидаемо.
+
+- **Linux: автозапуск не срабатывает после переноса папки.** Файл
+  `~/.config/autostart/work-rest-time-balancer.desktop` хранит абсолютный путь к бинарнику в
+  `Exec=`. Запустите приложение из новой папки — при старте файл перезапишется; либо выключите и
+  включите «Запускать вместе с системой» заново или поправьте путь вручную.
+
+## Лицензия
+
+Проект распространяется под открытой лицензией MIT — см. [LICENSE](./LICENSE).

@@ -1,0 +1,132 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WorkRestTimeBalancer.App.ViewModels"
+             x:Class="WorkRestTimeBalancer.App.Views.DiagnosticsView"
+             x:DataType="vm:DiagnosticsViewModel">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Grid.Row="0" Padding="16,8">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Button Command="{Binding BackCommand}"
+                ToolTip.Tip="Назад"
+                AutomationProperties.AutomationId="diagnostics-back"
+                Margin="0,0,12,0">
+          <TextBlock Text="←" />
+        </Button>
+        <TextBlock Grid.Column="1"
+                   Text="Диагностика"
+                   FontSize="20"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center" />
+        <Button Grid.Column="2"
+                Command="{Binding RefreshCommand}"
+                ToolTip.Tip="Обновить"
+                AutomationProperties.AutomationId="diagnostics-refresh">
+          <TextBlock Text="⟳" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="1">
+      <StackPanel Margin="24" Spacing="8">
+        <TextBlock Text="Загрузка…" IsVisible="{Binding IsInitialLoading}" />
+        <TextBlock Text="Не удалось собрать состояние" IsVisible="{Binding ShowLoadFailure}" />
+
+        <StackPanel IsVisible="{Binding HasSnapshot}" Spacing="8">
+          <TextBlock Text="Состояние" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding PhaseLine}"
+                     AutomationProperties.AutomationId="diagnostics-phase" />
+          <TextBlock Text="{Binding StrictModeLine}" />
+          <TextBlock Text="{Binding NotificationsInAppLine}" />
+          <TextBlock Text="{Binding UntilNextRestLine}" IsVisible="{Binding HasUntilNextRest}" />
+          <TextBlock Text="{Binding UntilAutoStartLine}" IsVisible="{Binding HasUntilAutoStart}" />
+
+          <TextBlock Text="Доступы" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,0" />
+          <TextBlock Text="Доступы: прочитать не удалось"
+                     IsVisible="{Binding ShowPermissionsUnavailable}" />
+          <TextBlock Text="{Binding PermissionsNotificationsLine}"
+                     IsVisible="{Binding HasPermissions}"
+                     AutomationProperties.AutomationId="diagnostics-notifications" />
+          <TextBlock Text="Напоминания работают только при запущенном приложении"
+                     IsVisible="{Binding IsOnlyWhileRunning}"
+                     AutomationProperties.AutomationId="diagnostics-only-while-running" />
+          <StackPanel IsVisible="{Binding ShowAndroidPermissionLines}">
+            <TextBlock Text="{Binding ExactAlarmsLine}"
+                       AutomationProperties.AutomationId="diagnostics-exact-alarms" />
+            <TextBlock Text="{Binding FullScreenIntentLine}"
+                       AutomationProperties.AutomationId="diagnostics-full-screen-intent" />
+            <TextBlock Text="{Binding BatteryLine}"
+                       AutomationProperties.AutomationId="diagnostics-battery" />
+          </StackPanel>
+
+          <TextBlock Text="Напоминания" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,0" />
+          <TextBlock Text="{Binding PluginLine}"
+                     AutomationProperties.AutomationId="diagnostics-notifications-ready" />
+          <TextBlock Text="{Binding PrecisionLine}" />
+          <TextBlock Text="{Binding ScheduledCountLine}"
+                     AutomationProperties.AutomationId="diagnostics-scheduled" />
+          <ItemsControl ItemsSource="{Binding ScheduledLines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TextLineViewModel">
+                <TextBlock Text="{Binding Text}" FontSize="12" Margin="12,2,0,0" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding RemindersNote}" FontSize="12" TextWrapping="Wrap" />
+
+          <TextBlock Text="Фоновый тикер" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,0" />
+          <TextBlock Text="{Binding TickerLine}"
+                     AutomationProperties.AutomationId="diagnostics-ticker" />
+          <TextBlock Text="{Binding LastTickLine}" />
+          <TextBlock Text="{Binding TickerWarning}" FontSize="12" TextWrapping="Wrap" />
+
+          <TextBlock Text="Проверка пробуждения" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,0" />
+          <TextBlock Text="{Binding TestHint}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Command="{Binding ScheduleTest10Command}"
+                    AutomationProperties.AutomationId="diagnostics-test-notification">
+              <TextBlock Text="Через 10 секунд" />
+            </Button>
+            <Button Command="{Binding ScheduleTest2MinCommand}"
+                    AutomationProperties.AutomationId="diagnostics-test-notification-long">
+              <TextBlock Text="Через 2 минуты" />
+            </Button>
+          </StackPanel>
+          <TextBlock Text="{Binding TestScheduledText}"
+                     IsVisible="{Binding HasTestScheduled}"
+                     AutomationProperties.AutomationId="diagnostics-test-scheduled"
+                     TextWrapping="Wrap" />
+
+          <TextBlock Text="Журнал" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Command="{Binding CopyLogCommand}"
+                    AutomationProperties.AutomationId="diagnostics-copy-log">
+              <TextBlock Text="Копировать" />
+            </Button>
+            <Button Command="{Binding ClearLogCommand}"
+                    AutomationProperties.AutomationId="diagnostics-clear-log">
+              <TextBlock Text="Очистить" />
+            </Button>
+          </StackPanel>
+          <TextBlock Text="Записей пока нет." IsVisible="{Binding LogIsEmpty}" />
+          <ItemsControl ItemsSource="{Binding LogLines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TextLineViewModel">
+                <TextBlock Text="{Binding Text}" FontSize="12" Margin="0,2" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="2"
+            IsVisible="{Binding HasSnackbar}"
+            Background="#303030"
+            Padding="16,8"
+            HorizontalAlignment="Center"
+            Margin="0,0,0,16"
+            CornerRadius="4">
+      <TextBlock Text="{Binding SnackbarMessage}" Foreground="White" />
+    </Border>
+  </Grid>
+</UserControl>
