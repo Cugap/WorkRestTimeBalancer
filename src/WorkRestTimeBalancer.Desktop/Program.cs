@@ -115,7 +115,10 @@ internal static class Program
             PlatformKind.Windows => new WindowsRestNotificationPlatform(
                 log: diagnostics.Record,
                 launchArgs: args),
-            // macOS: MacRestNotificationPlatform добавит тикет 03; пока напоминания недоступны.
+            PlatformKind.MacOS => new MacRestNotificationPlatform(
+                plugin: new MacOsascriptNotificationPlugin(log: diagnostics.Record),
+                timerFactory: timers,
+                log: diagnostics.Record),
             _ => new UnavailableRestNotificationPlatform(),
         };
         var notifications = new RestNotifications(
