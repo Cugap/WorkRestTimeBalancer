@@ -9,7 +9,8 @@ public sealed record MacInitializationSettings(string DefaultActionName);
 /// <summary>
 /// Операции плагина уведомлений, нужные macOS-платформе. Отдельный шов: в тестах
 /// его подменяет фейк (процесс не запускается), а настоящий адаптер
-/// <c>osascript</c> подключается головой.
+/// <c>osascript</c> подключается головой — класс
+/// <c>MacOsascriptNotificationPlugin</c> в <c>WorkRestTimeBalancer.Desktop/Platform</c>.
 /// </summary>
 public interface IMacNotificationPlugin
 {

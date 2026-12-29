@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using WorkRestTimeBalancer.App.Notifications;
 
-namespace WorkRestTimeBalancer.App.Notifications;
+namespace WorkRestTimeBalancer.Desktop.Platform;
 
 /// <summary>
 /// Показ уведомлений macOS через <c>osascript -e 'display notification …'</c>:
