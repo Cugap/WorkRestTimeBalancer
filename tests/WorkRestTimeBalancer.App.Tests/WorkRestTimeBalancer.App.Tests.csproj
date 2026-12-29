@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/WorkRestTimeBalancer.App/WorkRestTimeBalancer.App.csproj" />
+    <ProjectReference Include="../../src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj" />
   </ItemGroup>
 
 </Project>
