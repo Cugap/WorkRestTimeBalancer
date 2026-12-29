@@ -91,6 +91,20 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
+    public async Task MacOsStartForcesCloseToTrayEvenWhenSettingIsOff()
+    {
+        _engine = EngineWith(minimizeToTray: false);
+        var shell = BuildShell(tray: new FakeTrayPort(_events));
+
+        await shell.StartAsync();
+
+        Assert.True(shell.CloseToTray);
+        Assert.Contains(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
+    }
+
+    [Fact]
     public async Task MacOsStartReconcilesAutostartToDisabledSetting()
     {
         _engine = EngineWith(launchAtStartup: false);
@@ -137,7 +151,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsSetCloseToTrayWithAvailableTrayTogglesInterception()
+    public async Task MacOsSetCloseToTrayIgnoresDisableBecauseCloseAlwaysHidesWindow()
     {
         var shell = BuildShell();
         await shell.StartAsync();
@@ -148,9 +162,11 @@ public sealed class DesktopShellMacOsTest
         Assert.Equal("setCloseToTray", _window.Calls.Single().Method);
         Assert.Equal(true, _window.Calls.Single().Argument);
 
+        // «По умолчанию» в настройках сбрасывает MinimizeToTray в false и дёргает
+        // SetCloseToTrayAsync(false): на macOS это не должно выключать перехват.
         Assert.True(await shell.SetCloseToTrayAsync(false));
-        Assert.False(shell.CloseToTray);
-        Assert.Equal(false, _window.Calls[^1].Argument);
+        Assert.True(shell.CloseToTray);
+        Assert.All(_window.Calls, call => Assert.Equal(true, call.Argument));
     }
 
     [Fact]
@@ -196,7 +212,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStoredStrictAloneDoesNotEnableCloseInterception()
+    public async Task MacOsStoredStrictAloneDisabledAtStartWhileCloseToTrayStaysForced()
     {
         _engine = EngineWith(strictMode: true, minimizeToTray: false);
         var saves = 0;
@@ -210,9 +226,10 @@ public sealed class DesktopShellMacOsTest
         var saved = _engine.Snapshot(_clock.Now()).Settings;
         Assert.False(saved.StrictMode);
         Assert.False(saved.StrictModeActive);
-        Assert.False(shell.CloseToTray);
+        Assert.False(saved.MinimizeToTray);
+        Assert.True(shell.CloseToTray);
         Assert.Equal(1, saves);
-        Assert.DoesNotContain(
+        Assert.Contains(
             _window.Calls,
             call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
     }
