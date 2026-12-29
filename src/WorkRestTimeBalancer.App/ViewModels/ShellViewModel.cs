@@ -260,6 +260,16 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
         SyncKeepScreenOn();
     }
 
+    /// <summary>
+    /// Оболочка платформы запущена (трей, проверка хоста, отключение
+    /// недоступных настроек на Linux): пересчитать тикер и экран.
+    /// </summary>
+    public void OnDesktopStarted()
+    {
+        WorkDay.Refresh();
+        _strictTicker.Recompute();
+    }
+
     public void CloseSettingsScreen()
     {
         if (Settings is null)
