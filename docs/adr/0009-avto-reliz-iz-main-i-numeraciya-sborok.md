@@ -2,6 +2,7 @@
 
 - **Status**: accepted
 - **Обновлено**: сборки Android, Windows и Linux идут параллельными job'ами `build-android`, `build-windows` и `build-linux`, подтверждение — на гейте `approve` (`environment: release`) перед подписью Android, публикация — в отдельном job'е `release` — см. ADR-0014.
+- **Обновлено (после перехода на Avalonia UI + C#/.NET 10, ADR-0015)**: версия для людей теперь в единственном поле `<Version>` в `Directory.Build.props` (первый .NET-Релиз — `2.0.0`); workflow `Check` (`.github/workflows/check.yml`), `run_number`, тег и заголовок `v<version>+build.<run_number>` и имена ассетов сохранены; триггер Релиза ограничен путями `src/**`, `tests/**` и инфраструктурой решения (`WorkRestTimeBalancer.slnx`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`, `.github/**`). Все три артефакта и публикация собираются на Linux-раннерах: `build-android` (`ubuntu-latest`), `build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`), `build-linux` (`ubuntu-22.04`), `release` (`ubuntu-latest`); `windows-latest` выполняет только smoke-тесты `dotnet test`. Схема параллельных сборок и гейта `approve` — в ADR-0014. Запись ниже описывает исходное решение Flutter-версии (`app/pubspec.yaml`).
 
 Приложение распространяется сборками из GitHub Releases, но до сих пор релизов и
 тегов не было: `build.ps1` складывал файлы в `dist/` только на машине

@@ -1,8 +1,8 @@
 # Сборка, проверка и CI нового стека
 
 Сборка решения .NET (Avalonia UI + C#/.NET 10) в `src/` и `tests/`.
-Стек и ограничения поставки — ADR-0015 и
-`.scratch/avalonia-migration/spec.md`.
+Стек и ограничения поставки — [ADR-0015](adr/0015-avalonia-ui-i-net-kak-stek.md) и
+[спецификация миграции](../.scratch/avalonia-migration/spec.md).
 
 ## Структура решения
 
@@ -35,7 +35,8 @@
 
 JDK, Android SDK и workload нужны и для проверки: решение включает
 Android-голову, и `dotnet restore`/`dotnet build` решения используют
-Android workload. Для десктопа MSVC, GTK, CMake и ninja не нужны.
+Android workload. Для десктопа MSVC, GTK, CMake и ninja не нужны:
+Windows-цель кросс-публикуется с Linux благодаря `EnableWindowsTargeting=true`.
 
 Локальный пример (Linux-хост, как в spike): JDK 21 в `~/tools/jdk21`,
 Android SDK в `~/tools/android-sdk`; .NET SDK в `~/.dotnet`:
@@ -83,8 +84,9 @@ dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csp
 ```
 
 Результат — `dist/release/linux-x64/` с исполняемым файлом
-`WorkRestTimeBalancer.Desktop` и библиотеками: около 106 МиБ (архив `tar.gz`
-~46,4 МБ). Запускается без установленного .NET.
+`work_rest_time_balancer` и библиотеками: около 106 МиБ (архив `tar.gz`
+~46,4 МБ). Запускается без установленного .NET. В Релизе CI упаковывает
+содержимое папки в `work_rest_time_balancer/` внутри `linux-x64.tar.gz`.
 
 Для запуска нужны системные библиотеки (не входят в поставку):
 
@@ -102,7 +104,7 @@ dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csp
 `libxrandr2`, `libxcursor1`, `libice6`, `libsm6`, `libfontconfig1`,
 `libfreetype6`, `libxkbcommon0`, `libwayland-client0`, `libwayland-cursor0`,
 `libwayland-egl1`. Проверено на Ubuntu 26.04 (GNOME/Wayland); бинарники
-требуют glibc не выше 2.27, поэтому совместимы с Ubuntu 22.04.
+требуют glibc не ниже 2.27, поэтому совместимы с Ubuntu 22.04 (glibc 2.35).
 
 ### Windows (x64, кросс-публикация с Linux)
 
@@ -111,9 +113,11 @@ dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csp
   -c Release -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained true -o dist/release/win-x64
 ```
 
-Результат — `dist/release/win-x64/` с `WorkRestTimeBalancer.Desktop.exe` и
+Результат — `dist/release/win-x64/` с `work_rest_time_balancer.exe` и
 библиотеками: около 233 МиБ (архив `zip` ~81,4 МБ). Ни Windows-хост, ни
 MSVC не нужны. Целевая ОС — Windows 10 (сборка 10.0.19041) и Windows 11.
+В Релизе CI упаковывает содержимое папки в `work_rest_time_balancer/` внутри
+`windows-x64.zip`.
 
 ### Android
 
@@ -126,33 +130,44 @@ dotnet publish src/WorkRestTimeBalancer.Android/WorkRestTimeBalancer.Android.csp
 `com.cugap.work_rest_time_balancer-Signed.apk`: универсальный APK для
 `arm64-v8a` и `x86_64`, около 67,5 МБ каждый (каталог ~129 МиБ), без trimming
 и AOT. `applicationId` — `com.cugap.work_rest_time_balancer`; локально без
-ключевого хранилища APK подписан отладочным ключом (`CN=Android Debug`);
-релизная подпись upload-ключом выполняется в CI (ADR-0010).
+upload-ключа APK подписан отладочным ключом (`CN=Android Debug`);
+релизная подпись upload-ключом выполняется в CI (ADR-0010), а ассет в Релизе
+называется `work_rest_time_balancer-<version>-build.<run_number>-android.apk`.
 
 ## Версия
 
 Единственный источник версии — `<Version>` в `Directory.Build.props`: сейчас
-`1.4.0`, при cutover (тикет 06) выставляется `2.0.0`. От этого значения
-автоматически берутся версии .NET-сборок и `ApplicationDisplayVersion`
-Android; менять версию нужно только здесь. Android `versionCode` —
-`ApplicationVersion` (по умолчанию `1`; в релизе — `run_number` workflow
-`Check`).
+`2.0.0` (первый .NET-Релиз). От этого значения автоматически берутся версии
+.NET-сборок и `ApplicationDisplayVersion` Android; менять версию нужно только
+здесь. Android `versionCode` — `ApplicationVersion` (по умолчанию `1`; в
+Релизе — `run_number` workflow `Check`).
 
 ## CI
 
-`.github/workflows/dotnet-check.yml` — временный workflow для нового кода на
-время миграции:
+`.github/workflows/check.yml` — workflow `Check` (имя менять нельзя:
+`run_number` закреплён за Android `versionCode` и номером сборки, ADR-0009):
 
-- имя `Dotnet Check`, не `Check` (`run_number` workflow `Check` закреплён за
-  Android `versionCode`, ADR-0009); `.github/workflows/check.yml` (Flutter) до
-  cutover не изменяется;
-- запуск на `push` и `pull_request` при изменениях `src/**`, `tests/**`,
-  `WorkRestTimeBalancer.slnx`, `Directory.Build.props`,
-  `Directory.Packages.props`, `global.json` и самого workflow;
-- права `contents: read`; артефактов, секретов и релиза нет;
-- job `test` на `ubuntu-latest` и `windows-latest`: checkout, .NET SDK
-  10.0.405, Temurin JDK 21, `dotnet workload install android`, установка
-  `platforms;android-36` и `build-tools;36.0.0` через `sdkmanager`, проверка
-  `JAVA_HOME`/`ANDROID_HOME`/`ANDROID_SDK_ROOT`, затем `dotnet test --nologo`
-  из корня решения;
-- при cutover workflow удаляется, а `Check` переводится на .NET (тикет 06).
+- запуск на `pull_request` и `push` в `main` при изменениях `src/**`,
+  `tests/**` и инфраструктуры решения (`WorkRestTimeBalancer.slnx`,
+  `Directory.Build.props`, `Directory.Packages.props`, `global.json`,
+  `.github/**`), а также вручную через `workflow_dispatch` на `main`;
+- job `check` — `dotnet test --nologo` (сборка с анализаторами и
+  `TreatWarningsAsErrors`, оба набора тестов) на `ubuntu-latest`;
+  `windows-latest` выполняет только smoke-проверку `dotnet test` без
+  артефактов;
+- гейт `approve` (`environment: release`) после `check` — одно подтверждение на
+  запуск до подписи Android и до публикации;
+- на push в `main` и `workflow_dispatch` на `main` — параллельные сборки на
+  Linux-раннерах: `build-android` (`ubuntu-latest`, подпись upload-ключом из
+  секретов `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), `build-windows`
+  (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`
+  ради glibc 2.35); каждый job упаковывает и загружает готовый ассет
+  artifact-ом;
+- job `release` на `ubuntu-latest` скачивает три artifact-а, считает
+  `SHA256SUMS.txt`, создаёт тег и Релиз `v<version>+build.<run_number>` с
+  ассетами `work_rest_time_balancer-<version>-build.<run_number>-android.apk`,
+  `...-windows-x64.zip`, `...-linux-x64.tar.gz` и `SHA256SUMS.txt`;
+- права `contents: read` у проверки и сборок, `contents: write` только у
+  `release`; контракт Релиза и секретов — в [README](../README.md#релизы) и
+  ADR-0009/0010/0014.
