@@ -5,7 +5,7 @@
              x:Class="WorkRestTimeBalancer.App.Views.MainView"
              x:DataType="vm:ShellViewModel">
   <Grid>
-    <ContentControl Content="{Binding WorkDay}">
+    <ContentControl Content="{Binding WorkDay}" IsVisible="{Binding ShowWorkDay}">
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:WorkDayViewModel">
           <views:WorkDayView />
@@ -13,7 +13,7 @@
       </ContentControl.ContentTemplate>
     </ContentControl>
 
-    <ContentControl Content="{Binding Settings}" IsVisible="{Binding HasSettings}">
+    <ContentControl Content="{Binding Settings}" IsVisible="{Binding ShowSettings}">
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:SettingsViewModel">
           <views:SettingsView />
@@ -21,7 +21,7 @@
       </ContentControl.ContentTemplate>
     </ContentControl>
 
-    <ContentControl Content="{Binding Diagnostics}" IsVisible="{Binding HasDiagnostics}">
+    <ContentControl Content="{Binding Diagnostics}" IsVisible="{Binding ShowDiagnostics}">
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:DiagnosticsViewModel">
           <views:DiagnosticsView />
@@ -29,7 +29,7 @@
       </ContentControl.ContentTemplate>
     </ContentControl>
 
-    <ContentControl Content="{Binding Rest}" IsVisible="{Binding HasRest}">
+    <ContentControl Content="{Binding Rest}" IsVisible="{Binding ShowRest}">
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:RestViewModel">
           <views:RestView />
