@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WorkRestTimeBalancer.App.ViewModels"
+             xmlns:views="using:WorkRestTimeBalancer.App.Views"
+             x:Class="WorkRestTimeBalancer.App.Views.MainView"
+             x:DataType="vm:ShellViewModel">
+  <Grid>
+    <ContentControl Content="{Binding WorkDay}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:WorkDayViewModel">
+          <views:WorkDayView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+
+    <ContentControl Content="{Binding Settings}" IsVisible="{Binding HasSettings}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:SettingsViewModel">
+          <views:SettingsView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+
+    <ContentControl Content="{Binding Diagnostics}" IsVisible="{Binding HasDiagnostics}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:DiagnosticsViewModel">
+          <views:DiagnosticsView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+
+    <ContentControl Content="{Binding Rest}" IsVisible="{Binding HasRest}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:RestViewModel">
+          <views:RestView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Grid>
+</UserControl>

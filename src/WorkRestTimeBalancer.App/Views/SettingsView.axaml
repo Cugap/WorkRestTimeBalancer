@@ -1,0 +1,227 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WorkRestTimeBalancer.App.ViewModels"
+             xmlns:views="using:WorkRestTimeBalancer.App.Views"
+             x:Class="WorkRestTimeBalancer.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <Grid>
+    <Grid RowDefinitions="Auto,*">
+      <Border Grid.Row="0" Padding="16,8">
+        <Grid ColumnDefinitions="Auto,*">
+          <Button Command="{Binding BackCommand}"
+                  ToolTip.Tip="Назад"
+                  AutomationProperties.AutomationId="settings-back"
+                  Margin="0,0,12,0">
+            <TextBlock Text="←" />
+          </Button>
+          <TextBlock Grid.Column="1"
+                     Text="Настройки"
+                     FontSize="20"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
+      <ScrollViewer Grid.Row="1">
+        <StackPanel MaxWidth="480" Margin="24" HorizontalAlignment="Center" Spacing="4">
+          <TextBlock Text="{Binding CurrentViolationText}"
+                     IsVisible="{Binding HasCurrentViolation}"
+                     AutomationProperties.AutomationId="settings-current-invalid"
+                     Foreground="#B3261E"
+                     TextWrapping="Wrap"
+                     Margin="0,0,0,12" />
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="{Binding NotificationsTitle}" />
+              <TextBlock Text="{Binding NotificationsSubtitle}" TextWrapping="Wrap" Opacity="0.7" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          x:Name="NotificationsSwitch"
+                          OnContent=""
+                          OffContent=""
+                          IsChecked="{Binding NotificationsEnabled, Mode=OneWay}"
+                          AutomationProperties.AutomationId="settings-notifications" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="{Binding SoundTitle}" />
+              <TextBlock Text="{Binding SoundSubtitle}" TextWrapping="Wrap" Opacity="0.7" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          x:Name="SoundSwitch"
+                          OnContent=""
+                          OffContent=""
+                          IsChecked="{Binding SoundEnabled, Mode=OneWay}"
+                          AutomationProperties.AutomationId="settings-sound" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="{Binding StrictModeTitle}" />
+              <TextBlock Text="{Binding StrictModeSubtitle}" TextWrapping="Wrap" Opacity="0.7" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          x:Name="StrictModeSwitch"
+                          OnContent=""
+                          OffContent=""
+                          IsChecked="{Binding StrictMode, Mode=OneWay}"
+                          IsEnabled="{Binding StrictModeSwitchEnabled}"
+                          AutomationProperties.AutomationId="settings-strict-mode" />
+          </Grid>
+
+          <Panel IsVisible="{Binding HasReminderStatus}" Margin="0,4">
+            <views:ReminderPermissionsSection DataContext="{Binding Permissions}" />
+          </Panel>
+
+          <Button IsVisible="{Binding HasDiagnostics}"
+                  Command="{Binding OpenDiagnosticsCommand}"
+                  AutomationProperties.AutomationId="settings-diagnostics"
+                  HorizontalAlignment="Stretch"
+                  Margin="0,8">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="🛡" />
+              <TextBlock Text="{Binding DiagnosticsButtonLabel}" />
+            </StackPanel>
+          </Button>
+
+          <StackPanel IsVisible="{Binding HasDesktopSettings}" Spacing="4">
+            <Border Height="1" Background="#C0C0C0" Margin="0,8" />
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="{Binding MinimizeToTrayTitle}" />
+                <TextBlock Text="{Binding TraySubtitle}" TextWrapping="Wrap" Opacity="0.7" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            x:Name="TraySwitch"
+                            OnContent=""
+                            OffContent=""
+                            IsChecked="{Binding MinimizeToTraySwitchValue, Mode=OneWay}"
+                            IsEnabled="{Binding MinimizeToTraySwitchEnabled}"
+                            AutomationProperties.AutomationId="settings-minimize-to-tray" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="{Binding LaunchAtStartupTitle}" />
+                <TextBlock Text="{Binding LaunchAtStartupSubtitle}" TextWrapping="Wrap" Opacity="0.7" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            x:Name="LaunchSwitch"
+                            OnContent=""
+                            OffContent=""
+                            IsChecked="{Binding LaunchAtStartup, Mode=OneWay}"
+                            IsEnabled="{Binding LaunchAtStartupSwitchEnabled}"
+                            AutomationProperties.AutomationId="settings-launch-at-startup" />
+            </Grid>
+            <TextBlock Text="{Binding DesktopErrorText}"
+                       IsVisible="{Binding HasDesktopError}"
+                       AutomationProperties.AutomationId="settings-desktop-error"
+                       Foreground="#B3261E"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{Binding DesktopNoticeText}"
+                       IsVisible="{Binding HasDesktopNotice}"
+                       AutomationProperties.AutomationId="settings-desktop-notice"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding Fields}" Margin="0,16,0,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SettingsFieldViewModel">
+                <StackPanel Spacing="2" Margin="0,0,0,12">
+                  <TextBlock Text="{Binding Label}" />
+                  <TextBox Text="{Binding Text, Mode=TwoWay}"
+                           AutomationProperties.AutomationId="{Binding ControlKey}" />
+                  <TextBlock Text="{Binding Hint}" FontSize="11" Opacity="0.7" />
+                  <TextBlock Text="{Binding ErrorMessage}"
+                             IsVisible="{Binding HasError}"
+                             AutomationProperties.AutomationId="{Binding ErrorKey}"
+                             Foreground="#B3261E"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Text="{Binding GeneralErrorText}"
+                     IsVisible="{Binding HasGeneralError}"
+                     AutomationProperties.AutomationId="settings-error"
+                     Foreground="#B3261E"
+                     TextWrapping="Wrap"
+                     Margin="0,0,0,8" />
+
+          <Button Command="{Binding SaveCommand}"
+                  AutomationProperties.AutomationId="settings-save"
+                  HorizontalAlignment="Stretch">
+            <TextBlock Text="{Binding SaveLabel}" />
+          </Button>
+          <Button Command="{Binding ResetCommand}"
+                  AutomationProperties.AutomationId="settings-defaults"
+                  HorizontalAlignment="Stretch"
+                  Margin="0,8,0,0">
+            <TextBlock Text="{Binding DefaultsLabel}" />
+          </Button>
+
+          <TextBlock Text="{Binding DataSectionTitle}"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Margin="0,24,0,8" />
+          <Button Command="{Binding ExportCommand}"
+                  AutomationProperties.AutomationId="settings-export"
+                  HorizontalAlignment="Stretch">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="⇧" />
+              <TextBlock Text="{Binding ExportLabel}" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding ImportCommand}"
+                  AutomationProperties.AutomationId="settings-import"
+                  HorizontalAlignment="Stretch"
+                  Margin="0,8,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="⇩" />
+              <TextBlock Text="{Binding ImportLabel}" />
+            </StackPanel>
+          </Button>
+          <TextBlock Text="{Binding TransferErrorText}"
+                     IsVisible="{Binding HasTransferError}"
+                     AutomationProperties.AutomationId="settings-transfer-error"
+                     Foreground="#B3261E"
+                     TextWrapping="Wrap"
+                     TextAlignment="Center"
+                     Margin="0,12,0,0" />
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+    <Border IsVisible="{Binding IsImportConfirmationOpen}" Background="#80000000">
+      <Border Background="#FAFAFA"
+              Padding="24"
+              MaxWidth="440"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              CornerRadius="8"
+              AutomationProperties.AutomationId="import-confirmation">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding ImportDialogTitle}"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="#202020" />
+          <TextBlock Text="{Binding ImportConfirmationText}"
+                     TextWrapping="Wrap"
+                     Foreground="#202020" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Command="{Binding CancelImportCommand}"
+                    AutomationProperties.AutomationId="import-cancel">
+              <TextBlock Text="{Binding ImportCancelLabel}" />
+            </Button>
+            <Button Command="{Binding ConfirmImportCommand}"
+                    AutomationProperties.AutomationId="import-confirm">
+              <TextBlock Text="{Binding ImportConfirmLabel}" />
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</UserControl>

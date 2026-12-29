@@ -1,0 +1,158 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WorkRestTimeBalancer.App.ViewModels"
+             x:Class="WorkRestTimeBalancer.App.Views.WorkDayView"
+             x:DataType="vm:WorkDayViewModel">
+  <Grid>
+    <Grid RowDefinitions="Auto,*">
+      <Border Grid.Row="0" Padding="16,8">
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <TextBlock Text="Рабочий день" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Button Grid.Column="1"
+                  Margin="8,0"
+                  IsVisible="{Binding HasCapabilityWarning}"
+                  Command="{Binding OpenCapabilityProblemsCommand}"
+                  ToolTip.Tip="Строгому режиму не хватает доступов"
+                  AutomationProperties.AutomationId="strict-capability-warning">
+            <TextBlock Text="⚠" Foreground="#B3261E" />
+          </Button>
+          <Button Grid.Column="2"
+                  Command="{Binding OpenSettingsCommand}"
+                  AutomationProperties.AutomationId="open-settings-screen">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="⚙" />
+              <TextBlock Text="Настройки" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+
+      <ScrollViewer Grid.Row="1">
+        <StackPanel MaxWidth="480" Margin="24" HorizontalAlignment="Center" Spacing="8">
+          <TextBlock Text="{Binding PhaseTitle}"
+                     AutomationProperties.AutomationId="{Binding PhaseKey}"
+                     FontSize="28"
+                     FontWeight="SemiBold"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding RestKindLabel}"
+                     IsVisible="{Binding HasRestKind}"
+                     AutomationProperties.AutomationId="rest-kind"
+                     FontSize="18"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding StrictCountdownText}"
+                     IsVisible="{Binding HasStrictCountdown}"
+                     AutomationProperties.AutomationId="strict-countdown"
+                     Foreground="#00897B"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding RestCountdownText}"
+                     IsVisible="{Binding HasRestCountdown}"
+                     AutomationProperties.AutomationId="rest-countdown"
+                     FontSize="36"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding NextRestTimeText}"
+                     IsVisible="{Binding HasNextRestTime}"
+                     AutomationProperties.AutomationId="next-rest-time"
+                     FontSize="16"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding PostponementsLeftText}"
+                     IsVisible="{Binding HasPostponementsLeft}"
+                     AutomationProperties.AutomationId="postponements-left"
+                     FontSize="16"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding WorkWindowRemainingText}"
+                     IsVisible="{Binding HasWorkWindowRemaining}"
+                     FontSize="16"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center" />
+          <ItemsControl ItemsSource="{Binding Commands}" Margin="0,16,0,0" HorizontalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel HorizontalAlignment="Center" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ActionButtonViewModel">
+                <Button Command="{Binding Command}"
+                        Margin="6"
+                        AutomationProperties.AutomationId="{Binding Key}">
+                  <TextBlock Text="{Binding Label}" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button IsVisible="{Binding CanOpenRestScreen}"
+                  HorizontalAlignment="Center"
+                  Margin="0,8,0,0"
+                  Command="{Binding OpenRestScreenCommand}"
+                  AutomationProperties.AutomationId="open-rest-screen">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="🧘" />
+              <TextBlock Text="Экран отдыха" />
+            </StackPanel>
+          </Button>
+          <TextBlock Text="{Binding RejectionText}"
+                     IsVisible="{Binding HasRejection}"
+                     Foreground="#B3261E"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     Margin="0,16,0,0" />
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+    <Border IsVisible="{Binding IsCapabilityDialogOpen}" Background="#80000000">
+      <Border Background="#FAFAFA"
+              Padding="24"
+              MaxWidth="440"
+              MaxHeight="600"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              CornerRadius="8">
+        <StackPanel Spacing="8">
+          <TextBlock Text="{Binding CapabilityDialogTitle}"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="#202020"
+                     TextWrapping="Wrap" />
+          <ScrollViewer MaxHeight="460">
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding CapabilityProblems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CapabilityProblemViewModel">
+                    <StackPanel Spacing="4" Margin="0,0,0,12">
+                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="#202020" />
+                      <TextBlock Text="{Binding Consequence}" TextWrapping="Wrap" Foreground="#202020" />
+                      <Button IsVisible="{Binding HasRequest}"
+                              Command="{Binding RequestCommand}"
+                              AutomationProperties.AutomationId="{Binding RequestKey}"
+                              HorizontalAlignment="Left">
+                        <TextBlock Text="Разрешить" />
+                      </Button>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel IsVisible="{Binding ShowOemHint}">
+                <Border Height="1" Background="#C0C0C0" Margin="0,8" />
+                <TextBlock Text="{Binding OemHintText}"
+                           AutomationProperties.AutomationId="capability-oem-hint"
+                           TextWrapping="Wrap"
+                           Foreground="#202020" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+          <Button HorizontalAlignment="Right" Command="{Binding CloseCapabilityProblemsCommand}">
+            <TextBlock Text="Закрыть" />
+          </Button>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</UserControl>
