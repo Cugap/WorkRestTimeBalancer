@@ -126,7 +126,7 @@ public sealed class KeepScreenOnWidgetTest
         await OfferRestAsync();
 
         Assert.Equal(WorkDayPhase.RestOffered, engine.Snapshot(_clock.Now()).Phase);
-        Assert.Empty(_port.Calls.Where(value => value));
+        Assert.DoesNotContain(true, _port.Calls);
         Assert.False(_port.Calls[^1]);
     }
 

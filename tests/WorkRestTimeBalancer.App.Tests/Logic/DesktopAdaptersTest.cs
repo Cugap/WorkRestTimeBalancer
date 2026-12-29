@@ -243,7 +243,7 @@ public sealed class DesktopAdaptersTest : IDisposable
         Assert.NotNull(instance);
 
         Assert.True(SingleInstance.SignalExisting(pipeName, "show", timeoutMs: 2000));
-        await Task.Delay(100);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
 
         var commandTask = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         instance!.SetCommandHandler(command => commandTask.TrySetResult(command));

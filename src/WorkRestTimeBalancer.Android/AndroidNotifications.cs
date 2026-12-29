@@ -7,7 +7,7 @@ using AndroidNotificationImportance = Android.App.NotificationImportance;
 
 namespace WorkRestTimeBalancer.Android;
 
-/// <summary>Общий билдер уведомлений и каналов Android.</summary>
+/// <summary>Общий помощник для уведомлений и каналов Android.</summary>
 internal static class AndroidNotifications
 {
     public static void EnsureChannels(Context context)

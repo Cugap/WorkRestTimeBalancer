@@ -90,7 +90,11 @@ public interface ITrayHostProbe
     Task<bool> ProbeAsync();
 }
 
-/// <summary>Хост трея недоступен (заглушка до D-Bus-адаптера тикета 04).</summary>
+/// <summary>
+/// Хост трея недоступен: запасная реализация для платформ без D-Bus-проверки
+/// (Windows, Other) и тестов; на Linux desktop-голова использует
+/// <c>TrayHostProbe</c>.
+/// </summary>
 public sealed class UnavailableTrayHostProbe : ITrayHostProbe
 {
     public Task<bool> ProbeAsync() => Task.FromResult(false);

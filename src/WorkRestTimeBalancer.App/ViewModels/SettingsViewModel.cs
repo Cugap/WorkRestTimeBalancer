@@ -25,42 +25,36 @@ public enum SettingsField
 
 public static class SettingsFieldInfo
 {
-    public static string Key(SettingsField field) => field switch
-    {
-        SettingsField.WorkStart => "work-start",
-        SettingsField.WorkEnd => "work-end",
-        SettingsField.ShortRestInterval => "short-rest-interval",
-        SettingsField.ShortRestDuration => "short-rest-duration",
-        SettingsField.LongRestInterval => "long-rest-interval",
-        SettingsField.LongRestDuration => "long-rest-duration",
-        SettingsField.MealStart => "meal-start",
-        SettingsField.MealDuration => "meal-duration",
-        _ => throw new ArgumentOutOfRangeException(nameof(field)),
-    };
+    private sealed record Definition(string Key, string Label, string Hint);
 
-    public static string Label(SettingsField field) => field switch
-    {
-        SettingsField.WorkStart => "Начало рабочего окна",
-        SettingsField.WorkEnd => "Конец рабочего окна",
-        SettingsField.ShortRestInterval => "Короткий отдых, интервал, мин",
-        SettingsField.ShortRestDuration => "Короткий отдых, длительность, с",
-        SettingsField.LongRestInterval => "Длинный отдых, интервал, мин",
-        SettingsField.LongRestDuration => "Длинный отдых, длительность, мин",
-        SettingsField.MealStart => "Обед, время",
-        SettingsField.MealDuration => "Обед, длительность, мин",
-        _ => throw new ArgumentOutOfRangeException(nameof(field)),
-    };
+    private static readonly IReadOnlyDictionary<SettingsField, Definition> Definitions =
+        new Dictionary<SettingsField, Definition>
+        {
+            [SettingsField.WorkStart] = new("work-start", "Начало рабочего окна", "ЧЧ:ММ"),
+            [SettingsField.WorkEnd] = new("work-end", "Конец рабочего окна", "ЧЧ:ММ"),
+            [SettingsField.ShortRestInterval] = new(
+                "short-rest-interval", "Короткий отдых, интервал, мин", "20–30"),
+            [SettingsField.ShortRestDuration] = new(
+                "short-rest-duration", "Короткий отдых, длительность, с", "20–300"),
+            [SettingsField.LongRestInterval] = new(
+                "long-rest-interval", "Длинный отдых, интервал, мин", "60–120"),
+            [SettingsField.LongRestDuration] = new(
+                "long-rest-duration", "Длинный отдых, длительность, мин", "5–15"),
+            [SettingsField.MealStart] = new("meal-start", "Обед, время", "ЧЧ:ММ"),
+            [SettingsField.MealDuration] = new(
+                "meal-duration", "Обед, длительность, мин", "больше нуля"),
+        };
 
-    public static string Hint(SettingsField field) => field switch
-    {
-        SettingsField.WorkStart or SettingsField.WorkEnd or SettingsField.MealStart => "ЧЧ:ММ",
-        SettingsField.ShortRestInterval => "20–30",
-        SettingsField.ShortRestDuration => "20–300",
-        SettingsField.LongRestInterval => "60–120",
-        SettingsField.LongRestDuration => "5–15",
-        SettingsField.MealDuration => "больше нуля",
-        _ => throw new ArgumentOutOfRangeException(nameof(field)),
-    };
+    private static Definition For(SettingsField field) =>
+        Definitions.TryGetValue(field, out var definition)
+            ? definition
+            : throw new ArgumentOutOfRangeException(nameof(field));
+
+    public static string Key(SettingsField field) => For(field).Key;
+
+    public static string Label(SettingsField field) => For(field).Label;
+
+    public static string Hint(SettingsField field) => For(field).Hint;
 }
 
 public sealed partial class SettingsFieldViewModel : ObservableObject
@@ -182,8 +176,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     public bool HasDiagnostics => _diagnostics is not null;
 
     public bool HasDesktopSettings => _desktop?.IsSupported ?? false;
-
-    public bool IsImportConfirmationOpenFlag => IsImportConfirmationOpen;
 
     public string ImportConfirmationText =>
         "Заменить настройки и журнал событий данными из файла? " +

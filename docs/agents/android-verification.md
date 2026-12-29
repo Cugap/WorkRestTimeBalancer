@@ -40,7 +40,9 @@ dotnet publish src/WorkRestTimeBalancer.Android/WorkRestTimeBalancer.Android.csp
 ```
 
 Готовый APK: `dist/release/android/com.cugap.work_rest_time_balancer-Signed.apk`
-(рядом лежит `com.cugap.work_rest_time_balancer.apk`). Локально без upload-ключа
+(рядом лежит `com.cugap.work_rest_time_balancer.apk`). Универсальный APK
+содержит `lib/armeabi-v7a`, `lib/arm64-v8a` и `lib/x86_64` — он подходит для
+32- и 64-битных ARM-устройств и эмулятора x86_64. Локально без upload-ключа
 APK подписан отладочным ключом (`CN=Android Debug`) — его подпись не совпадает
 с Релизом; релизный APK из GitHub Releases называется
 `work_rest_time_balancer-<version>-build.<run_number>-android.apk` и подписан

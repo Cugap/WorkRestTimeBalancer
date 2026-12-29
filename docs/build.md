@@ -23,6 +23,10 @@
   др.).
 - `global.json` — закрепляет .NET SDK `10.0.405`
   (`rollForward: latestPatch`).
+- `.editorconfig` — кодировка UTF-8, переводы строк LF, отступы (4 пробела
+  для C#, 2 для XML/XAML/YAML/Markdown) и предпочтения стиля и именования
+  C#; стилевые правила заданы с уровнем `suggestion`, чтобы не конфликтовать
+  с `TreatWarningsAsErrors`.
 
 ## Требования к окружению
 
@@ -128,8 +132,11 @@ dotnet publish src/WorkRestTimeBalancer.Android/WorkRestTimeBalancer.Android.csp
 
 Результат — `dist/release/android/com.cugap.work_rest_time_balancer.apk` и
 `com.cugap.work_rest_time_balancer-Signed.apk`: универсальный APK для
-`arm64-v8a` и `x86_64`, около 67,5 МБ каждый (каталог ~129 МиБ), без trimming
-и AOT. `applicationId` — `com.cugap.work_rest_time_balancer`; локально без
+`armeabi-v7a`, `arm64-v8a` и `x86_64`, около 98 МБ каждый (каталог ~187 МиБ),
+без trimming и AOT. Три ABI заданы в `RuntimeIdentifiers`
+(`android-arm;android-arm64;android-x64`): 32-битный ARM (`armeabi-v7a`)
+сохранён для обновления с Flutter 1.4.0 на 32-битных устройствах.
+`applicationId` — `com.cugap.work_rest_time_balancer`; локально без
 upload-ключа APK подписан отладочным ключом (`CN=Android Debug`);
 релизная подпись upload-ключом выполняется в CI (ADR-0010), а ассет в Релизе
 называется `work_rest_time_balancer-<version>-build.<run_number>-android.apk`.
@@ -147,15 +154,18 @@ upload-ключа APK подписан отладочным ключом (`CN=An
 `.github/workflows/check.yml` — workflow `Check` (имя менять нельзя:
 `run_number` закреплён за Android `versionCode` и номером сборки, ADR-0009):
 
-- запуск на `pull_request` и `push` (в любую ветку) при изменениях `src/**`,
-  `tests/**` и инфраструктуры решения (`WorkRestTimeBalancer.slnx`,
-  `Directory.Build.props`, `Directory.Packages.props`, `global.json`,
-  `.github/**`), а также вручную через `workflow_dispatch`; Релиз собирается
-  только на `main` (push или `workflow_dispatch`), на остальных ветках
-  выполняются только проверки;
+- запуск на `pull_request` и `push` (в любую ветку) при изменениях
+  релизно-значимых путей: `src/**`, `tests/**` и инфраструктуры решения
+  (`WorkRestTimeBalancer.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+  `global.json`); в `pull_request.paths` дополнительно входит `.github/**`,
+  чтобы изменения workflow и CI проверялись на PR. Push с изменениями только в
+  `.github/**` (CI-only, dependabot) workflow не запускает и Релиз не создаёт.
+  Также вручную через `workflow_dispatch`; Релиз собирается только на `main`
+  (push или `workflow_dispatch`), на остальных ветках выполняются только
+  проверки;
 - job `check` (`ubuntu-latest`) и smoke-job `check-windows` (`windows-latest`)
   — `dotnet test --nologo` (сборка с анализаторами и
-  `TreatWarningsAsErrors`, оба набора тестов); `windows-latest` артефактов
+  `TreatWarningsAsErrors`, оба набора тестов); `windows-latest` Сборок
   не производит и от него не зависит публикация;
 - гейт `approve` (`environment: release`) после `check` — одно подтверждение на
   запуск до подписи Android и до публикации;
@@ -164,9 +174,9 @@ upload-ключа APK подписан отладочным ключом (`CN=An
   секретов `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), `build-windows`
   (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`
-  ради glibc 2.35); каждый job упаковывает и загружает готовый ассет
-  artifact-ом;
-- job `release` на `ubuntu-latest` скачивает три artifact-а, считает
+  ради glibc 2.35); каждый job упаковывает и загружает готовый файл Сборки
+  как artifact GitHub Actions;
+- job `release` на `ubuntu-latest` скачивает готовые файлы трёх Сборок, считает
   `SHA256SUMS.txt`, создаёт тег и Релиз `v<version>+build.<run_number>` с
   ассетами `work_rest_time_balancer-<version>-build.<run_number>-android.apk`,
   `...-windows-x64.zip`, `...-linux-x64.tar.gz` и `SHA256SUMS.txt`;

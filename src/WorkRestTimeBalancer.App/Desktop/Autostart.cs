@@ -11,8 +11,9 @@ public interface IAutostartPort
 }
 
 /// <summary>
-/// Заглушка реестрового автозапуска Windows: реальный адаптер HKCU\...\Run
-/// подключается головой (тикет 04). Здесь только память процесса.
+/// Автозапуск Windows в памяти процесса: запасная реализация по умолчанию
+/// для <see cref="AutostartFactory"/> и тестов. Desktop-голова Windows
+/// подставляет настоящий адаптер <c>WindowsRegistryAutostart</c> (HKCU\...\Run).
 /// </summary>
 public sealed class RegistryAutostart : IAutostartPort
 {
@@ -228,7 +229,11 @@ public sealed class XdgAutostart : IAutostartPort
     }
 }
 
-/// <summary>Платформенный автозапуск по умолчанию: XDG на Linux, реестр на Windows.</summary>
+/// <summary>
+/// Запасной платформенный автозапуск по умолчанию: XDG на Linux,
+/// <see cref="RegistryAutostart"/> на остальных платформах. Desktop-голова
+/// подставляет <c>WindowsRegistryAutostart</c> для Windows.
+/// </summary>
 public static class AutostartFactory
 {
     public static IAutostartPort DefaultAutostart(PlatformKind? platform = null)

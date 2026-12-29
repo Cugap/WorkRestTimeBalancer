@@ -5,7 +5,6 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <NoWarn>$(NoWarn);xUnit1051;xUnit2029;xUnit2031</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

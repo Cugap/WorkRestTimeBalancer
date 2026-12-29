@@ -147,7 +147,7 @@ public sealed class PlatformHelpersTest : IDisposable
     public async Task PlanStoreCorruptFileReadsAsEmptyWithoutThrowing()
     {
         var store = new ScheduledReminderPlanStore(_dir);
-        await File.WriteAllTextAsync(store.FilePath, "{не json");
+        await File.WriteAllTextAsync(store.FilePath, "{не json", TestContext.Current.CancellationToken);
 
         Assert.Empty(await store.LoadAsync());
     }

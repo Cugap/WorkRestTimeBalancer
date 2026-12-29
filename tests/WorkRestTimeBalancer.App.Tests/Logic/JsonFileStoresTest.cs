@@ -68,7 +68,7 @@ public sealed class JsonFileStoresTest : IDisposable
 
         await store.WriteAsync("{\"formatVersion\":1}");
 
-        var bytes = await File.ReadAllBytesAsync(store.FilePath);
+        var bytes = await File.ReadAllBytesAsync(store.FilePath, TestContext.Current.CancellationToken);
         Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
         Assert.Equal("{\"formatVersion\":1}", Encoding.UTF8.GetString(bytes));
     }
@@ -77,14 +77,19 @@ public sealed class JsonFileStoresTest : IDisposable
     public async Task CorruptDocumentOnDiskIsNotOverwrittenAndLeavesNoTempFiles()
     {
         var store = new JsonFileDocumentStore(_dir);
-        await File.WriteAllTextAsync(store.FilePath, "{это не документ");
+        await File.WriteAllTextAsync(
+            store.FilePath,
+            "{это не документ",
+            TestContext.Current.CancellationToken);
         var session = await WorkDaySession.RestoreAsync(store);
 
         Assert.True(session.PersistenceBlocked);
         session.Engine.StartWorkDay(At(9));
         await session.SaveAsync();
 
-        Assert.Equal("{это не документ", await File.ReadAllTextAsync(store.FilePath));
+        Assert.Equal(
+            "{это не документ",
+            await File.ReadAllTextAsync(store.FilePath, TestContext.Current.CancellationToken));
         Assert.Equal(
             [JsonFileDocumentStore.DefaultKey + ".json"],
             Directory.GetFiles(_dir).Select(name => Path.GetFileName(name)!).ToArray());
@@ -95,13 +100,15 @@ public sealed class JsonFileStoresTest : IDisposable
     {
         const string payload = "{\"formatVersion\":99,\"settings\":{},\"journal\":[]}";
         var store = new JsonFileDocumentStore(_dir);
-        await File.WriteAllTextAsync(store.FilePath, payload);
+        await File.WriteAllTextAsync(store.FilePath, payload, TestContext.Current.CancellationToken);
         var session = await WorkDaySession.RestoreAsync(store);
 
         Assert.True(session.PersistenceBlocked);
         await session.SaveAsync();
 
-        Assert.Equal(payload, await File.ReadAllTextAsync(store.FilePath));
+        Assert.Equal(
+            payload,
+            await File.ReadAllTextAsync(store.FilePath, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -187,7 +194,7 @@ public sealed class JsonFileStoresTest : IDisposable
     public async Task CorruptDiagnosticsFileReadsAsEmpty()
     {
         var store = new JsonFileDiagnosticsStore(_dir);
-        await File.WriteAllTextAsync(store.FilePath, "{не массив");
+        await File.WriteAllTextAsync(store.FilePath, "{не массив", TestContext.Current.CancellationToken);
 
         Assert.Empty(await store.ReadAsync());
     }

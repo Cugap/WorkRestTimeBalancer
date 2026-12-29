@@ -9,6 +9,11 @@
     <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
     <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- Универсальный APK для 32- и 64-битных ARM и x86_64: armeabi-v7a нужен
+         для обновления с Flutter 1.4.0 на 32-битных ARM-устройствах. В .NET
+         Android RID x86_64 называется android-x64; по умолчанию SDK собирает
+         только android-arm64;android-x64. -->
+    <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
     <!-- Без AOT и trimming (ADR-0015): дефолтный Release у Android включает
          Mono AOT и linker, поэтому оба отключены явно. -->
     <RunAOTCompilation>false</RunAOTCompilation>

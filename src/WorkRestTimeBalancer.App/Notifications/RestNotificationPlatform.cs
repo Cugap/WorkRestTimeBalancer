@@ -212,8 +212,12 @@ public sealed class UnavailableRestNotificationPlatform : IRestNotificationPlatf
 }
 
 /// <summary>
-/// Выбор платформы напоминаний: на Linux — таймеры в процессе, на остальных —
-/// системная платформа (подключается головой/тикетом 04).
+/// Выбор платформы напоминаний по умолчанию для <see cref="RestNotifications"/>:
+/// на Linux — таймеры в процессе (<see cref="LinuxRestNotificationPlatform"/>),
+/// на остальных — платформа из фабрики <c>nativePlatformFactory</c> (её передают
+/// голова или тест), иначе запасная
+/// <see cref="UnavailableRestNotificationPlatform"/>. Desktop- и Android-головы
+/// создают платформы явно и передают их в <see cref="RestNotifications"/>.
 /// </summary>
 public static class RestNotificationPlatformSelector
 {

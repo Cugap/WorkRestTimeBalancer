@@ -6,7 +6,7 @@ namespace WorkRestTimeBalancer.Core;
 /// Имена значений перечислений в формате документа Dart-версии (формат
 /// <c>formatVersion: 1</c>) и в диагностических строках.
 /// </summary>
-internal static class WireNames
+public static class WireNames
 {
     public static string Name(WorkDayPhase value) => value switch
     {

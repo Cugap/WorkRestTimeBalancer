@@ -16,6 +16,7 @@
 - `Directory.Build.props` — общие свойства сборки: `net10.0` по умолчанию, `Nullable`, `ImplicitUsings`, `LangVersion`, `TreatWarningsAsErrors=true`, единое место версии `<Version>` и явные `PublishAot`, `PublishReadyToRun`, `PublishTrimmed`, `PublishSingleFile` = `false`.
 - `Directory.Packages.props` — централизованные версии NuGet-пакетов (Avalonia 12.2.2, CommunityToolkit.Mvvm 8.4.2, xUnit, `Tmds.DBus.Protocol` и др.).
 - `global.json` — закрепляет .NET SDK `10.0.405` (`rollForward: latestPatch`).
+- `.editorconfig` — кодировка UTF-8, LF, отступы и предпочтения стиля/именования C# (стилевые правила — `suggestion`, сборка остаётся с `TreatWarningsAsErrors=true`).
 - `docs/` — ADR в [`docs/adr/`](./docs/adr), сборка в [`docs/build.md`](./docs/build.md), чек-листы ручной проверки в [`docs/agents/`](./docs/agents).
 - `.scratch/` — спецификации и тикеты.
 
@@ -124,11 +125,12 @@ dotnet publish src/WorkRestTimeBalancer.Android/WorkRestTimeBalancer.Android.csp
 ```
 
 Результат — `dist/release/android/com.cugap.work_rest_time_balancer.apk` и
-`com.cugap.work_rest_time_balancer-Signed.apk`: универсальный APK для `arm64-v8a` и `x86_64`,
-около 67,5 МБ каждый (каталог ~129 МиБ), без trimming и AOT. `applicationId` —
-`com.cugap.work_rest_time_balancer`, `minSdk` 24, `targetSdk` 36. Локально без upload-ключа APK
-подписывается отладочным ключом (`CN=Android Debug`); Релизный APK в CI подписывается
-upload-ключом (см. [«Секреты GitHub и ключ подписи»](#секреты-github-и-ключ-подписи)).
+`com.cugap.work_rest_time_balancer-Signed.apk`: универсальный APK для `armeabi-v7a`, `arm64-v8a`
+и `x86_64`, около 98 МБ каждый (каталог ~187 МиБ), без trimming и AOT. 32-битный ARM
+(`armeabi-v7a`) сохранён, чтобы обновляться с Flutter 1.4.0 на 32-битных устройствах.
+`applicationId` — `com.cugap.work_rest_time_balancer`, `minSdk` 24, `targetSdk` 36. Локально без
+upload-ключа APK подписывается отладочным ключом (`CN=Android Debug`); Релизный APK в CI
+подписывается upload-ключом (см. [«Секреты GitHub и ключ подписи»](#секреты-github-и-ключ-подписи)).
 
 Полное описание окружения и команд — в [`docs/build.md`](./docs/build.md).
 
@@ -143,20 +145,23 @@ upload-ключом (см. [«Секреты GitHub и ключ подписи»
 ### Когда создаётся Релиз
 
 - На PR и push в не-`main` ветки workflow выполняет только проверку: `dotnet test` на Linux и
-  smoke-проверку `dotnet test` на `windows-latest`. Артефактов и Релиза нет.
-- Релиз создаётся после push в `main` с изменениями в `src/**`, `tests/**` или инфраструктуре
+  smoke-проверку `dotnet test` на `windows-latest`. Сборок и Релиза нет.
+- Push-триггер ограничен релизно-значимыми путями: `src/**`, `tests/**` и инфраструктура
   решения (`WorkRestTimeBalancer.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
-  `global.json`, `.github/**`), когда job `check` завершился зелёным. Push, меняющий только
-  `docs/**` или `.scratch/**`, workflow не запускает и Релиз не создаёт.
+  `global.json`). Релиз создаётся после push в `main` с изменениями в этих путях, когда job
+  `check` завершился зелёным. Push, меняющий только `.github/**` (например, `dependabot.yml` или
+  сам workflow), `docs/**` или `.scratch/**`, workflow не запускает и Релиз не создаёт;
+  изменения workflow и CI проверяются на PR (`pull_request` дополнительно включает `.github/**`)
+  или вручную через `workflow_dispatch` (см. ниже).
 - После зелёного `check` запрашивается одно подтверждение на гейте `approve`
   (`environment: release`): оно нужно до подписи Android-APK и до публикации. Сборки трёх
   платформ идут параллельными job'ами на Linux-раннерах: `build-android` (`ubuntu-latest`),
   `build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`
   ради glibc 2.35). `build-windows` и `build-linux` стартуют сразу после `check`, а
   `build-android` ждёт подтверждения, потому что подписывает APK upload-ключом. Job `release`
-  (`ubuntu-latest`) только скачивает три artifact-а, считает `SHA256SUMS.txt` и публикует Релиз.
-  `windows-latest` используется только для smoke-проверки `dotnet test` без артефактов. Красный
-  `check` Релиз не выпускает. Подробнее о схеме — в
+  (`ubuntu-latest`) только скачивает готовые файлы трёх Сборок, считает `SHA256SUMS.txt` и
+  публикует Релиз. `windows-latest` используется только для smoke-проверки `dotnet test` без
+  Сборок. Красный `check` Релиз не выпускает. Подробнее о схеме — в
   [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
 
 Вручную — Actions → Check → Run workflow на ветке `main` (`workflow_dispatch`). Проверка,
@@ -201,14 +206,14 @@ workflow: после переименования нумерация начнё�
 
 | Файл | Что внутри |
 | --- | --- |
-| `work_rest_time_balancer-<version>-build.<run_number>-android.apk` | Универсальный APK для всех ABI (`arm64-v8a`, `x86_64`), подписанный upload-ключом |
+| `work_rest_time_balancer-<version>-build.<run_number>-android.apk` | Универсальный APK для всех ABI (`armeabi-v7a`, `arm64-v8a`, `x86_64`), подписанный upload-ключом |
 | `work_rest_time_balancer-<version>-build.<run_number>-windows-x64.zip` | Папка `work_rest_time_balancer/` целиком: `work_rest_time_balancer.exe`, DLL и файлы рантайма |
 | `work_rest_time_balancer-<version>-build.<run_number>-linux-x64.tar.gz` | Папка `work_rest_time_balancer/` целиком: исполняемый файл `work_rest_time_balancer` и библиотеки; бит исполняемости сохранён |
 | `SHA256SUMS.txt` | SHA-256 всех трёх архивов: `<hash>  <filename>` (нижний регистр, два пробела), порядок — APK, Windows-zip, Linux-архив |
 
 Три Сборки собираются параллельными job'ами `build-android` (`ubuntu-latest`),
 `build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`,
-glibc 2.35, x86_64), а job `release` (`ubuntu-latest`) только скачивает готовые artifact-ы и
+glibc 2.35, x86_64), а job `release` (`ubuntu-latest`) только скачивает готовые файлы Сборок и
 публикует их вместе с `SHA256SUMS.txt`. В корне Windows-zip и Linux-архива лежит папка
 `work_rest_time_balancer/`.
 
@@ -261,7 +266,7 @@ Job `build-android` требует четыре секрета репозито�
 без окружения `release`. Подпись выполняется средствами .NET Android из этих секретов (без Gradle
 и `key.properties`); после сборки подпись APK сверяется с сертификатом keystore через
 `apksigner`/`keytool`. Debug-подписанный APK в Релиз не попадёт. Job `release` секреты подписи не
-использует: он только скачивает готовые artifact-ы и публикует Релиз. Подтверждение запрашивается
+использует: он только скачивает готовые файлы Сборок и публикует Релиз. Подтверждение запрашивается
 один раз на гейте `approve` (`environment: release`) до подписи APK и публикации — см.
 [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
 
