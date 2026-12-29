@@ -47,7 +47,7 @@ public sealed class XdgAutostartTest : IDisposable
             "Exec=\"/opt/Work Rest/work_rest_time_balancer\"\n" +
             "Terminal=false\n" +
             "X-GNOME-Autostart-enabled=true\n",
-            await File.ReadAllTextAsync(file));
+            await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -59,7 +59,9 @@ public sealed class XdgAutostartTest : IDisposable
 
         Assert.True(await autostart.SetEnabledAsync(true));
 
-        var content = await File.ReadAllTextAsync(AutostartFileUnder("autostart"));
+        var content = await File.ReadAllTextAsync(
+            AutostartFileUnder("autostart"),
+            TestContext.Current.CancellationToken);
         Assert.Contains("Exec=\"/opt/My \\\\\"App\\\\\" \\\\$HOME/a\\\\\\\\b%%c\"\n", content);
     }
 
@@ -114,7 +116,7 @@ public sealed class XdgAutostartTest : IDisposable
     {
         var file = AutostartFileUnder("autostart");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        await File.WriteAllTextAsync(file, "test");
+        await File.WriteAllTextAsync(file, "test", TestContext.Current.CancellationToken);
 
         var autostart = new XdgAutostart(
             executable: "/usr/bin/work_rest_time_balancer",

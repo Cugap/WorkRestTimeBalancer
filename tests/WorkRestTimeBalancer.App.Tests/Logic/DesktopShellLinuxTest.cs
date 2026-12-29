@@ -102,7 +102,7 @@ public sealed class DesktopShellLinuxTest
     public async Task TrayPngIconLiesInAssetsAndIsAtLeast64()
     {
         var path = Path.Combine(RepoRoot.Find(), "src", "WorkRestTimeBalancer.App", "Assets", "tray_icon.png");
-        var bytes = await File.ReadAllBytesAsync(path);
+        var bytes = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, bytes[..8]);
         var width = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
         var height = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
@@ -440,7 +440,9 @@ public sealed class DesktopShellLinuxTest
             [DesktopShell.OpenItemKey, DesktopShell.FinishItemKey, DesktopShell.ExitItemKey],
             tray.Menus.Single().Items.Select(item => item.Key));
         Assert.Equal(1, tray.ListenersAdded);
-        Assert.Single(_window.Calls.Where(call => call.Method == "setCloseToTray" && Equals(call.Argument, true)));
+        Assert.Single(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
         Assert.Equal("probe", _events[0]);
         Assert.True(_events.IndexOf("tray:listener") < _events.IndexOf("channel:setCloseToTray:true"));
         Assert.Contains("tray:icon:assets/tray_icon.png", _events);
@@ -460,8 +462,12 @@ public sealed class DesktopShellLinuxTest
         Assert.True(shell.TrayAvailable);
         Assert.False(shell.CloseToTray);
         Assert.Equal(["assets/tray_icon.png"], tray.Icons);
-        Assert.Empty(_window.Calls.Where(call => call.Method == "setCloseToTray" && Equals(call.Argument, true)));
-        Assert.Single(_window.Calls.Where(call => call.Method == "setCloseToTray" && Equals(call.Argument, false)));
+        Assert.DoesNotContain(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
+        Assert.Single(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, false));
     }
 
     [Fact]
@@ -510,7 +516,9 @@ public sealed class DesktopShellLinuxTest
 
         Assert.False(await shell.SetCloseToTrayAsync(true));
         Assert.False(shell.CloseToTray);
-        Assert.Empty(_window.Calls.Where(call => call.Method == "setCloseToTray" && Equals(call.Argument, true)));
+        Assert.DoesNotContain(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
     }
 
     [Fact]
@@ -617,7 +625,9 @@ public sealed class DesktopShellLinuxTest
         Assert.True(shell.TrayAvailable);
         Assert.Equal(["assets/tray_icon.ico"], tray.Icons);
         Assert.Equal([true], autostart.Calls);
-        Assert.Single(_window.Calls.Where(call => call.Method == "setCloseToTray" && Equals(call.Argument, true)));
+        Assert.Single(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
     }
 
     [Fact]
@@ -693,7 +703,7 @@ public sealed class DesktopShellLinuxTest
         var shell = BuildShell();
 
         await shell.MarkUserOpenedAsync();
-        Assert.Single(_window.Calls.Where(call => call.Method == "markUserOpened"));
+        Assert.Single(_window.Calls, call => call.Method == "markUserOpened");
 
         _window.Failure = new PlatformException("unavailable");
         await shell.MarkUserOpenedAsync();
