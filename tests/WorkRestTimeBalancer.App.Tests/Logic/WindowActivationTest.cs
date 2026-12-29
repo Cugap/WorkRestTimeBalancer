@@ -50,6 +50,19 @@ public sealed class WindowActivationTest
     }
 
     [Fact]
+    public async Task OnMacOsActivatesThroughShowWindow()
+    {
+        var port = new FakeDesktopWindowPort();
+        var activator = new DesktopWindowActivator(PlatformKind.MacOS, port);
+
+        await activator.ActivateAppWindowAsync();
+
+        Assert.Single(port.Calls);
+        Assert.Equal("showWindow", port.Calls[0].Method);
+        Assert.Null(port.Calls[0].Argument);
+    }
+
+    [Fact]
     public async Task OnAndroidDoesNothing()
     {
         var port = new FakeDesktopWindowPort();
