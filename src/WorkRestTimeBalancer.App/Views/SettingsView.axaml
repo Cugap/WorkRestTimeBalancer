@@ -88,7 +88,7 @@
 
           <StackPanel IsVisible="{Binding HasDesktopSettings}" Spacing="4">
             <Border Height="1" Background="#C0C0C0" Margin="0,8" />
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding MinimizeToTrayRowVisible}">
               <StackPanel>
                 <TextBlock Text="{Binding MinimizeToTrayTitle}" />
                 <TextBlock Text="{Binding TraySubtitle}" TextWrapping="Wrap" Opacity="0.7" />

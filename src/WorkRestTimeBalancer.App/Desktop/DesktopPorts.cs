@@ -13,6 +13,12 @@ public interface IDesktopPreferences
 
     bool TrayNeedsStatusNotifierHost { get; }
 
+    /// <summary>
+    /// Показывать ли переключатель «Сворачивать в трей»: на macOS жизнь приложения
+    /// держат Dock и значок в строке меню, поэтому переключателя там нет.
+    /// </summary>
+    bool ShowsMinimizeToTrayToggle { get; }
+
     Task<bool> SetCloseToTrayAsync(bool enabled);
 
     Task<bool> SetLaunchAtStartupAsync(bool enabled);

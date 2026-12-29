@@ -185,13 +185,15 @@ public sealed class FakeDesktopPreferences : IDesktopPreferences
         bool accepts = true,
         bool? supportsStrictMode = null,
         bool? trayAvailable = null,
-        bool trayNeedsStatusNotifierHost = false)
+        bool trayNeedsStatusNotifierHost = false,
+        bool showsMinimizeToTrayToggle = true)
     {
         IsSupported = supported;
         Accepts = accepts;
         SupportsStrictMode = supportsStrictMode ?? supported;
         TrayAvailable = trayAvailable ?? supported;
         TrayNeedsStatusNotifierHost = trayNeedsStatusNotifierHost;
+        ShowsMinimizeToTrayToggle = showsMinimizeToTrayToggle;
     }
 
     public bool Accepts { get; set; }
@@ -206,6 +208,8 @@ public sealed class FakeDesktopPreferences : IDesktopPreferences
     public bool TrayAvailable { get; }
 
     public bool TrayNeedsStatusNotifierHost { get; }
+
+    public bool ShowsMinimizeToTrayToggle { get; }
 
     public bool? CloseToTray { get; private set; }
 

@@ -91,6 +91,12 @@ public sealed class DesktopShell :
     public bool TrayNeedsStatusNotifierHost =>
         TargetPlatform == PlatformKind.Linux;
 
+    /// <summary>
+    /// На macOS переключатель «Сворачивать в трей» не показывается: приложение
+    /// держат Dock и значок в строке меню, а закрытие окна всегда прячет его.
+    /// </summary>
+    public bool ShowsMinimizeToTrayToggle => TargetPlatform != PlatformKind.MacOS;
+
     private string TrayIconPath =>
         TargetPlatform is PlatformKind.Linux or PlatformKind.MacOS
             ? "assets/tray_icon.png"
