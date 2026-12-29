@@ -2,6 +2,7 @@
 
 - **Status**: accepted
 - **Обновлено**: spike 2026-12-29 — **go с оговорками**: все три артефакта собираются с Linux-хоста; Linux GNOME/Wayland и Android 17 (API 37) проверены вручную; Windows 11 и Linux X11 не проверялись (нет стенда) — остаточные риски; подробности — в `.scratch/avalonia-migration/spike-results.md`.
+- **Обновлено (тикеты 01–05, 08)**: spike подтвердил единую кодовую базу; ядро, UI и платформенные сервисы перенесены в `src/` и `tests/`, Android-голова — `src/WorkRestTimeBalancer.Android`; сборка, проверка и окружение описаны в [docs/build.md](../build.md); cutover и Релиз 2.0.0 — в [тикете 06](../../.scratch/avalonia-migration/issues/06-cutover-reliz-2-0-0.md) [спецификации перехода](../../.scratch/avalonia-migration/spec.md).
 - **Заменяет**: выбор стека в ADR-0003. Целевые платформы остаются прежними — Android, Windows и Linux (ADR-0012); macOS и трекинг активности вне области.
 
 Flutter/Dart не удовлетворяет главному требованию: все Релиз-артефакты должны

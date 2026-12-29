@@ -2,6 +2,7 @@
 
 - **Status**: accepted
 - **Обновлено**: секреты подписи читает job `build-android`, там же выполняются подпись и проверка APK; подтверждение Релиза — на гейте `approve` (`environment: release`), job `release` секреты не использует, см. ADR-0014.
+- **Обновлено (после перехода на Avalonia UI + C#/.NET 10, ADR-0015)**: подпись выполняет сборка .NET Android из тех же четырёх секретов (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), которые читает `build-android`; Gradle и `key.properties` больше не используются. Локальная `dotnet publish` без upload-ключа подписывает APK отладочным ключом (`CN=Android Debug`), в Релиз debug-подписанный APK не попадает; подпись Релиза сверяется с сертификатом keystore через `apksigner`/`keytool`. `applicationId com.cugap.work_rest_time_balancer` и upload-ключ сохранены, поэтому APK 2.0.0 ставится обновлением поверх Flutter-версии 1.4.0 с растущим `versionCode`; данные при этом автоматически не мигрируют (`shared_preferences` не читается) — перенос экспортом и импортом `work-rest-backup.json`. Запись ниже описывает исходную Flutter/Gradle-реализацию.
 
 Android release сейчас подписан debug-ключом. На GitHub-hosted раннере
 debug-keystore генерируется заново на каждой машине, поэтому подписи релизов не

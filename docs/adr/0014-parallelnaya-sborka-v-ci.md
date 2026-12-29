@@ -2,6 +2,7 @@
 
 - **Status**: accepted
 - **Уточняет**: ADR-0009.
+- **Обновлено (после cutover на Avalonia UI + C#/.NET 10, ADR-0015)**: все три артефакта и публикация собираются на Linux-раннерах: `build-android` (`ubuntu-latest`), `build-windows` (`ubuntu-latest`, кросс-публикация `win-x64` без MSVC) и `build-linux` (`ubuntu-22.04` ради glibc 2.35), финальный `release` — на `ubuntu-latest`; `windows-latest` выполняет только smoke-проверку `dotnet test` без артефактов. Параллельность, гейт `approve` (`environment: release`) перед подписью Android и публикацией, artifact-обмен, имена ассетов и `SHA256SUMS.txt` сохранены; временный `.github/workflows/dotnet-check.yml` удалён. Триггеры — PR и push в `main` с `src/**`, `tests/**` и инфраструктурой решения; локальные проверка и публикация — `dotnet test` и `dotnet publish` (без PowerShell-скриптов). Запись ниже описывает прежнюю Flutter-схему с `windows-latest` для сборки Windows и `release`.
 
 Раньше релизный пайплайн был последовательным: `check` → `build-linux` →
 `release`, причём `release` ждал `build-linux` и собирал Android и Windows
