@@ -1,9 +1,9 @@
-# Spike Avalonia: результаты проверки (в процессе)
+# Spike Avalonia: результаты проверки
 
 **Ветка:** `spike/avalonia` (в `main` не мержится). **Код:** `spike/AvaloniaSpike/`.
-**Начато:** 2026-12-29. Ручные проверки на Windows 11, Linux-десктопе (видны ли
-окно/трей/уведомление) и Android ещё не выполнены — чек-лист в
-[тикете 01](issues/01-spike-avalonia.md).
+**Начато:** 2026-12-29. **Итог:** go с оговорками (см. ниже и
+[тикет 01](issues/01-spike-avalonia.md)); остаточные риски — Windows 11 и Linux
+X11 (нет стенда), отладка с breakpoints в IDE, Android full-screen intent.
 
 ## Окружение проверки (Linux-хост)
 
