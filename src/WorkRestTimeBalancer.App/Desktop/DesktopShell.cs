@@ -6,9 +6,10 @@ using WorkRestTimeBalancer.Core;
 namespace WorkRestTimeBalancer.App.Desktop;
 
 /// <summary>
-/// Трей и поведение окна на Windows и Linux. Ядро о трее не знает: ритм и
+/// Трей и поведение окна на Windows, Linux и macOS. Ядро о трее не знает: ритм и
 /// напоминания идут как обычно, а трей прячет окно и даёт открыть приложение
-/// или завершить рабочий день.
+/// или завершить рабочий день. На macOS трей поднимается сразу, как на Windows,
+/// без D-Bus-пробы.
 /// </summary>
 public sealed class DesktopShell :
     IDesktopPreferences,
@@ -76,7 +77,7 @@ public sealed class DesktopShell :
     private PlatformKind TargetPlatform => _platform ?? PlatformContext.Kind;
 
     public bool IsSupported =>
-        TargetPlatform is PlatformKind.Windows or PlatformKind.Linux;
+        TargetPlatform is PlatformKind.Windows or PlatformKind.Linux or PlatformKind.MacOS;
 
     public bool SupportsStrictMode =>
         TargetPlatform is PlatformKind.Windows or PlatformKind.Linux;
@@ -85,13 +86,15 @@ public sealed class DesktopShell :
         SupportsStrictMode && (!TrayNeedsStatusNotifierHost || TrayAvailable);
 
     public bool TrayAvailable =>
-        TargetPlatform == PlatformKind.Windows ? !_trayUnavailable : _trayAvailable;
+        TargetPlatform is PlatformKind.Windows or PlatformKind.MacOS ? !_trayUnavailable : _trayAvailable;
 
     public bool TrayNeedsStatusNotifierHost =>
         TargetPlatform == PlatformKind.Linux;
 
     private string TrayIconPath =>
-        TargetPlatform == PlatformKind.Linux ? "assets/tray_icon.png" : "assets/tray_icon.ico";
+        TargetPlatform is PlatformKind.Linux or PlatformKind.MacOS
+            ? "assets/tray_icon.png"
+            : "assets/tray_icon.ico";
 
     public async Task StartAsync()
     {
@@ -108,6 +111,7 @@ public sealed class DesktopShell :
             return;
         }
 
+        // Windows и macOS: трей поднимается сразу, без D-Bus-пробы.
         await StartWindowsAsync(settings).ConfigureAwait(false);
     }
 
@@ -409,7 +413,7 @@ public sealed class DesktopShell :
 
             _trayStarted = false;
             _trayAvailable = false;
-            if (TargetPlatform == PlatformKind.Windows)
+            if (TargetPlatform is PlatformKind.Windows or PlatformKind.MacOS)
             {
                 _trayUnavailable = true;
             }

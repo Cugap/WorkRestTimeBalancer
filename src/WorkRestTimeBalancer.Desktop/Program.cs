@@ -61,18 +61,27 @@ internal static class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<AppApplication>()
-            .UsePlatformDetect()
-            .UseWaylandWithFallback()
-            .WithInterFont()
-            .LogToTrace();
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        var builder = AppBuilder.Configure<AppApplication>().UsePlatformDetect();
+        if (OperatingSystem.IsLinux())
+        {
+            builder = builder.UseWaylandWithFallback();
+        }
+
+        return builder.WithInterFont().LogToTrace();
+    }
 
     private static PlatformKind DetectPlatform()
     {
         if (OperatingSystem.IsWindows())
         {
             return PlatformKind.Windows;
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            return PlatformKind.MacOS;
         }
 
         return OperatingSystem.IsLinux() ? PlatformKind.Linux : PlatformKind.Other;
@@ -106,6 +115,7 @@ internal static class Program
             PlatformKind.Windows => new WindowsRestNotificationPlatform(
                 log: diagnostics.Record,
                 launchArgs: args),
+            // macOS: MacRestNotificationPlatform добавит тикет 03; пока напоминания недоступны.
             _ => new UnavailableRestNotificationPlatform(),
         };
         var notifications = new RestNotifications(
@@ -128,8 +138,10 @@ internal static class Program
         {
             PlatformKind.Linux => new XdgAutostart(log: diagnostics.Record),
             PlatformKind.Windows => WindowsRegistryAutostart.Create(diagnostics.Record),
+            // macOS: MacLoginItemAutostart (LaunchAgent) добавит тикет 04; пока запасной автозапуск.
             _ => AutostartFactory.DefaultAutostart(platform),
         };
+        // macOS не проверяет D-Bus-хост трея (как Windows): трей поднимается сразу.
         ITrayHostProbe trayHostProbe = platform == PlatformKind.Linux
             ? new TrayHostProbe(log: diagnostics.Record)
             : new UnavailableTrayHostProbe();
