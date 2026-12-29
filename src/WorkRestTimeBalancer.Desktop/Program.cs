@@ -141,7 +141,7 @@ internal static class Program
         {
             PlatformKind.Linux => new XdgAutostart(log: diagnostics.Record),
             PlatformKind.Windows => WindowsRegistryAutostart.Create(diagnostics.Record),
-            // macOS: MacLoginItemAutostart (LaunchAgent) добавит тикет 04; пока запасной автозапуск.
+            PlatformKind.MacOS => new MacLoginItemAutostart(log: diagnostics.Record),
             _ => AutostartFactory.DefaultAutostart(platform),
         };
         // macOS не проверяет D-Bus-хост трея (как Windows): трей поднимается сразу.
