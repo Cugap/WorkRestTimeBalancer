@@ -39,7 +39,18 @@ public sealed class WorkDaySession
         LocalDocumentStore store,
         RestReminderPort? reminders = null)
     {
-        var payload = await store.ReadAsync().ConfigureAwait(false);
+        string? payload;
+        try
+        {
+            payload = await store.ReadAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            // Прочитать хранилище не удалось: файл может быть на месте, и
+            // запись поверх него затёрла бы данные пользователя молча.
+            return new WorkDaySession(store, new WorkDayEngine(reminders: reminders), true);
+        }
+
         if (payload is null)
         {
             return new WorkDaySession(store, new WorkDayEngine(reminders: reminders), false);
