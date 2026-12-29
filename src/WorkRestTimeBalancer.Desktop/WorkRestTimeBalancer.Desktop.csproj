@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <AssemblyName>work_rest_time_balancer</AssemblyName>
     <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
     <TargetFramework />
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

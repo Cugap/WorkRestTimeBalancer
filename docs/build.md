@@ -147,14 +147,16 @@ upload-ключа APK подписан отладочным ключом (`CN=An
 `.github/workflows/check.yml` — workflow `Check` (имя менять нельзя:
 `run_number` закреплён за Android `versionCode` и номером сборки, ADR-0009):
 
-- запуск на `pull_request` и `push` в `main` при изменениях `src/**`,
+- запуск на `pull_request` и `push` (в любую ветку) при изменениях `src/**`,
   `tests/**` и инфраструктуры решения (`WorkRestTimeBalancer.slnx`,
   `Directory.Build.props`, `Directory.Packages.props`, `global.json`,
-  `.github/**`), а также вручную через `workflow_dispatch` на `main`;
-- job `check` — `dotnet test --nologo` (сборка с анализаторами и
-  `TreatWarningsAsErrors`, оба набора тестов) на `ubuntu-latest`;
-  `windows-latest` выполняет только smoke-проверку `dotnet test` без
-  артефактов;
+  `.github/**`), а также вручную через `workflow_dispatch`; Релиз собирается
+  только на `main` (push или `workflow_dispatch`), на остальных ветках
+  выполняются только проверки;
+- job `check` (`ubuntu-latest`) и smoke-job `check-windows` (`windows-latest`)
+  — `dotnet test --nologo` (сборка с анализаторами и
+  `TreatWarningsAsErrors`, оба набора тестов); `windows-latest` артефактов
+  не производит и от него не зависит публикация;
 - гейт `approve` (`environment: release`) после `check` — одно подтверждение на
   запуск до подписи Android и до публикации;
 - на push в `main` и `workflow_dispatch` на `main` — параллельные сборки на
