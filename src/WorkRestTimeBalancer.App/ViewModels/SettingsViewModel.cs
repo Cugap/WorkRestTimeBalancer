@@ -213,6 +213,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             if (!StrictModeAvailable)
             {
+                if (UsesMacOsTexts)
+                {
+                    return "На macOS строгий режим пока недоступен";
+                }
+
                 return UsesLinuxTexts && StrictModeSupported
                     ? $"Строгий режим недоступен: {StatusNotifierHostRequirement}"
                     : "Строгий режим на этой платформе пока недоступен";
@@ -254,6 +259,14 @@ public sealed partial class SettingsViewModel : ObservableObject
                        "Включено: свёрнутое или закрытое окно прячется в трей, " +
                        "ритм и напоминания продолжаются, а значок живёт в области " +
                        "уведомлений";
+            }
+
+            if (UsesMacOsTexts)
+            {
+                return "Выключено: крестик закрывает приложение. " +
+                       "Включено: свёрнутое или закрытое окно прячется в трей, " +
+                       "ритм и напоминания продолжаются, а значок живёт " +
+                       "в строке меню";
             }
 
             return "Выключено: крестик закрывает приложение. " +
@@ -347,6 +360,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private bool UsesLinuxTexts =>
         HasDesktopSettings && (_desktop?.TrayNeedsStatusNotifierHost ?? false);
+
+    private bool UsesMacOsTexts =>
+        HasDesktopSettings && (_desktop?.TrayLivesInMenuBar ?? false);
 
     private bool StrictModeSupported =>
         HasDesktopSettings ? _desktop!.SupportsStrictMode : true;
@@ -541,12 +557,15 @@ public sealed partial class SettingsViewModel : ObservableObject
                 if (!StrictModeAvailable && settings.StrictMode)
                 {
                     settings = settings with { StrictMode = false };
-                    notices.Add(UsesLinuxTexts
-                        ? $"Строгий режим на Linux недоступен: " +
-                          $"{StatusNotifierHostRequirement}, поэтому он " +
-                          "выключен после импорта"
-                        : "Строгий режим на этой платформе пока недоступен, " +
-                          "поэтому он выключен после импорта");
+                    notices.Add(UsesMacOsTexts
+                        ? "На macOS строгий режим пока недоступен, " +
+                          "поэтому он выключен после импорта"
+                        : UsesLinuxTexts
+                            ? $"Строгий режим на Linux недоступен: " +
+                              $"{StatusNotifierHostRequirement}, поэтому он " +
+                              "выключен после импорта"
+                            : "Строгий режим на этой платформе пока недоступен, " +
+                              "поэтому он выключен после импорта");
                 }
 
                 if (HasDesktopSettings && !TrayAvailable && settings.MinimizeToTray)
