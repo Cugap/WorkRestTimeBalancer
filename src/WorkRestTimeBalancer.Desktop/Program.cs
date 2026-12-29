@@ -217,6 +217,13 @@ internal static class Program
             clipboard: services.Clipboard,
             log: services.Diagnostics.Record);
 
+        // На macOS закрытие окна крестиком не завершает приложение: его держат
+        // Dock и значок в строке меню, выход — Cmd+Q или «Выход» в трее.
+        if (services.Platform == PlatformKind.MacOS)
+        {
+            lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        }
+
         var window = new MainWindow(shell);
         topLevelRef = window;
         lifetime.MainWindow = window;
@@ -229,6 +236,13 @@ internal static class Program
         services.WindowPort.OnNormalClose = () => OnNormalClose(services);
 
         services.Desktop.OnExitRequested = () => _ = ExitAsync(services, shell, lifetime);
+
+        // Нативное меню приложения только на macOS: «Выход» (Cmd+Q) идёт тем же
+        // путём, что «Выход» в трее.
+        MacOsApplicationMenu.Install(
+            services.Platform,
+            () => services.Desktop.OnExitRequested?.Invoke());
+
         if (services.Platform == PlatformKind.Windows)
         {
             lifetime.Exit += (_, _) =>

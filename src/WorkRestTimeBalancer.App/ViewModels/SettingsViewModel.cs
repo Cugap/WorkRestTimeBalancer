@@ -305,6 +305,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool MinimizeToTraySwitchEnabled => !StrictModeActive && TrayAvailable;
 
+    /// <summary>Строка «Сворачивать в трей»: на macOS её нет — приложение держат Dock и значок в строке меню.</summary>
+    public bool MinimizeToTrayRowVisible =>
+        HasDesktopSettings && (_desktop?.ShowsMinimizeToTrayToggle ?? true);
+
     public bool LaunchAtStartupSwitchEnabled => true;
 
     public string NotificationsTitle => "Напоминания";
