@@ -325,6 +325,58 @@ public sealed class DesktopAdaptersTest : IDisposable
         Assert.False(await autostart.SetEnabledAsync(false));
     }
 
+
+    [Fact]
+    public async Task WindowsPlatformReportsLaunchArgsAndHonestNonWindowsFallback()
+    {
+        var logs = new List<string>();
+        var fromToast = new WindowsRestNotificationPlatform(
+            launchArgs: ["show"],
+            log: logs.Add);
+        Assert.True(await fromToast.LaunchedFromNotificationAsync());
+        Assert.Null(await fromToast.LaunchedReminderIdAsync());
+
+        var withId = new WindowsRestNotificationPlatform(
+            launchArgs: ["show", "rest:offer:5650"]);
+        Assert.True(await withId.LaunchedFromNotificationAsync());
+        Assert.Equal(5650, await withId.LaunchedReminderIdAsync());
+
+        var normal = new WindowsRestNotificationPlatform(launchArgs: [], log: logs.Add);
+        Assert.False(await normal.LaunchedFromNotificationAsync());
+
+        await normal.InitializeAsync(() => { });
+        Assert.False(normal.IsReady);
+        Assert.False(normal.SupportsNativeOffer);
+        Assert.Null(await normal.ScheduleAsync(
+            1,
+            "t",
+            "b",
+            DateTime.Now.AddMinutes(5),
+            new RestNotificationDetails(),
+            "rest:offer"));
+        Assert.False(await normal.ShowOfferNotificationAsync(1, "rest_short", "t", "b", true));
+        Assert.False(await normal.ScheduleTestOfferNotificationAsync(
+            1, "rest_short", "t", "b", true, TimeSpan.FromSeconds(1)));
+        var status = await normal.ReadStatusAsync();
+        Assert.True(status.ExactAlarms);
+        Assert.True(status.NotificationsAllowed);
+        Assert.Contains(logs, message => message.Contains("platform did not initialize", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AndroidChannelsMatchParityContract()
+    {
+        Assert.Equal(
+            ("rest_short", "Короткий отдых", "Напоминания о коротком отдыхе"),
+            (RestNotificationChannels.ShortRest.Id, RestNotificationChannels.ShortRest.Name, RestNotificationChannels.ShortRest.Description));
+        Assert.Equal(
+            ("rest_long", "Длинный отдых", "Напоминания о длинном отдыхе"),
+            (RestNotificationChannels.LongRest.Id, RestNotificationChannels.LongRest.Name, RestNotificationChannels.LongRest.Description));
+        Assert.Equal(
+            ("rest_meal", "Обед", "Напоминания об обеде"),
+            (RestNotificationChannels.MealRest.Id, RestNotificationChannels.MealRest.Name, RestNotificationChannels.MealRest.Description));
+    }
+
     private static async Task<T> WaitAsync<T>(Task<T> task, TimeSpan timeout)
     {
         var completed = await Task.WhenAny(task, Task.Delay(timeout));

@@ -172,4 +172,14 @@ public sealed class DesktopWindowPortTest
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(1, resumed);
     }
+
+    [AvaloniaFact]
+    public async Task TrayIconPortWithoutIconThrowsErrorsForShell()
+    {
+        var tray = new TrayIconPort();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => tray.SetToolTipAsync("tooltip"));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tray.SetContextMenuAsync(new TrayMenu([])));
+        await tray.DestroyAsync();
+    }
 }

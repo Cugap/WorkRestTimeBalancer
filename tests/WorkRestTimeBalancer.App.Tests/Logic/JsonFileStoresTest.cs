@@ -182,6 +182,16 @@ public sealed class JsonFileStoresTest : IDisposable
         Assert.Equal(["запись"], second.Entries.Select(entry => entry.Message));
     }
 
+
+    [Fact]
+    public async Task CorruptDiagnosticsFileReadsAsEmpty()
+    {
+        var store = new JsonFileDiagnosticsStore(_dir);
+        await File.WriteAllTextAsync(store.FilePath, "{не массив");
+
+        Assert.Empty(await store.ReadAsync());
+    }
+
     private sealed class ThrowingReadStore : LocalDocumentStore
     {
         public int Writes { get; private set; }

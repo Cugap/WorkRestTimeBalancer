@@ -6,6 +6,53 @@ using WorkRestTimeBalancer.Core;
 namespace WorkRestTimeBalancer.App.Ports;
 
 /// <summary>
+/// Тонкий шов над системным диалогом файлов: показывает диалог и отдаёт
+/// поток выбранного файла. В приложении это Avalonia StorageProvider, в
+/// тестах — фейк (типы Avalonia StorageProvider недоступны для реализации).
+/// </summary>
+public interface IDocumentFileDialogBackend
+{
+    Task<Stream?> OpenWriteAsync(FilePickerSaveOptions options);
+
+    Task<Stream?> OpenReadAsync(FilePickerOpenOptions options);
+}
+
+/// <summary>Диалоги файлов через Avalonia StorageProvider.</summary>
+public sealed class StorageProviderDocumentFileDialogBackend : IDocumentFileDialogBackend
+{
+    private readonly Func<IStorageProvider?> _storageProvider;
+
+    public StorageProviderDocumentFileDialogBackend(Func<IStorageProvider?> storageProvider)
+    {
+        _storageProvider = storageProvider;
+    }
+
+    public async Task<Stream?> OpenWriteAsync(FilePickerSaveOptions options)
+    {
+        var provider = _storageProvider();
+        if (provider is null)
+        {
+            return null;
+        }
+
+        var file = await provider.SaveFilePickerAsync(options).ConfigureAwait(false);
+        return file is null ? null : await file.OpenWriteAsync().ConfigureAwait(false);
+    }
+
+    public async Task<Stream?> OpenReadAsync(FilePickerOpenOptions options)
+    {
+        var provider = _storageProvider();
+        if (provider is null)
+        {
+            return null;
+        }
+
+        var files = await provider.OpenFilePickerAsync(options).ConfigureAwait(false);
+        return files.Count == 0 ? null : await files[0].OpenReadAsync().ConfigureAwait(false);
+    }
+}
+
+/// <summary>
 /// Файловые диалоги экспорта и импорта через Avalonia StorageProvider.
 /// Работает и на desktop, и на Android: голова передаёт способ получить
 /// текущий TopLevel (окно или корневое представление активности).
@@ -21,21 +68,21 @@ public sealed class StorageProviderDocumentFileGateway : DocumentFileGateway
         MimeTypes = ["application/json"],
     };
 
-    private readonly Func<IStorageProvider?> _storageProvider;
+    private readonly IDocumentFileDialogBackend _backend;
     private readonly Action<string>? _log;
 
     public StorageProviderDocumentFileGateway(
-        Func<IStorageProvider?> storageProvider,
+        IDocumentFileDialogBackend backend,
         Action<string>? log = null)
     {
-        _storageProvider = storageProvider;
+        _backend = backend;
         _log = log;
     }
 
     public static StorageProviderDocumentFileGateway ForTopLevel(
         Func<TopLevel?> topLevel,
         Action<string>? log = null) =>
-        new(() => topLevel()?.StorageProvider, log);
+        new(new StorageProviderDocumentFileDialogBackend(() => topLevel()?.StorageProvider), log);
 
     public async Task<bool> SaveAsync(string contents, string suggestedName)
     {
@@ -43,26 +90,20 @@ public sealed class StorageProviderDocumentFileGateway : DocumentFileGateway
         {
             return await OnUiThreadAsync(async () =>
             {
-                var provider = _storageProvider();
-                if (provider is null)
-                {
-                    return false;
-                }
-
-                var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+                var options = new FilePickerSaveOptions
                 {
                     Title = SaveDialogTitle,
                     SuggestedFileName = suggestedName,
                     DefaultExtension = "json",
                     FileTypeChoices = [JsonFileType],
-                });
-                if (file is null)
+                };
+                await using var stream = await _backend.OpenWriteAsync(options).ConfigureAwait(true);
+                if (stream is null)
                 {
                     return false;
                 }
 
                 var bytes = DocumentFileText.Encode(contents);
-                await using var stream = await file.OpenWriteAsync();
                 await stream.WriteAsync(bytes).ConfigureAwait(true);
                 await stream.FlushAsync().ConfigureAwait(true);
                 return true;
@@ -81,24 +122,18 @@ public sealed class StorageProviderDocumentFileGateway : DocumentFileGateway
         {
             return await OnUiThreadAsync(async () =>
             {
-                var provider = _storageProvider();
-                if (provider is null)
-                {
-                    return null;
-                }
-
-                var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+                var options = new FilePickerOpenOptions
                 {
                     Title = OpenDialogTitle,
                     AllowMultiple = false,
                     FileTypeFilter = [JsonFileType],
-                });
-                if (files.Count == 0)
+                };
+                await using var stream = await _backend.OpenReadAsync(options).ConfigureAwait(true);
+                if (stream is null)
                 {
                     return null;
                 }
 
-                await using var stream = await files[0].OpenReadAsync();
                 using var buffer = new MemoryStream();
                 await stream.CopyToAsync(buffer).ConfigureAwait(true);
                 return DocumentFileText.Decode(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
