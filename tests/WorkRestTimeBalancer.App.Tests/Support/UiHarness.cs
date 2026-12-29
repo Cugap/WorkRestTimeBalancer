@@ -101,6 +101,14 @@ internal class UiHarness : IDisposable
         };
     }
 
+    public IReadOnlyList<string> ToggleKeysInOrder() =>
+        VisibleControls()
+            .OfType<ToggleSwitch>()
+            .Select(toggle => AutomationProperties.GetAutomationId(toggle))
+            .Where(key => !string.IsNullOrEmpty(key))
+            .Select(key => key!)
+            .ToArray();
+
     public bool HasText(string text) => VisibleTexts().Contains(text);
 
     public bool HasTextContaining(string text) =>
