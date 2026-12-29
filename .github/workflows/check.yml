@@ -5,6 +5,11 @@
 name: Check
 
 on:
+  # Push with these paths runs the check; on main it also builds and releases.
+  # Push paths intentionally exclude `.github/**` so CI-only changes (e.g.
+  # dependabot.yml or this workflow) never trigger a release (ADR-0009/0014).
+  # Workflow changes are validated on pull_request (which also includes
+  # `.github/**`) or via manual workflow_dispatch.
   push:
     paths:
       - 'src/**'
@@ -13,7 +18,6 @@ on:
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
       - 'global.json'
-      - '.github/**'
   pull_request:
     paths:
       - 'src/**'

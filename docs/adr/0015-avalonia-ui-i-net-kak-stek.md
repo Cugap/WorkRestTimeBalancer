@@ -1,12 +1,13 @@
 # Avalonia UI + C#/.NET как целевой стек
 
 - **Status**: accepted
-- **Обновлено**: spike 2026-12-29 — **go с оговорками**: все три артефакта собираются с Linux-хоста; Linux GNOME/Wayland и Android 17 (API 37) проверены вручную; Windows 11 и Linux X11 не проверялись (нет стенда) — остаточные риски; подробности — в `.scratch/avalonia-migration/spike-results.md`.
+- **Обновлено**: spike 2026-12-29 — **go с оговорками**: все три Сборки собираются с Linux-хоста; Linux GNOME/Wayland и Android 17 (API 37) проверены вручную; Windows 11 и Linux X11 не проверялись (нет стенда) — остаточные риски; подробности — в `.scratch/avalonia-migration/spike-results.md`.
 - **Обновлено (тикеты 01–05, 08)**: spike подтвердил единую кодовую базу; ядро, UI и платформенные сервисы перенесены в `src/` и `tests/`, Android-голова — `src/WorkRestTimeBalancer.Android`; сборка, проверка и окружение описаны в [docs/build.md](../build.md); cutover и Релиз 2.0.0 — в [тикете 06](../../.scratch/avalonia-migration/issues/06-cutover-reliz-2-0-0.md) [спецификации перехода](../../.scratch/avalonia-migration/spec.md).
+- **Обновлено (тикет 06, cutover выполнен)**: Flutter-код (`app/`, `core/`), скрипты `build.ps1`/`check.ps1` и временный `.github/workflows/dotnet-check.yml` удалены; workflow `Check` переведён на .NET и собирает все три Сборки на Linux-раннерах, `windows-latest` — только smoke-тесты. Упоминания Flutter в записи ниже описывают решение и план до cutover.
 - **Заменяет**: выбор стека в ADR-0003. Целевые платформы остаются прежними — Android, Windows и Linux (ADR-0012); macOS и трекинг активности вне области.
 
-Flutter/Dart не удовлетворяет главному требованию: все Релиз-артефакты должны
-собираться с одной ОС — Linux. `flutter build windows` официально работает
+Flutter/Dart не удовлетворяет главному требованию: все три Сборки для Релиза
+должны собираться с одной ОС — Linux. `flutter build windows` официально работает
 только на Windows-хосте (`flutter_tools` на другой ОС завершает сборку с
 ошибкой), поэтому Windows-десктоп собирался отдельным windows-раннером CI.
 Мы решили перейти на Avalonia UI + C#/.NET 10 LTS (`net10.0`): `dotnet publish`
@@ -25,7 +26,7 @@ Android; при провале решение пересматривается. 
 релизиться до паритета, затем cutover: workflow `Check` (имя и `run_number`
 нельзя менять — ADR-0009) переводится на .NET, Android сохраняет
 `applicationId`, upload-ключ и монотонный `versionCode`, первый .NET-Релиз —
-2.0.0. Сборка всех трёх артефактов и job `release` идут на Linux-раннерах;
+2.0.0. Сборка всех трёх платформ и job `release` идут на Linux-раннерах;
 `windows-latest` остаётся только для smoke-тестов. Формат документа
 `formatVersion: 1` и файл `work-rest-backup.json` остаются совместимыми.
 
@@ -76,7 +77,7 @@ Android; при провале решение пересматривается. 
   upload-ключ и секреты (ADR-0010), `versionCode` из `run_number` workflow
   `Check`; если spike покажет незрелость Avalonia Android — Android остаётся на
   Flutter отдельно, решение принимается по результату spike.
-- Сборка и `release` всех артефактов — на Linux-раннерах (Linux-артефакт на
+- Сборка и `release` всех трёх платформ — на Linux-раннерах (Linux-Сборка на
   `ubuntu-22.04` ради glibc 2.35, остальные на `ubuntu-latest`),
   `windows-latest` — только smoke-тесты.
 - Спецификация перехода, тикеты и исправленное исследование — в
