@@ -1,7 +1,7 @@
 # Do not rename this workflow: GitHub Actions `run_number` is scoped to the
 # workflow and is used as the Android versionCode and build number (ADR-0009).
 # After `check`, Android, Windows and Linux build in parallel jobs on Linux
-# runners and the `release` job publishes their artifacts (ADR-0014).
+# runners and the `release` job publishes those builds (ADR-0014).
 name: Check
 
 on:
@@ -107,7 +107,7 @@ jobs:
         run: dotnet test --nologo
 
   # Windows smoke tests only: the same `dotnet test` on windows-latest, with no
-  # artifacts and no release dependency (ADR-0014).
+  # builds and no release dependency (ADR-0014).
   check-windows:
     name: Windows smoke
     runs-on: windows-latest
@@ -206,14 +206,14 @@ jobs:
 
   # Android, Windows and Linux build in separate jobs so they run in parallel
   # after check instead of waiting for each other. Each job uploads one
-  # ready-to-publish asset as an artifact. Windows and Linux start as soon as
-  # check is green; Android waits for approve because it signs the APK. All
-  # three build on Linux runners (ADR-0014).
+  # ready-to-publish file as a GitHub Actions artifact. Windows and Linux start
+  # as soon as check is green; Android waits for approve because it signs the
+  # APK. All three build on Linux runners (ADR-0014).
   build-android:
     name: Build Android
     needs: [check, approve]
-    # Only a push to main or a manual dispatch on main builds a release
-    # artifact. Pull requests and pushes to other branches run checks only.
+    # Only a push to main or a manual dispatch on main produces a release
+    # build. Pull requests and pushes to other branches run checks only.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
@@ -458,8 +458,8 @@ jobs:
   build-windows:
     name: Build Windows
     needs: check
-    # Only a push to main or a manual dispatch on main builds a release
-    # artifact. Pull requests and pushes to other branches run checks only.
+    # Only a push to main or a manual dispatch on main produces a release
+    # build. Pull requests and pushes to other branches run checks only.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
@@ -540,8 +540,8 @@ jobs:
   build-linux:
     name: Build Linux
     needs: check
-    # Only a push to main or a manual dispatch on main builds a release
-    # artifact. Pull requests and pushes to other branches run checks only.
+    # Only a push to main or a manual dispatch on main produces a release
+    # build. Pull requests and pushes to other branches run checks only.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     # Ubuntu 22.04 ships glibc 2.35; the self-contained Linux build must run on
     # distributions with glibc >= 2.27 (ADR-0014/ADR-0015).
@@ -624,7 +624,7 @@ jobs:
     needs: [build-android, build-windows, build-linux]
     # Only a push to main or a manual dispatch on main publishes a release.
     # Pull requests and pushes to other branches run the check jobs only.
-    # Publication only: download the three ready artifacts, write
+    # Publication only: download the three ready files, write
     # SHA256SUMS.txt and publish. This job builds nothing and uses no signing
     # secrets (only github.token). The single release approval happened in the
     # approve job before build-android started, so this job needs no
