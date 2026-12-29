@@ -213,7 +213,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             if (!StrictModeAvailable)
             {
-                if (UsesMacOsTexts)
+                if (UsesMacTexts)
                 {
                     return "На macOS строгий режим пока недоступен";
                 }
@@ -353,7 +353,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool UsesLinuxTexts =>
         HasDesktopSettings && (_desktop?.TrayNeedsStatusNotifierHost ?? false);
 
-    private bool UsesMacOsTexts =>
+    private bool UsesMacTexts =>
         HasDesktopSettings && (_desktop?.TrayLivesInMenuBar ?? false);
 
     private bool StrictModeSupported =>
@@ -549,7 +549,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 if (!StrictModeAvailable && settings.StrictMode)
                 {
                     settings = settings with { StrictMode = false };
-                    notices.Add(UsesMacOsTexts
+                    notices.Add(UsesMacTexts
                         ? "На macOS строгий режим пока недоступен, " +
                           "поэтому он выключен после импорта"
                         : UsesLinuxTexts

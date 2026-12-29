@@ -7,7 +7,7 @@ using Xunit;
 
 namespace WorkRestTimeBalancer.App.Tests.Logic;
 
-public sealed class DesktopShellMacOsTest
+public sealed class DesktopShellMacTest
 {
     private readonly FakeClock _clock = new(new DateTime(2026, 3, 4, 9, 0, 0));
     private WorkDayEngine _engine = new();
@@ -15,7 +15,7 @@ public sealed class DesktopShellMacOsTest
     private readonly FakeDesktopWindowPort _window;
     private readonly List<string> _logs = new();
 
-    public DesktopShellMacOsTest()
+    public DesktopShellMacTest()
     {
         _window = new FakeDesktopWindowPort(_events);
     }
@@ -50,7 +50,7 @@ public sealed class DesktopShellMacOsTest
         });
 
     [Fact]
-    public void MacOsIsSupportedWithoutStrictModeAndTrayHost()
+    public void MacIsSupportedWithoutStrictModeAndTrayHost()
     {
         var macos = BuildShell();
 
@@ -61,7 +61,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStartSkipsProbeAndStartsTrayWithPng()
+    public async Task MacStartSkipsProbeAndStartsTrayWithPng()
     {
         _engine = EngineWith(minimizeToTray: true, launchAtStartup: true);
         var autostart = new FakeAutostart(_events);
@@ -91,7 +91,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStartForcesCloseToTrayEvenWhenSettingIsOff()
+    public async Task MacStartForcesCloseToTrayEvenWhenSettingIsOff()
     {
         _engine = EngineWith(minimizeToTray: false);
         var shell = BuildShell(tray: new FakeTrayPort(_events));
@@ -105,7 +105,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStartReconcilesAutostartToDisabledSetting()
+    public async Task MacStartReconcilesAutostartToDisabledSetting()
     {
         _engine = EngineWith(launchAtStartup: false);
         var autostart = new FakeAutostart(_events);
@@ -117,7 +117,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsRefreshWithTrayRebuildsMenu()
+    public async Task MacRefreshWithTrayRebuildsMenu()
     {
         var tray = new FakeTrayPort(_events);
         var shell = BuildShell(tray: tray);
@@ -130,7 +130,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsTrayInitErrorMakesTrayUnavailableAndDisablesCloseInterception()
+    public async Task MacTrayInitErrorMakesTrayUnavailableAndDisablesCloseInterception()
     {
         _engine = EngineWith(minimizeToTray: true, launchAtStartup: true);
         var autostart = new FakeAutostart(_events);
@@ -151,7 +151,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsSetCloseToTrayIgnoresDisableBecauseCloseAlwaysHidesWindow()
+    public async Task MacSetCloseToTrayIgnoresDisableBecauseCloseAlwaysHidesWindow()
     {
         var shell = BuildShell();
         await shell.StartAsync();
@@ -170,7 +170,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStoredStrictDisabledAtStartAndSavesSession()
+    public async Task MacStoredStrictDisabledAtStartAndSavesSession()
     {
         var store = new FakeDocumentStore(
             new PersistedDocument(
@@ -212,7 +212,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStoredStrictAloneDisabledAtStartWhileCloseToTrayStaysForced()
+    public async Task MacStoredStrictAloneDisabledAtStartWhileCloseToTrayStaysForced()
     {
         _engine = EngineWith(strictMode: true, minimizeToTray: false);
         var saves = 0;
@@ -235,7 +235,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStartWithoutUnavailableSettingsDoesNotSave()
+    public async Task MacStartWithoutUnavailableSettingsDoesNotSave()
     {
         _engine = EngineWith(minimizeToTray: true, launchAtStartup: true);
         var saves = 0;
@@ -251,7 +251,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsDisposeRemovesListenerAndDestroysTray()
+    public async Task MacDisposeRemovesListenerAndDestroysTray()
     {
         var tray = new FakeTrayPort(_events);
         var shell = BuildShell(tray: tray);

@@ -147,7 +147,7 @@ public sealed class MacLoginItemAutostartTest : IDisposable
     }
 
     [Fact]
-    public void DefaultAutostartChoosesMacLoginItemOnMacOs()
+    public void DefaultAutostartChoosesMacLoginItemOnMac()
     {
         Assert.IsType<MacLoginItemAutostart>(AutostartFactory.DefaultAutostart(PlatformKind.MacOS));
     }

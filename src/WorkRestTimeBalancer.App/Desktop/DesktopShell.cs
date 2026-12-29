@@ -132,10 +132,14 @@ public sealed class DesktopShell :
         }
 
         // Windows и macOS: трей поднимается сразу, без D-Bus-пробы.
-        await StartWindowsAsync(settings).ConfigureAwait(false);
+        await StartTrayFirstAsync(settings).ConfigureAwait(false);
     }
 
-    private async Task StartWindowsAsync(RhythmSettings settings)
+    /// <summary>
+    /// Путь Windows и macOS: трей поднимается сразу, без D-Bus-пробы, и перехват
+    /// закрытия применяется до показа трея.
+    /// </summary>
+    private async Task StartTrayFirstAsync(RhythmSettings settings)
     {
         _trayUnavailable = false;
         // macOS: закрытие окна всегда прячет его (нативная модель Dock), поэтому

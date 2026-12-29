@@ -32,25 +32,25 @@ public sealed class SettingsTrayToggleTest
     }
 
     /// <summary>macOS: трей поднимается сразу, строгий режим недоступен.</summary>
-    private static FakeDesktopPreferences MacOsDesktop() =>
+    private static FakeDesktopPreferences MacDesktop() =>
         new(
             supportsStrictMode: false,
             trayAvailable: true,
             showsMinimizeToTrayToggle: false);
 
     [AvaloniaFact]
-    public async Task MacOsHidesMinimizeToTrayToggle()
+    public async Task MacHidesMinimizeToTrayToggle()
     {
-        using var harness = await OpenSettingsAsync(MacOsDesktop());
+        using var harness = await OpenSettingsAsync(MacDesktop());
 
         Assert.False(harness.IsVisible("settings-minimize-to-tray"));
         Assert.False(harness.HasTextContaining("Сворачивать в трей"));
     }
 
     [AvaloniaFact]
-    public async Task MacOsKeepsOtherDesktopRows()
+    public async Task MacKeepsOtherDesktopRows()
     {
-        using var harness = await OpenSettingsAsync(MacOsDesktop());
+        using var harness = await OpenSettingsAsync(MacDesktop());
 
         Assert.True(harness.IsVisible("settings-launch-at-startup"));
         Assert.True(harness.IsVisible("settings-strict-mode"));

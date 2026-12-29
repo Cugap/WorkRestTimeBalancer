@@ -19,7 +19,7 @@ namespace WorkRestTimeBalancer.Desktop.Platform;
 /// <see cref="DesktopShell.OnExitRequested"/>, который сохраняет данные и
 /// завершает процесс.
 /// </summary>
-public static class MacOsApplicationMenu
+public static class MacApplicationMenu
 {
     public const string AppMenuHeader = ShellViewModel.WindowTitle;
     public const string AboutHeader = "О программе";
@@ -124,7 +124,7 @@ public static class MacOsApplicationMenu
             return;
         }
 
-        var version = typeof(MacOsApplicationMenu).Assembly.GetName().Version;
+        var version = typeof(MacApplicationMenu).Assembly.GetName().Version;
         var about = new Window
         {
             Title = AboutHeader,

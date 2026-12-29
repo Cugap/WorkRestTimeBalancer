@@ -83,7 +83,7 @@ public sealed class SettingsScreenTest
             accepts: accepts);
 
     /// <summary>macOS: трей поднимается сразу, строгий режим недоступен, значок — в строке меню.</summary>
-    private static FakeDesktopPreferences MacOsDesktop() =>
+    private static FakeDesktopPreferences MacDesktop() =>
         new(
             supportsStrictMode: false,
             trayAvailable: true,
@@ -91,9 +91,9 @@ public sealed class SettingsScreenTest
             showsMinimizeToTrayToggle: false);
 
     [AvaloniaFact]
-    public async Task MacOsStrictModeInactiveAndExplained()
+    public async Task MacStrictModeInactiveAndExplained()
     {
-        var desktop = MacOsDesktop();
+        var desktop = MacDesktop();
         using var h = await PumpAppAsync(desktopPreferences: desktop);
         await OpenSettingsAsync();
 
@@ -111,13 +111,13 @@ public sealed class SettingsScreenTest
     }
 
     [AvaloniaFact]
-    public async Task MacOsImportStrictDisablesAndExplains()
+    public async Task MacImportStrictDisablesAndExplains()
     {
         var imported = new PersistedDocument(
             settings: RhythmSettings.Defaults with { StrictMode = true },
             journal: Array.Empty<WorkDayEvent>());
         var gateway = new FakeFileGateway(picked: imported.ToJsonString());
-        var desktop = MacOsDesktop();
+        var desktop = MacDesktop();
         using var h = await PumpAppAsync(fileGateway: gateway, desktopPreferences: desktop);
         await OpenSettingsAsync();
 
@@ -143,7 +143,7 @@ public sealed class SettingsScreenTest
     [AvaloniaFact]
     public async Task MacAutostartTextsWithoutWindowsPhrases()
     {
-        var desktop = MacOsDesktop();
+        var desktop = MacDesktop();
         using var h = await PumpAppAsync(desktopPreferences: desktop);
         await OpenSettingsAsync();
 
