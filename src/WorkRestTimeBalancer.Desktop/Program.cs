@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
+using AppApplication = WorkRestTimeBalancer.App.SharedApp;
 using Avalonia.Threading;
+using WorkRestTimeBalancer.App;
 using WorkRestTimeBalancer.App.Desktop;
 using WorkRestTimeBalancer.App.Diagnostics;
 using WorkRestTimeBalancer.App.Notifications;
@@ -27,12 +29,12 @@ internal static class Program
         var platform = DetectPlatform();
         PlatformContext.Kind = platform;
         var services = CreateServicesAsync(platform).GetAwaiter().GetResult();
-        App.Services = services;
+        AppApplication.DesktopLifetimeHandler = lifetime => StartDesktop(services, lifetime);
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
+        AppBuilder.Configure<AppApplication>()
             .UsePlatformDetect()
             .UseWaylandWithFallback()
             .WithInterFont()

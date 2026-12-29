@@ -160,7 +160,7 @@ public sealed class RecordingReminderPort : RestReminderPort
     }
 }
 
-public sealed class FakeClipboard : App.Ports.IClipboard
+public sealed class FakeClipboard : global::WorkRestTimeBalancer.App.Ports.IClipboard
 {
     public string? Text { get; private set; }
 
