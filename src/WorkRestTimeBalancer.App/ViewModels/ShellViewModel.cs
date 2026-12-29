@@ -171,6 +171,20 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
 
     public bool HasDiagnostics => Diagnostics is not null;
 
+    /// <summary>Экран отдыха — верхний слой: перекрывает настройки, диагностику и рабочий день.</summary>
+    public bool ShowRest => Rest is not null;
+
+    /// <summary>Диагностика перекрывает настройки, но уступает экрану отдыха.</summary>
+    public bool ShowDiagnostics => Rest is null && Diagnostics is not null;
+
+    /// <summary>Настройки перекрывают рабочий день, пока поверх них нет диагностики или отдыха.</summary>
+    public bool ShowSettings =>
+        Rest is null && Diagnostics is null && Settings is not null;
+
+    /// <summary>Рабочий день виден, только когда не открыт ни один экран поверх него.</summary>
+    public bool ShowWorkDay =>
+        Rest is null && Diagnostics is null && Settings is null;
+
     public bool IsRestScreenOpen => _openRestScreens > 0;
 
     public WorkDaySession Session => _session;
@@ -439,12 +453,29 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
         }
     }
 
-    partial void OnRestChanged(RestViewModel? value) =>
+    partial void OnRestChanged(RestViewModel? value)
+    {
         OnPropertyChanged(nameof(HasRest));
+        NotifyLayerVisibilityChanged();
+    }
 
-    partial void OnSettingsChanged(SettingsViewModel? value) =>
+    partial void OnSettingsChanged(SettingsViewModel? value)
+    {
         OnPropertyChanged(nameof(HasSettings));
+        NotifyLayerVisibilityChanged();
+    }
 
-    partial void OnDiagnosticsChanged(DiagnosticsViewModel? value) =>
+    partial void OnDiagnosticsChanged(DiagnosticsViewModel? value)
+    {
         OnPropertyChanged(nameof(HasDiagnostics));
+        NotifyLayerVisibilityChanged();
+    }
+
+    private void NotifyLayerVisibilityChanged()
+    {
+        OnPropertyChanged(nameof(ShowRest));
+        OnPropertyChanged(nameof(ShowDiagnostics));
+        OnPropertyChanged(nameof(ShowSettings));
+        OnPropertyChanged(nameof(ShowWorkDay));
+    }
 }
