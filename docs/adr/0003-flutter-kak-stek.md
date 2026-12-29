@@ -1,7 +1,8 @@
 # Flutter как стек для Android, iOS и Windows
 
-- **Status**: accepted
-- **Обновлено**: iOS выведен из MVP — см. ADR-0006; Linux добавлен третьей целевой платформой — см. ADR-0012. Сейчас целевые платформы — Android, Windows и Linux; выбор Flutter это не меняет (список ниже — запись исходного решения).
+- **Status**: superseded by ADR-0015
+- **Обновлено**: выбор стека пересмотрен — Flutter заменён на Avalonia UI + C#/.NET 10 LTS, см. ADR-0015. Целевые платформы остаются прежними — Android, Windows и Linux (ADR-0012). Запись ниже — исходное решение.
+- **История**: iOS выведен из MVP — см. ADR-0006; Linux добавлен третьей целевой платформой — см. ADR-0012.
 
 Выбрали Flutter: все три целевые платформы для него официально поддерживаются и тестируются в CI (матрица Flutter 3.47 — Windows 10/11, Android 24–37, iOS 15–27), а один плагин закрывает запланированные уведомления на всех трёх: `flutter_local_notifications` поддерживает Android, iOS и Windows (Toast через C++/WinRT) и умеет Android full-screen intent.
 
