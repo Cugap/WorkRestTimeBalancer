@@ -1,0 +1,158 @@
+# Сборка, проверка и CI нового стека
+
+Сборка решения .NET (Avalonia UI + C#/.NET 10) в `src/` и `tests/`.
+Стек и ограничения поставки — ADR-0015 и
+`.scratch/avalonia-migration/spec.md`.
+
+## Структура решения
+
+- `WorkRestTimeBalancer.slnx` в корне включает все проекты:
+  `src/WorkRestTimeBalancer.Core`, `src/WorkRestTimeBalancer.App`,
+  `src/WorkRestTimeBalancer.Desktop`, `src/WorkRestTimeBalancer.Android`,
+  `tests/WorkRestTimeBalancer.Core.Tests`, `tests/WorkRestTimeBalancer.App.Tests`.
+- `Directory.Build.props` — общие свойства: `TargetFramework=net10.0` по
+  умолчанию (Desktop переопределяет на `net10.0;net10.0-windows10.0.19041.0`,
+  Android — на `net10.0-android`), `Nullable=enable`,
+  `ImplicitUsings=enable`, `LangVersion=latest`,
+  `TreatWarningsAsErrors=true`, единое место версии `<Version>` и явные
+  `PublishAot`, `PublishReadyToRun`, `PublishTrimmed`, `PublishSingleFile` =
+  `false`.
+- `Directory.Packages.props` — централизованные версии NuGet-пакетов
+  (Avalonia 12.2.2, CommunityToolkit.Mvvm 8.4.2, xUnit 2.9.3 / xUnit v3
+  3.2.2, xunit.runner.visualstudio 4.0.2, Microsoft.NET.Test.Sdk 18.13.0 и
+  др.).
+- `global.json` — закрепляет .NET SDK `10.0.405`
+  (`rollForward: latestPatch`).
+
+## Требования к окружению
+
+| Компонент | Версия | Примечание |
+|---|---|---|
+| .NET SDK | 10.0.405 (runtime 10.0.16) | закреплён в `global.json` |
+| Android workload | `android`, Microsoft.Android.Sdk 36.1.135 | `dotnet workload install android` |
+| JDK | OpenJDK 21 (Microsoft OpenJDK 21.0.13.1) | поддерживаются 17–21; JDK 25 падает с XA0030 |
+| Android SDK | cmdline-tools, platform `android-36`, build-tools `36.0.0` | `ANDROID_HOME` и `ANDROID_SDK_ROOT` |
+
+JDK, Android SDK и workload нужны и для проверки: решение включает
+Android-голову, и `dotnet restore`/`dotnet build` решения используют
+Android workload. Для десктопа MSVC, GTK, CMake и ninja не нужны.
+
+Локальный пример (Linux-хост, как в spike): JDK 21 в `~/tools/jdk21`,
+Android SDK в `~/tools/android-sdk`; .NET SDK в `~/.dotnet`:
+
+```bash
+export JAVA_HOME="$HOME/tools/jdk21"
+export ANDROID_HOME="$HOME/tools/android-sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$HOME/.dotnet:$PATH"
+
+dotnet workload install android
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+  --install 'platforms;android-36' 'build-tools;36.0.0'
+```
+
+## Проверка
+
+Единственная команда проверки из корня решения:
+
+```bash
+dotnet test --nologo
+```
+
+Она собирает проекты (анализаторы и `TreatWarningsAsErrors=true` через
+сборку) и запускает оба набора тестов xUnit: `Core.Tests` (294 теста) и
+`App.Tests` (349 тестов, Avalonia.Headless.XUnit; дисплей, X11 и Wayland не
+нужны). PowerShell-обвязка не используется; команда одинаково работает на
+Linux и Windows.
+
+## Сборка (publish)
+
+Поставка — self-contained папка x64 для Windows/Linux и универсальный APK для
+Android; без Native AOT, ReadyToRun, trimming и single-file. Ограничения
+заданы явно в `Directory.Build.props`; для Android дополнительно отключены
+`RunAOTCompilation` и `AndroidEnableProfiledAot` (иначе Release-сборка
+Android включает Mono AOT и linker). Все команды выполняются на Linux;
+Windows-цель кросс-публикуется без Windows-хоста и MSVC благодаря
+`EnableWindowsTargeting=true`.
+
+### Linux (x64)
+
+```bash
+dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+  -c Release -f net10.0 -r linux-x64 --self-contained true -o dist/release/linux-x64
+```
+
+Результат — `dist/release/linux-x64/` с исполняемым файлом
+`WorkRestTimeBalancer.Desktop` и библиотеками: около 106 МиБ (архив `tar.gz`
+~46,4 МБ). Запускается без установленного .NET.
+
+Для запуска нужны системные библиотеки (не входят в поставку):
+
+- glibc ≥ 2.27 (максимальная требуемая версия символов в бинарниках;
+  сборка релиза идёт на `ubuntu-22.04` с glibc 2.35);
+- X11: `libX11.so.6`, `libXext.so.6`, `libXi.so.6`, `libXrandr.so.2`,
+  `libXcursor.so.1`, `libICE.so.6`, `libSM.so.6` — или Wayland:
+  `libwayland-client.so.0`, `libwayland-cursor.so.0`,
+  `libwayland-egl.so.1`, `libxkbcommon.so.0`;
+- Skia: `libfontconfig.so.1`, `libfreetype.so.6`, `libexpat.so.1`,
+  `libpng16.so.16`, `libz.so.1`, `libbz2.so.1.0`;
+- базовые: `libstdc++.so.6`, `libgcc_s.so.1`, `libc.so.6`.
+
+На обычных Ubuntu-десктопах это пакеты `libx11-6`, `libxext6`, `libxi6`,
+`libxrandr2`, `libxcursor1`, `libice6`, `libsm6`, `libfontconfig1`,
+`libfreetype6`, `libxkbcommon0`, `libwayland-client0`, `libwayland-cursor0`,
+`libwayland-egl1`. Проверено на Ubuntu 26.04 (GNOME/Wayland); бинарники
+требуют glibc не выше 2.27, поэтому совместимы с Ubuntu 22.04.
+
+### Windows (x64, кросс-публикация с Linux)
+
+```bash
+dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+  -c Release -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained true -o dist/release/win-x64
+```
+
+Результат — `dist/release/win-x64/` с `WorkRestTimeBalancer.Desktop.exe` и
+библиотеками: около 233 МиБ (архив `zip` ~81,4 МБ). Ни Windows-хост, ни
+MSVC не нужны. Целевая ОС — Windows 10 (сборка 10.0.19041) и Windows 11.
+
+### Android
+
+```bash
+dotnet publish src/WorkRestTimeBalancer.Android/WorkRestTimeBalancer.Android.csproj \
+  -c Release -f net10.0-android -o dist/release/android
+```
+
+Результат — `dist/release/android/com.cugap.work_rest_time_balancer.apk` и
+`com.cugap.work_rest_time_balancer-Signed.apk`: универсальный APK для
+`arm64-v8a` и `x86_64`, около 67,5 МБ каждый (каталог ~129 МиБ), без trimming
+и AOT. `applicationId` — `com.cugap.work_rest_time_balancer`; локально без
+ключевого хранилища APK подписан отладочным ключом (`CN=Android Debug`);
+релизная подпись upload-ключом выполняется в CI (ADR-0010).
+
+## Версия
+
+Единственный источник версии — `<Version>` в `Directory.Build.props`: сейчас
+`1.4.0`, при cutover (тикет 06) выставляется `2.0.0`. От этого значения
+автоматически берутся версии .NET-сборок и `ApplicationDisplayVersion`
+Android; менять версию нужно только здесь. Android `versionCode` —
+`ApplicationVersion` (по умолчанию `1`; в релизе — `run_number` workflow
+`Check`).
+
+## CI
+
+`.github/workflows/dotnet-check.yml` — временный workflow для нового кода на
+время миграции:
+
+- имя `Dotnet Check`, не `Check` (`run_number` workflow `Check` закреплён за
+  Android `versionCode`, ADR-0009); `.github/workflows/check.yml` (Flutter) до
+  cutover не изменяется;
+- запуск на `push` и `pull_request` при изменениях `src/**`, `tests/**`,
+  `WorkRestTimeBalancer.slnx`, `Directory.Build.props`,
+  `Directory.Packages.props`, `global.json` и самого workflow;
+- права `contents: read`; артефактов, секретов и релиза нет;
+- job `test` на `ubuntu-latest` и `windows-latest`: checkout, .NET SDK
+  10.0.405, Temurin JDK 21, `dotnet workload install android`, установка
+  `platforms;android-36` и `build-tools;36.0.0` через `sdkmanager`, проверка
+  `JAVA_HOME`/`ANDROID_HOME`/`ANDROID_SDK_ROOT`, затем `dotnet test --nologo`
+  из корня решения;
+- при cutover workflow удаляется, а `Check` переводится на .NET (тикет 06).
