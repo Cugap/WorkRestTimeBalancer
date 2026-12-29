@@ -7,3 +7,7 @@
 
 # Готовые сборки (build.ps1)
 /dist/
+
+# .NET build output
+**/bin/
+**/obj/
