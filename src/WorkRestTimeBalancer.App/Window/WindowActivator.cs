@@ -16,9 +16,9 @@ public sealed class NoopWindowActivator : IWindowActivator
 }
 
 /// <summary>
-/// Порт <c>activateAppWindow</c>: на Windows и Linux поднимает окно через порт
-/// окна, на остальных платформах ничего не делает. Ошибки только логируются и
-/// не срывают ритм.
+/// Порт <c>activateAppWindow</c>: на Windows, Linux и macOS поднимает окно через
+/// порт окна, на остальных платформах ничего не делает. Ошибки только логируются
+/// и не срывают ритм.
 /// </summary>
 public sealed class DesktopWindowActivator : IWindowActivator
 {
@@ -38,7 +38,7 @@ public sealed class DesktopWindowActivator : IWindowActivator
 
     public async Task ActivateAppWindowAsync()
     {
-        if (_platform is not (PlatformKind.Linux or PlatformKind.Windows))
+        if (_platform is not (PlatformKind.Linux or PlatformKind.Windows or PlatformKind.MacOS))
         {
             return;
         }
