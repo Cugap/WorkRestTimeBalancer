@@ -33,6 +33,10 @@ internal static class Program
     {
         var platform = DetectPlatform();
         PlatformContext.Kind = platform;
+        if (platform == PlatformKind.Windows)
+        {
+            WindowsRestNotificationPlatform.InitializeComApartment();
+        }
 
         // Второй экземпляр (в том числе запуск кликом по toast) не создаёт
         // второе окно: передаёт команду первому через именованный канал и выходит 0.

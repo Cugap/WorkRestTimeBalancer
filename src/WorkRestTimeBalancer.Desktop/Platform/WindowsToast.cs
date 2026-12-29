@@ -9,7 +9,7 @@ public static class WindowsNotificationConstants
 {
     public const string Aumid = "Com.Cugap.WorkRestTimeBalancer";
     public const string ShortcutName = "WorkRestTimeBalancer.lnk";
-    public const string Group = "WorkRestTimeBalancer";
+    public const string Group = "WorkRest";
 
     /// <summary>
     /// GUID обработчика нажатия из Flutter-версии. Оставлен для совместимости:

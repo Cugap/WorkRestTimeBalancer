@@ -386,6 +386,21 @@ public sealed class DesktopWindowPort : IDesktopWindowPort, IDisposable
                     RaiseHoldNativeWindows(hwnd);
                 }
 #endif
+                _inTransition = true;
+                try
+                {
+                    if (window.WindowState == WindowState.Minimized)
+                    {
+                        window.WindowState = WindowState.Normal;
+                    }
+
+                    ApplyHoldWindows(window);
+                }
+                finally
+                {
+                    _inTransition = false;
+                }
+
                 return;
             }
 

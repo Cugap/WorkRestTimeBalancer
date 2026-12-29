@@ -108,44 +108,53 @@ public sealed class SingleInstance : IDisposable
 
     private async Task RunServerAsync()
     {
-        while (!_cts.IsCancellationRequested)
+        try
         {
-            try
+            await using var server = new NamedPipeServerStream(
+                _pipeName,
+                PipeDirection.In,
+                1,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
+            while (!_cts.IsCancellationRequested)
             {
-                await using var server = new NamedPipeServerStream(
-                    _pipeName,
-                    PipeDirection.In,
-                    1,
-                    PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous);
                 await server.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
-                using var reader = new StreamReader(server, Encoding.UTF8);
-                var line = await reader.ReadLineAsync().ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(line))
-                {
-                    Deliver(line.Trim());
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (ObjectDisposedException)
-            {
-                break;
-            }
-            catch (Exception error)
-            {
-                _log?.Invoke($"single instance: server error: {error}");
                 try
                 {
-                    await Task.Delay(200, _cts.Token).ConfigureAwait(false);
+                    using var reader = new StreamReader(
+                        server,
+                        Encoding.UTF8,
+                        detectEncodingFromByteOrderMarks: false,
+                        bufferSize: 1024,
+                        leaveOpen: true);
+                    var line = await reader.ReadLineAsync().ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(line))
+                    {
+                        Deliver(line.Trim());
+                    }
                 }
-                catch (OperationCanceledException)
+                finally
                 {
-                    break;
+                    try
+                    {
+                        server.Disconnect();
+                    }
+                    catch
+                    {
+                        // Соединение уже закрыто клиентом.
+                    }
                 }
             }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception error)
+        {
+            _log?.Invoke($"single instance: server error: {error}");
         }
     }
 

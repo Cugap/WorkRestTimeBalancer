@@ -74,6 +74,11 @@ public sealed class DesktopAdaptersTest : IDisposable
         Assert.Equal("rest-990001", id);
         Assert.True(id.Length <= 16);
         Assert.True(WindowsToastRules.ToastId(14392).Length <= 16);
+        Assert.True(WindowsNotificationConstants.Group.Length <= 16);
+        Assert.True(WindowsToastRules.ToastTag(14392).Length <= 16);
+        Assert.Equal("Com.Cugap.WorkRestTimeBalancer", WindowsNotificationConstants.Aumid);
+        Assert.Equal("WorkRestTimeBalancer.lnk", WindowsNotificationConstants.ShortcutName);
+        Assert.Equal("d49b0314-ee7a-4626-bf79-97cdb8a991bb", WindowsNotificationConstants.HandlerGuid);
     }
 
     [Fact]

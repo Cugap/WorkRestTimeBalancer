@@ -366,6 +366,17 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
 #endif
 
     /// <summary>
+    /// Инициализировать COM-апартамент главного потока до создания ярлыка
+    /// (как <c>CoInitializeEx(COINIT_APARTMENTTHREADED)</c> в Flutter-раннере).
+    /// </summary>
+    public static void InitializeComApartment()
+    {
+#if WINDOWS
+        CoInitializeEx(IntPtr.Zero, CoInitApartmentThreaded);
+#endif
+    }
+
+    /// <summary>
     /// Снять запланированные toast'ы и очистить историю приложения при
     /// выходе (как Flutter-раннер: отдельный MTA-поток, ожидание до 2 с).
     /// </summary>
@@ -374,6 +385,7 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
 #if WINDOWS
         var thread = new Thread(() =>
         {
+            var comResult = CoInitializeEx(IntPtr.Zero, CoInitMultithreaded);
             try
             {
                 ToastNotificationManager.History.Clear(Aumid);
@@ -390,6 +402,13 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
             catch (Exception error)
             {
                 log?.Invoke($"rest reminders: cannot clear schedule: {error}");
+            }
+            finally
+            {
+                if (comResult >= 0)
+                {
+                    CoUninitialize();
+                }
             }
         });
         thread.IsBackground = true;
@@ -513,5 +532,14 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
 
     [DllImport("propsys.dll")]
     private static extern int PropVariantClear(ref PropVariant pvar);
+
+    private const uint CoInitApartmentThreaded = 0x2;
+    private const uint CoInitMultithreaded = 0x0;
+
+    [DllImport("ole32.dll")]
+    private static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
+
+    [DllImport("ole32.dll")]
+    private static extern void CoUninitialize();
 #endif
 }
