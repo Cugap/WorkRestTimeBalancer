@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WorkRestTimeBalancer.App.ViewModels"
+             x:Class="WorkRestTimeBalancer.App.Views.ReminderPermissionsSection"
+             x:DataType="vm:ReminderPermissionsViewModel">
+  <StackPanel IsVisible="{Binding HasStatus}" Spacing="4">
+    <TextBlock Text="{Binding ExactAlarmsText}"
+               AutomationProperties.AutomationId="settings-exact-alarms"
+               TextWrapping="Wrap" />
+    <TextBlock Text="Уведомления приложения запрещены в системе"
+               IsVisible="{Binding ShowNotificationsBlocked}"
+               AutomationProperties.AutomationId="settings-notifications-blocked"
+               Foreground="#B3261E"
+               TextWrapping="Wrap" />
+    <TextBlock Text="{Binding FullScreenIntentText}"
+               IsVisible="{Binding ShowFullScreenIntent}"
+               AutomationProperties.AutomationId="settings-full-screen-intent"
+               TextWrapping="Wrap" />
+    <Button IsVisible="{Binding ShowRequestFullScreenIntent}"
+            Command="{Binding RequestFullScreenIntentCommand}"
+            AutomationProperties.AutomationId="settings-request-full-screen-intent"
+            HorizontalAlignment="Left">
+      <TextBlock Text="Разрешить полноэкранные уведомления" />
+    </Button>
+    <Button IsVisible="{Binding ShowRequestExactAlarms}"
+            Command="{Binding RequestExactAlarmsCommand}"
+            AutomationProperties.AutomationId="settings-request-exact-alarms"
+            HorizontalAlignment="Left">
+      <TextBlock Text="Разрешить точные напоминания" />
+    </Button>
+    <TextBlock Text="{Binding BatteryOptimizationText}"
+               IsVisible="{Binding ShowBatteryOptimization}"
+               AutomationProperties.AutomationId="settings-battery-optimization"
+               TextWrapping="Wrap" />
+    <TextBlock Text="На realme, Xiaomi и других прошивках отдельно разрешите автозапуск, фоновую активность и показ уведомлений на экране блокировки."
+               IsVisible="{Binding ShowOemHint}"
+               AutomationProperties.AutomationId="settings-oem-background-hint"
+               TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>
