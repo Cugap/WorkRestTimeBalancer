@@ -90,6 +90,18 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
+    public async Task MacOsStartReconcilesAutostartToDisabledSetting()
+    {
+        _engine = EngineWith(launchAtStartup: false);
+        var autostart = new FakeAutostart(_events);
+        var shell = BuildShell(autostart: autostart);
+
+        await shell.StartAsync();
+
+        Assert.Equal([false], autostart.Calls);
+    }
+
+    [Fact]
     public async Task MacOsRefreshWithTrayRebuildsMenu()
     {
         var tray = new FakeTrayPort(_events);
