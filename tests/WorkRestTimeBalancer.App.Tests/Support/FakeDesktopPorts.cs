@@ -178,42 +178,30 @@ public sealed class FakeTrayMenu : ITrayMenuRefresher
     }
 }
 
+/// <summary>
+/// Фейк десктопных настроек: даёт сырые факты (вид платформы, доступность трея),
+/// а выводимые свойства берёт из настоящего модуля <see cref="PlatformCapabilities"/>.
+/// </summary>
 public sealed class FakeDesktopPreferences : IDesktopPreferences
 {
     public FakeDesktopPreferences(
         bool supported = true,
         bool accepts = true,
-        bool? supportsStrictMode = null,
-        bool? trayAvailable = null,
-        bool trayNeedsStatusNotifierHost = false,
-        bool showsMinimizeToTrayToggle = true,
-        bool trayLivesInMenuBar = false)
+        PlatformKind platform = PlatformKind.Windows,
+        bool trayAvailable = true)
     {
         IsSupported = supported;
         Accepts = accepts;
-        SupportsStrictMode = supportsStrictMode ?? supported;
-        TrayAvailable = trayAvailable ?? supported;
-        TrayNeedsStatusNotifierHost = trayNeedsStatusNotifierHost;
-        ShowsMinimizeToTrayToggle = showsMinimizeToTrayToggle;
-        TrayLivesInMenuBar = trayLivesInMenuBar;
+        Capabilities = new PlatformCapabilities(platform, trayAvailable);
     }
 
     public bool Accepts { get; set; }
 
     public bool IsSupported { get; }
 
-    public bool SupportsStrictMode { get; }
+    public PlatformCapabilities Capabilities { get; }
 
-    public bool StrictModeAvailable =>
-        SupportsStrictMode && (!TrayNeedsStatusNotifierHost || TrayAvailable);
-
-    public bool TrayAvailable { get; }
-
-    public bool TrayNeedsStatusNotifierHost { get; }
-
-    public bool ShowsMinimizeToTrayToggle { get; }
-
-    public bool TrayLivesInMenuBar { get; }
+    public bool TrayAvailable => Capabilities.TrayAvailable;
 
     public bool? CloseToTray { get; private set; }
 

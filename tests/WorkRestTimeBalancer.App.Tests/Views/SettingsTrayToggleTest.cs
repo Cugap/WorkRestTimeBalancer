@@ -34,9 +34,8 @@ public sealed class SettingsTrayToggleTest
     /// <summary>macOS: трей поднимается сразу, строгий режим недоступен.</summary>
     private static FakeDesktopPreferences MacDesktop() =>
         new(
-            supportsStrictMode: false,
-            trayAvailable: true,
-            showsMinimizeToTrayToggle: false);
+            platform: PlatformKind.MacOS,
+            trayAvailable: true);
 
     [AvaloniaFact]
     public async Task MacHidesMinimizeToTrayToggle()
@@ -62,7 +61,7 @@ public sealed class SettingsTrayToggleTest
     public async Task WindowsAndLinuxKeepMinimizeToTrayToggle(bool trayAvailable)
     {
         var desktop = new FakeDesktopPreferences(
-            supportsStrictMode: true,
+            platform: PlatformKind.Windows,
             trayAvailable: trayAvailable);
 
         using var harness = await OpenSettingsAsync(desktop);

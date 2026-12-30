@@ -5,25 +5,11 @@ public interface IDesktopPreferences
 {
     bool IsSupported { get; }
 
-    bool SupportsStrictMode { get; }
-
-    bool StrictModeAvailable { get; }
-
-    bool TrayAvailable { get; }
-
-    bool TrayNeedsStatusNotifierHost { get; }
-
     /// <summary>
-    /// Показывать ли переключатель «Сворачивать в трей»: на macOS жизнь приложения
-    /// держат Dock и значок в строке меню, поэтому переключателя там нет.
+    /// Возможности платформы: экран настроек берёт выводимую доступность,
+    /// согласование настроек и платформенный wording из общего модуля.
     /// </summary>
-    bool ShowsMinimizeToTrayToggle { get; }
-
-    /// <summary>
-    /// Живёт ли значок трея в строке меню: на macOS это так, и тексты настроек
-    /// говорят о строке меню, а не о панели задач Windows.
-    /// </summary>
-    bool TrayLivesInMenuBar { get; }
+    PlatformCapabilities Capabilities { get; }
 
     Task<bool> SetCloseToTrayAsync(bool enabled);
 

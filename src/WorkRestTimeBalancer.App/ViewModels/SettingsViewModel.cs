@@ -95,9 +95,6 @@ public sealed partial class SettingsFieldViewModel : ObservableObject
 /// <summary>Экран настроек: значения из снимка ядра и изменённые обратно в движок.</summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
-    private const string StatusNotifierHostRequirement =
-        "нужен хост StatusNotifierItem (расширение AppIndicator, например в GNOME)";
-
     private readonly WorkDayEngine _engine;
     private readonly IClock _clock;
     private readonly DocumentTransfer _transfer;
@@ -207,92 +204,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public string DesktopNoticeText => string.Join(" ", _desktopNotices);
 
-    public string StrictModeSubtitle
-    {
-        get
-        {
-            if (!StrictModeAvailable)
-            {
-                if (UsesMacTexts)
-                {
-                    return "На macOS строгий режим пока недоступен";
-                }
+    public string StrictModeSubtitle => _desktop?.Capabilities.StrictModeSubtitle ?? string.Empty;
 
-                return UsesLinuxTexts && StrictModeSupported
-                    ? $"Строгий режим недоступен: {StatusNotifierHostRequirement}"
-                    : "Строгий режим на этой платформе пока недоступен";
-            }
+    public string TraySubtitle => _desktop?.Capabilities.TraySubtitle(StrictModeActive) ?? string.Empty;
 
-            return UsesLinuxTexts
-                ? "Через 15 секунд предложенный отдых начнётся сам: окно выйдет на " +
-                  "весь экран и удержит внимание в пределах возможностей " +
-                  "рабочего окружения; на Wayland композитор может не дать " +
-                  "удержать окно поверх других"
-                : "Через 15 секунд предложенный отдых начнётся сам: " +
-                  "приложение выйдет на передний план и удержит внимание " +
-                  "на отдыхе в пределах возможностей системы";
-        }
-    }
-
-    public string TraySubtitle
-    {
-        get
-        {
-            if (!TrayAvailable)
-            {
-                return UsesLinuxTexts
-                    ? $"Трей недоступен: {StatusNotifierHostRequirement}. " +
-                      "Пока его нет, окно закрывается как обычно"
-                    : "Трей недоступен: пока его нет, окно закрывается как обычно";
-            }
-
-            if (StrictModeActive)
-            {
-                return "Строгому режиму нужен запущенный процесс, " +
-                       "поэтому окно сворачивается в трей. Чтобы " +
-                       "изменить, выключите строгий режим";
-            }
-
-            if (UsesLinuxTexts)
-            {
-                return "Выключено: крестик закрывает приложение. " +
-                       "Включено: свёрнутое или закрытое окно прячется в трей, " +
-                       "ритм и напоминания продолжаются, а значок живёт в области " +
-                       "уведомлений";
-            }
-
-            return "Выключено: крестик закрывает приложение. " +
-                   "Включено: свёрнутое или закрытое окно " +
-                   "прячется в трей, ритм и напоминания " +
-                   "продолжаются, а значок живёт в области " +
-                   "уведомлений — если его не видно, откройте " +
-                   "«Показать скрытые значки» на панели задач";
-        }
-    }
-
-    public string LaunchAtStartupSubtitle
-    {
-        get
-        {
-            if (!StrictModeAvailable)
-            {
-                return "Приложение стартует автоматически при входе в систему. " +
-                       "Без автозапуска после перезагрузки оно не запустится, " +
-                       "пока его не откроют вручную";
-            }
-
-            if (UsesLinuxTexts)
-            {
-                return "Приложение стартует автоматически при входе в систему. " +
-                       "Без автозапуска после перезагрузки строгий режим не " +
-                       "работает, пока приложение не запустят вручную";
-            }
-
-            return "Приложение стартует автоматически при входе в Windows. " +
-                   "Без автозапуска после перезагрузки строгий режим не " +
-                   "работает, пока приложение не запустят вручную";
-        }
-    }
+    public string LaunchAtStartupSubtitle => _desktop?.Capabilities.LaunchAtStartupSubtitle ?? string.Empty;
 
     public bool NotificationsEnabled => _notificationsEnabled;
 
@@ -312,7 +228,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Строка «Сворачивать в трей»: на macOS её нет — приложение держат Dock и значок в строке меню.</summary>
     public bool MinimizeToTrayRowVisible =>
-        HasDesktopSettings && (_desktop?.ShowsMinimizeToTrayToggle ?? true);
+        HasDesktopSettings && (_desktop?.Capabilities.ShowsMinimizeToTrayToggle ?? true);
 
     public bool LaunchAtStartupSwitchEnabled => true;
 
@@ -350,26 +266,14 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public string CurrentFormatErrorText => "Проверьте формат значения";
 
-    private bool UsesLinuxTexts =>
-        HasDesktopSettings && (_desktop?.TrayNeedsStatusNotifierHost ?? false);
-
-    private bool UsesMacTexts =>
-        HasDesktopSettings && (_desktop?.TrayLivesInMenuBar ?? false);
-
-    private bool StrictModeSupported =>
-        HasDesktopSettings ? _desktop!.SupportsStrictMode : true;
-
     private bool StrictModeAvailable =>
-        HasDesktopSettings ? _desktop!.StrictModeAvailable : true;
+        HasDesktopSettings ? _desktop!.Capabilities.StrictModeAvailable : true;
 
-    private bool TrayAvailable => _desktop?.TrayAvailable ?? false;
+    private bool TrayAvailable => _desktop?.Capabilities.TrayAvailable ?? false;
 
-    private bool StrictModeActive =>
-        StrictModeAvailable && StrictMode && NotificationsEnabled;
-
-    private string TrayFailureReason => UsesLinuxTexts
-        ? $"Трей недоступен: {StatusNotifierHostRequirement}"
-        : "Система не разрешила свернуть окно в трей";
+    private bool StrictModeActive => HasDesktopSettings
+        ? _desktop!.Capabilities.StrictModeActive(_strictMode, _notificationsEnabled)
+        : _strictMode && _notificationsEnabled;
 
     [RelayCommand]
     private void Back() => _onClose();
@@ -546,40 +450,22 @@ public sealed partial class SettingsViewModel : ObservableObject
             case WorkDayCommandAccepted:
                 var settings = CurrentSettings();
                 var notices = new List<string>();
-                if (!StrictModeAvailable && settings.StrictMode)
+                if (HasDesktopSettings)
                 {
-                    settings = settings with { StrictMode = false };
-                    notices.Add(UsesMacTexts
-                        ? "На macOS строгий режим пока недоступен, " +
-                          "поэтому он выключен после импорта"
-                        : UsesLinuxTexts
-                            ? $"Строгий режим на Linux недоступен: " +
-                              $"{StatusNotifierHostRequirement}, поэтому он " +
-                              "выключен после импорта"
-                            : "Строгий режим на этой платформе пока недоступен, " +
-                              "поэтому он выключен после импорта");
-                }
-
-                if (HasDesktopSettings && !TrayAvailable && settings.MinimizeToTray)
-                {
-                    settings = settings with { MinimizeToTray = false };
-                    notices.Add(UsesLinuxTexts
-                        ? $"Трей недоступен: {StatusNotifierHostRequirement}, " +
-                          "поэтому сворачивание в трей выключено после импорта"
-                        : "Трей недоступен, поэтому сворачивание в трей выключено " +
-                          "после импорта");
-                }
-
-                if (notices.Count > 0)
-                {
-                    var updated = UpdateSettings(now, settings);
-                    if (updated is not null)
+                    var reconciliation = _desktop!.Capabilities.Reconcile(settings);
+                    settings = reconciliation.Settings;
+                    notices.AddRange(reconciliation.Warnings);
+                    if (notices.Count > 0)
                     {
-                        settings = updated;
-                    }
-                    else
-                    {
-                        notices.Clear();
+                        var updated = UpdateSettings(now, settings);
+                        if (updated is not null)
+                        {
+                            settings = updated;
+                        }
+                        else
+                        {
+                            notices.Clear();
+                        }
                     }
                 }
 
@@ -588,8 +474,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 {
                     traySatisfied = await EnsureTrayForStrictModeAsync(
                         settings,
-                        failureText: $"{TrayFailureReason}, поэтому строгий режим выключен " +
-                                     "после импорта").ConfigureAwait(true);
+                        failureSuffix: ", поэтому строгий режим выключен после импорта").ConfigureAwait(true);
                     if (traySatisfied && !settings.MinimizeToTray)
                     {
                         settings = UpdateSettings(now, settings with { MinimizeToTray = true })
@@ -644,8 +529,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var trayReady = await EnsureTrayForStrictModeAsync(
                 current with { NotificationsEnabled = true },
-                failureText: $"{TrayFailureReason}, поэтому напоминания не включены и " +
-                             "строгий режим не действует").ConfigureAwait(true);
+                failureSuffix: ", поэтому напоминания не включены и " +
+                               "строгий режим не действует").ConfigureAwait(true);
             if (!trayReady)
             {
                 return;
@@ -713,7 +598,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var needTray = HasDesktopSettings;
         var trayReady = await EnsureTrayForStrictModeAsync(
             CurrentSettings() with { StrictMode = true, NotificationsEnabled = true },
-            failureText: $"{TrayFailureReason}, поэтому строгий режим не включён").ConfigureAwait(true);
+            failureSuffix: ", поэтому строгий режим не включён").ConfigureAwait(true);
         if (!trayReady)
         {
             return;
@@ -839,7 +724,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private async Task<bool> EnsureTrayForStrictModeAsync(
         RhythmSettings settings,
-        string failureText)
+        string failureSuffix)
     {
         if (!settings.StrictModeActive || !StrictModeAvailable)
         {
@@ -855,7 +740,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var applied = await desktop.SetCloseToTrayAsync(true).ConfigureAwait(true);
         if (!applied)
         {
-            _desktopError = failureText;
+            _desktopError = $"{desktop.Capabilities.TrayFailureReason}{failureSuffix}";
             _desktopNotices = new List<string>();
             NotifyAll();
             return false;
