@@ -7,7 +7,7 @@ using Xunit;
 
 namespace WorkRestTimeBalancer.App.Tests.Logic;
 
-public sealed class DesktopShellMacOsTest
+public sealed class DesktopShellMacTest
 {
     private readonly FakeClock _clock = new(new DateTime(2026, 3, 4, 9, 0, 0));
     private WorkDayEngine _engine = new();
@@ -15,7 +15,7 @@ public sealed class DesktopShellMacOsTest
     private readonly FakeDesktopWindowPort _window;
     private readonly List<string> _logs = new();
 
-    public DesktopShellMacOsTest()
+    public DesktopShellMacTest()
     {
         _window = new FakeDesktopWindowPort(_events);
     }
@@ -50,7 +50,7 @@ public sealed class DesktopShellMacOsTest
         });
 
     [Fact]
-    public void MacOsIsSupportedWithoutStrictModeAndTrayHost()
+    public void MacIsSupportedWithoutStrictModeAndTrayHost()
     {
         var macos = BuildShell();
 
@@ -61,7 +61,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStartSkipsProbeAndStartsTrayWithPng()
+    public async Task MacStartSkipsProbeAndStartsTrayWithPng()
     {
         _engine = EngineWith(minimizeToTray: true, launchAtStartup: true);
         var autostart = new FakeAutostart(_events);
@@ -91,7 +91,21 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStartReconcilesAutostartToDisabledSetting()
+    public async Task MacStartForcesCloseToTrayEvenWhenSettingIsOff()
+    {
+        _engine = EngineWith(minimizeToTray: false);
+        var shell = BuildShell(tray: new FakeTrayPort(_events));
+
+        await shell.StartAsync();
+
+        Assert.True(shell.CloseToTray);
+        Assert.Contains(
+            _window.Calls,
+            call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
+    }
+
+    [Fact]
+    public async Task MacStartReconcilesAutostartToDisabledSetting()
     {
         _engine = EngineWith(launchAtStartup: false);
         var autostart = new FakeAutostart(_events);
@@ -103,7 +117,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsRefreshWithTrayRebuildsMenu()
+    public async Task MacRefreshWithTrayRebuildsMenu()
     {
         var tray = new FakeTrayPort(_events);
         var shell = BuildShell(tray: tray);
@@ -116,7 +130,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsTrayInitErrorMakesTrayUnavailableAndDisablesCloseInterception()
+    public async Task MacTrayInitErrorMakesTrayUnavailableAndDisablesCloseInterception()
     {
         _engine = EngineWith(minimizeToTray: true, launchAtStartup: true);
         var autostart = new FakeAutostart(_events);
@@ -137,7 +151,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsSetCloseToTrayWithAvailableTrayTogglesInterception()
+    public async Task MacSetCloseToTrayIgnoresDisableBecauseCloseAlwaysHidesWindow()
     {
         var shell = BuildShell();
         await shell.StartAsync();
@@ -148,13 +162,15 @@ public sealed class DesktopShellMacOsTest
         Assert.Equal("setCloseToTray", _window.Calls.Single().Method);
         Assert.Equal(true, _window.Calls.Single().Argument);
 
+        // «По умолчанию» в настройках сбрасывает MinimizeToTray в false и дёргает
+        // SetCloseToTrayAsync(false): на macOS это не должно выключать перехват.
         Assert.True(await shell.SetCloseToTrayAsync(false));
-        Assert.False(shell.CloseToTray);
-        Assert.Equal(false, _window.Calls[^1].Argument);
+        Assert.True(shell.CloseToTray);
+        Assert.All(_window.Calls, call => Assert.Equal(true, call.Argument));
     }
 
     [Fact]
-    public async Task MacOsStoredStrictDisabledAtStartAndSavesSession()
+    public async Task MacStoredStrictDisabledAtStartAndSavesSession()
     {
         var store = new FakeDocumentStore(
             new PersistedDocument(
@@ -196,7 +212,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsStoredStrictAloneDoesNotEnableCloseInterception()
+    public async Task MacStoredStrictAloneDisabledAtStartWhileCloseToTrayStaysForced()
     {
         _engine = EngineWith(strictMode: true, minimizeToTray: false);
         var saves = 0;
@@ -210,15 +226,16 @@ public sealed class DesktopShellMacOsTest
         var saved = _engine.Snapshot(_clock.Now()).Settings;
         Assert.False(saved.StrictMode);
         Assert.False(saved.StrictModeActive);
-        Assert.False(shell.CloseToTray);
+        Assert.False(saved.MinimizeToTray);
+        Assert.True(shell.CloseToTray);
         Assert.Equal(1, saves);
-        Assert.DoesNotContain(
+        Assert.Contains(
             _window.Calls,
             call => call.Method == "setCloseToTray" && Equals(call.Argument, true));
     }
 
     [Fact]
-    public async Task MacOsStartWithoutUnavailableSettingsDoesNotSave()
+    public async Task MacStartWithoutUnavailableSettingsDoesNotSave()
     {
         _engine = EngineWith(minimizeToTray: true, launchAtStartup: true);
         var saves = 0;
@@ -234,7 +251,7 @@ public sealed class DesktopShellMacOsTest
     }
 
     [Fact]
-    public async Task MacOsDisposeRemovesListenerAndDestroysTray()
+    public async Task MacDisposeRemovesListenerAndDestroysTray()
     {
         var tray = new FakeTrayPort(_events);
         var shell = BuildShell(tray: tray);

@@ -83,7 +83,7 @@ public sealed class SettingsScreenTest
             accepts: accepts);
 
     /// <summary>macOS: трей поднимается сразу, строгий режим недоступен, значок — в строке меню.</summary>
-    private static FakeDesktopPreferences MacOsDesktop() =>
+    private static FakeDesktopPreferences MacDesktop() =>
         new(
             supportsStrictMode: false,
             trayAvailable: true,
@@ -91,9 +91,9 @@ public sealed class SettingsScreenTest
             showsMinimizeToTrayToggle: false);
 
     [AvaloniaFact]
-    public async Task MacOsStrictModeInactiveAndExplained()
+    public async Task MacStrictModeInactiveAndExplained()
     {
-        var desktop = MacOsDesktop();
+        var desktop = MacDesktop();
         using var h = await PumpAppAsync(desktopPreferences: desktop);
         await OpenSettingsAsync();
 
@@ -111,13 +111,13 @@ public sealed class SettingsScreenTest
     }
 
     [AvaloniaFact]
-    public async Task MacOsImportStrictDisablesAndExplains()
+    public async Task MacImportStrictDisablesAndExplains()
     {
         var imported = new PersistedDocument(
             settings: RhythmSettings.Defaults with { StrictMode = true },
             journal: Array.Empty<WorkDayEvent>());
         var gateway = new FakeFileGateway(picked: imported.ToJsonString());
-        var desktop = MacOsDesktop();
+        var desktop = MacDesktop();
         using var h = await PumpAppAsync(fileGateway: gateway, desktopPreferences: desktop);
         await OpenSettingsAsync();
 
@@ -141,19 +141,14 @@ public sealed class SettingsScreenTest
     }
 
     [AvaloniaFact]
-    public async Task MacOsTrayAndAutostartTextsWithoutWindowsPhrases()
+    public async Task MacAutostartTextsWithoutWindowsPhrases()
     {
-        var desktop = MacOsDesktop();
+        var desktop = MacDesktop();
         using var h = await PumpAppAsync(desktopPreferences: desktop);
         await OpenSettingsAsync();
 
-        // Строка трея на macOS скрыта (тикет 02), но подпись не должна
-        // упоминать панель задач — значок живёт в строке меню.
-        var vm = _shell.Settings!;
-        Assert.DoesNotContain("панели задач", vm.TraySubtitle);
-        Assert.DoesNotContain("Показать скрытые значки", vm.TraySubtitle);
-        Assert.Contains("строке меню", vm.TraySubtitle);
-
+        // Строка «Сворачивать в трей» на macOS скрыта (тикет 02), поэтому
+        // из десктопных текстов проверяем только автозапуск — без Windows-формы.
         Assert.True(h.HasTextContaining("при входе в систему"));
         Assert.False(h.HasTextContaining("при входе в Windows"));
 

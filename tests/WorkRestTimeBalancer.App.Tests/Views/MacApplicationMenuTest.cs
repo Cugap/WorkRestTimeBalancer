@@ -12,13 +12,13 @@ namespace WorkRestTimeBalancer.App.Tests.Views;
 /// Нативное меню приложения: строится только на macOS, «Выход» идёт тем же
 /// путём, что «Выход» в трее, меню «Правка» даёт Cut/Copy/Paste/Select All.
 /// </summary>
-public sealed class MacOsApplicationMenuTest : IDisposable
+public sealed class MacApplicationMenuTest : IDisposable
 {
     public void Dispose() => NativeMenu.SetMenu(Application.Current!, null);
 
     private static NativeMenu? Install(PlatformKind platform, Action onQuit)
     {
-        MacOsApplicationMenu.Install(platform, onQuit);
+        MacApplicationMenu.Install(platform, onQuit);
         return NativeMenu.GetMenu(Application.Current!);
     }
 
@@ -58,7 +58,7 @@ public sealed class MacOsApplicationMenuTest : IDisposable
     }
 
     [AvaloniaFact]
-    public void MacOsGetsAppAndEditMenus()
+    public void MacGetsAppAndEditMenus()
     {
         var menu = Install(PlatformKind.MacOS, () => { });
 
@@ -123,7 +123,7 @@ public sealed class MacOsApplicationMenuTest : IDisposable
     public void EditCommandsActOnTheFocusedTextBox()
     {
         var box = new TextBox { Text = "привет мир" };
-        var menu = MacOsApplicationMenu.Build(() => { }, focused: () => box);
+        var menu = MacApplicationMenu.Build(() => { }, focused: () => box);
 
         Press(Item(menu, "Выделить всё"));
 
@@ -134,7 +134,7 @@ public sealed class MacOsApplicationMenuTest : IDisposable
     [AvaloniaFact]
     public void EditCommandsDoNothingWithoutAFocusedTextBox()
     {
-        var menu = MacOsApplicationMenu.Build(() => { }, focused: () => null);
+        var menu = MacApplicationMenu.Build(() => { }, focused: () => null);
 
         foreach (var header in new[] { "Вырезать", "Копировать", "Вставить", "Выделить всё" })
         {

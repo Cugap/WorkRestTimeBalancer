@@ -50,7 +50,7 @@ public sealed class WindowActivationTest
     }
 
     [Fact]
-    public async Task OnMacOsActivatesThroughShowWindow()
+    public async Task OnMacActivatesThroughShowWindow()
     {
         var port = new FakeDesktopWindowPort();
         var activator = new DesktopWindowActivator(PlatformKind.MacOS, port);

@@ -132,13 +132,22 @@ public sealed class DesktopShell :
         }
 
         // Windows и macOS: трей поднимается сразу, без D-Bus-пробы.
-        await StartWindowsAsync(settings).ConfigureAwait(false);
+        await StartTrayFirstAsync(settings).ConfigureAwait(false);
     }
 
-    private async Task StartWindowsAsync(RhythmSettings settings)
+    /// <summary>
+    /// Путь Windows и macOS: трей поднимается сразу, без D-Bus-пробы, и перехват
+    /// закрытия применяется до показа трея.
+    /// </summary>
+    private async Task StartTrayFirstAsync(RhythmSettings settings)
     {
         _trayUnavailable = false;
-        _closeToTray = settings.MinimizeToTray || settings.StrictModeActive;
+        // macOS: закрытие окна всегда прячет его (нативная модель Dock), поэтому
+        // перехват закрытия включён всегда, независимо от настройки MinimizeToTray:
+        // иначе крестик отменяет напоминания, а приложение живёт в Dock.
+        _closeToTray = TargetPlatform == PlatformKind.MacOS
+            || settings.MinimizeToTray
+            || settings.StrictModeActive;
         await InvokeWindowAsync(() => _window.SetCloseToTrayAsync(_closeToTray)).ConfigureAwait(false);
         await SyncAutostartAsync(settings).ConfigureAwait(false);
 
@@ -335,6 +344,13 @@ public sealed class DesktopShell :
         {
             _closeToTray = enabled;
             return false;
+        }
+
+        // macOS: закрытие окна всегда прячет его (нативная модель Dock),
+        // поэтому запросы выключить перехват (сброс «По умолчанию») не действуют.
+        if (TargetPlatform == PlatformKind.MacOS)
+        {
+            enabled = true;
         }
 
         if (enabled && !TrayAvailable)

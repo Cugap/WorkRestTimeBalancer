@@ -242,7 +242,7 @@ internal static class Program
 
         // Нативное меню приложения только на macOS: «Выход» (Cmd+Q) идёт тем же
         // путём, что «Выход» в трее.
-        MacOsApplicationMenu.Install(
+        MacApplicationMenu.Install(
             services.Platform,
             () => services.Desktop.OnExitRequested?.Invoke());
 
