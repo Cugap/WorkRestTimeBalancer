@@ -162,19 +162,7 @@ public sealed partial class WorkDayViewModel : ObservableObject, IDisposable
     public void Dispatch(WorkDayCommand command)
     {
         var now = _clock.Now();
-        var result = command switch
-        {
-            WorkDayCommand.Start => _engine.StartWorkDay(now),
-            WorkDayCommand.Pause => _engine.Pause(now),
-            WorkDayCommand.Resume => _engine.Resume(now),
-            WorkDayCommand.Finish => _engine.FinishWorkDay(now),
-            WorkDayCommand.StartRest => _engine.StartRest(now),
-            WorkDayCommand.FinishRest => _engine.FinishRest(now),
-            WorkDayCommand.SkipRest => _engine.SkipRest(now),
-            WorkDayCommand.PostponeRest => _engine.PostponeRest(now),
-            WorkDayCommand.StartMeal => _engine.StartMeal(now),
-            _ => throw new ArgumentOutOfRangeException(nameof(command)),
-        };
+        var result = _engine.Execute(command, now);
 
         var snapshot = _engine.Snapshot(now);
         RejectionReason = result is WorkDayCommandRejected rejected ? rejected.Reason : null;

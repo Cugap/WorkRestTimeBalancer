@@ -327,6 +327,26 @@ public sealed class WorkDayEngine
         return null;
     }
 
+    /// <summary>
+    /// Принять команду из снимка: <see cref="WorkDaySnapshot.AvailableCommands"/>
+    /// сообщает, какие значения допустимы в текущей фазе. Каждая ветка идёт
+    /// через <see cref="Commanded"/>, поэтому синхронизация часов и пуш плана
+    /// напоминаний идентичны прямому вызову соответствующего метода.
+    /// </summary>
+    public WorkDayCommandResult Execute(WorkDayCommand command, DateTime now) => command switch
+    {
+        WorkDayCommand.Start => Commanded(now, StartWorkDayAt),
+        WorkDayCommand.Pause => Commanded(now, PauseAt),
+        WorkDayCommand.Resume => Commanded(now, ResumeAt),
+        WorkDayCommand.Finish => Commanded(now, FinishWorkDayAt),
+        WorkDayCommand.StartRest => Commanded(now, StartRestAt),
+        WorkDayCommand.FinishRest => Commanded(now, FinishRestAt),
+        WorkDayCommand.SkipRest => Commanded(now, SkipRestAt),
+        WorkDayCommand.PostponeRest => Commanded(now, PostponeRestAt),
+        WorkDayCommand.StartMeal => Commanded(now, StartMealAt),
+        _ => throw new ArgumentOutOfRangeException(nameof(command)),
+    };
+
     /// <summary>Начать рабочий день.</summary>
     public WorkDayCommandResult StartWorkDay(DateTime now) =>
         Commanded(now, StartWorkDayAt);
