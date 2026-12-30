@@ -61,18 +61,27 @@ internal static class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<AppApplication>()
-            .UsePlatformDetect()
-            .UseWaylandWithFallback()
-            .WithInterFont()
-            .LogToTrace();
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        var builder = AppBuilder.Configure<AppApplication>().UsePlatformDetect();
+        if (OperatingSystem.IsLinux())
+        {
+            builder = builder.UseWaylandWithFallback();
+        }
+
+        return builder.WithInterFont().LogToTrace();
+    }
 
     private static PlatformKind DetectPlatform()
     {
         if (OperatingSystem.IsWindows())
         {
             return PlatformKind.Windows;
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            return PlatformKind.MacOS;
         }
 
         return OperatingSystem.IsLinux() ? PlatformKind.Linux : PlatformKind.Other;
@@ -106,6 +115,10 @@ internal static class Program
             PlatformKind.Windows => new WindowsRestNotificationPlatform(
                 log: diagnostics.Record,
                 launchArgs: args),
+            PlatformKind.MacOS => new MacRestNotificationPlatform(
+                plugin: new MacOsascriptNotificationPlugin(log: diagnostics.Record),
+                timerFactory: timers,
+                log: diagnostics.Record),
             _ => new UnavailableRestNotificationPlatform(),
         };
         var notifications = new RestNotifications(
@@ -128,8 +141,10 @@ internal static class Program
         {
             PlatformKind.Linux => new XdgAutostart(log: diagnostics.Record),
             PlatformKind.Windows => WindowsRegistryAutostart.Create(diagnostics.Record),
+            PlatformKind.MacOS => new MacLoginItemAutostart(log: diagnostics.Record),
             _ => AutostartFactory.DefaultAutostart(platform),
         };
+        // macOS не проверяет D-Bus-хост трея (как Windows): трей поднимается сразу.
         ITrayHostProbe trayHostProbe = platform == PlatformKind.Linux
             ? new TrayHostProbe(log: diagnostics.Record)
             : new UnavailableTrayHostProbe();
@@ -205,6 +220,13 @@ internal static class Program
             clipboard: services.Clipboard,
             log: services.Diagnostics.Record);
 
+        // На macOS закрытие окна крестиком не завершает приложение: его держат
+        // Dock и значок в строке меню, выход — Cmd+Q или «Выход» в трее.
+        if (services.Platform == PlatformKind.MacOS)
+        {
+            lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        }
+
         var window = new MainWindow(shell);
         topLevelRef = window;
         lifetime.MainWindow = window;
@@ -217,6 +239,13 @@ internal static class Program
         services.WindowPort.OnNormalClose = () => OnNormalClose(services);
 
         services.Desktop.OnExitRequested = () => _ = ExitAsync(services, shell, lifetime);
+
+        // Нативное меню приложения только на macOS: «Выход» (Cmd+Q) идёт тем же
+        // путём, что «Выход» в трее.
+        MacApplicationMenu.Install(
+            services.Platform,
+            () => services.Desktop.OnExitRequested?.Invoke());
+
         if (services.Platform == PlatformKind.Windows)
         {
             lifetime.Exit += (_, _) =>

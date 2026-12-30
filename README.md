@@ -1,17 +1,17 @@
 # WorkRestTimeBalancer
 
-Приложение для баланса работы и отдыха в течение рабочего дня для Android, Windows и Linux.
+Приложение для баланса работы и отдыха в течение рабочего дня для Android, Windows, Linux и macOS.
 
-Версия 2.0.0 — перенос Flutter-версии 1.4.0 на Avalonia UI + C#/.NET 10: экраны, тексты и поведение перенесены 1:1. Редизайн UI и перепроектирование ядра остаются отдельными будущими этапами и в эту версию не входят.
+Версия 2.0.0 — перенос Flutter-версии 1.4.0 на Avalonia UI + C#/.NET 10: экраны, тексты и поведение перенесены 1:1. Редизайн UI и перепроектирование ядра остаются отдельными будущими этапами и в эту версию не входят. Версия 2.1.0 добавляет macOS четвёртой целевой платформой ([ADR-0016](./docs/adr/0016-macos-kak-celevaya-platforma.md)).
 
 ## Структура
 
 - `src/WorkRestTimeBalancer.Core` — чистое C#-ядро без Avalonia: рабочий день, правила ритма, ротация упражнений, формат документа `formatVersion: 1` и экспорт/импорт.
 - `src/WorkRestTimeBalancer.App` — общий Avalonia UI, ViewModels, порты и логика оболочки: экраны, тексты, уведомления, строгий режим, диагностика. Без платформенного кода.
-- `src/WorkRestTimeBalancer.Desktop` — голова Windows и Linux: трей, системные уведомления, автозапуск, single instance, файловые диалоги, удержание окна, JSON-хранилище в каталоге данных приложения.
+- `src/WorkRestTimeBalancer.Desktop` — голова Windows, Linux и macOS: трей, системные уведомления, автозапуск, single instance, файловые диалоги, удержание окна, JSON-хранилище в каталоге данных приложения.
 - `src/WorkRestTimeBalancer.Android` — голова Android: Activity, каналы и уведомления, точные будильники, foreground-сервис строгого режима, приёмники загрузки и будильников, пробуждение экрана.
 - `tests/WorkRestTimeBalancer.Core.Tests` — 294 теста ядра (xUnit), контракт паритета с Dart-ядром 1.4.0.
-- `tests/WorkRestTimeBalancer.App.Tests` — 349 тестов оболочки и экранов (xUnit + Avalonia.Headless.XUnit; дисплей, X11 и Wayland не нужны).
+- `tests/WorkRestTimeBalancer.App.Tests` — 408 тестов оболочки и экранов (xUnit + Avalonia.Headless.XUnit; дисплей, X11 и Wayland не нужны).
 - `WorkRestTimeBalancer.slnx` — решение, включающее все проекты `src/` и `tests/`.
 - `Directory.Build.props` — общие свойства сборки: `net10.0` по умолчанию, `Nullable`, `ImplicitUsings`, `LangVersion`, `TreatWarningsAsErrors=true`, единое место версии `<Version>` и явные `PublishAot`, `PublishReadyToRun`, `PublishTrimmed`, `PublishSingleFile` = `false`.
 - `Directory.Packages.props` — централизованные версии NuGet-пакетов (Avalonia 12.2.2, CommunityToolkit.Mvvm 8.4.2, xUnit, `Tmds.DBus.Protocol` и др.).
@@ -30,8 +30,9 @@
 | Android workload | `android`, Microsoft.Android.Sdk 36.1.135: `dotnet workload install android` |
 | JDK | OpenJDK 21 (Microsoft OpenJDK 21.0.13.1); поддерживаются 17–21, JDK 25 падает с `XA0030`; задайте `JAVA_HOME` |
 | Android SDK | cmdline-tools, платформа `android-36`, `build-tools;36.0.0`; задайте `ANDROID_HOME` и `ANDROID_SDK_ROOT` |
-| Desktop-сборка | MSVC, GTK, CMake и ninja **не нужны**: Windows-цель (`win-x64`) кросс-публикуется с Linux, Linux-цель собирается там же |
+| Desktop-сборка | MSVC, GTK, CMake и ninja **не нужны**: Windows-цель (`win-x64`) и macOS-цели (`osx-arm64`, `osx-x64`) кросс-публикуются с Linux, Linux-цель собирается там же |
 | Linux-запуск | x86_64, glibc ≥ 2.27; системные библиотеки X11/Wayland и Skia (см. [«Сборка → Linux»](#linux-x64)) |
+| macOS-запуск | Apple Silicon (`arm64`) или Intel (`x64`); бандл unsigned — Gatekeeper требует ручного снятия карантина (см. [«Установка → macOS»](#macos)) |
 
 Android-тулчейн нужен и для `dotnet test`: решение включает Android-голову, и `dotnet restore`/`dotnet build` решения используют Android workload. Подробный пример локального окружения и установка компонентов Android SDK — в [`docs/build.md`](./docs/build.md#требования-к-окружению):
 
@@ -65,16 +66,18 @@ dotnet test tests/WorkRestTimeBalancer.App.Tests/WorkRestTimeBalancer.App.Tests.
 
 ## Сборка
 
-Собираются три платформы: Android, Windows и Linux; iOS выведен из MVP
+Собираются четыре платформы: Android, Windows, Linux и macOS; iOS выведен из MVP
 ([ADR-0006](./docs/adr/0006-bez-ios-v-mvp.md)), Linux добавлен третьей целевой платформой
-([ADR-0012](./docs/adr/0012-linux-kak-celevaya-platforma.md)). Все три Сборки собираются на
+([ADR-0012](./docs/adr/0012-linux-kak-celevaya-platforma.md)), macOS — четвёртой
+([ADR-0016](./docs/adr/0016-macos-kak-celevaya-platforma.md)). Все четыре Сборки собираются на
 Linux-хосте; Windows-цель кросс-публикуется с Linux без Windows-хоста и MSVC благодаря
-`EnableWindowsTargeting=true`. Поставка — self-contained папка x64 для Windows и Linux и
-универсальный APK для Android, без Native AOT, ReadyToRun, trimming и single-file (значения явно
-зафиксированы в `Directory.Build.props`; у Android дополнительно отключены `RunAOTCompilation` и
-`AndroidEnableProfiledAot`).
+`EnableWindowsTargeting=true`, macOS-цели — кросс-публикацией `-r osx-arm64`/`osx-x64` без
+macOS-раннера и без `net10.0-macos` (Path B из ADR-0016). Поставка — self-contained папка x64 для
+Windows и Linux, `.app`-бандл для macOS и универсальный APK для Android, без Native AOT,
+ReadyToRun, trimming и single-file (значения явно зафиксированы в `Directory.Build.props`; у
+Android дополнительно отключены `RunAOTCompilation` и `AndroidEnableProfiledAot`).
 
-Версия приложения — единственное поле `<Version>` в `Directory.Build.props`; сейчас это `2.0.0`.
+Версия приложения — единственное поле `<Version>` в `Directory.Build.props`; сейчас это `2.1.0`.
 Менять версию нужно только там. Android `versionName` берётся из `<Version>`, `versionCode` в
 Релизе — из `github.run_number` (см. [«Релизы»](#релизы)).
 
@@ -117,6 +120,28 @@ dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csp
 10.0.19041) и Windows 11; `.exe` и соседние DLL и файлы рантайма копируются только папкой
 целиком.
 
+### macOS (arm64 и x64, кросс-публикация с Linux)
+
+```bash
+dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+  -c Release -f net10.0 -r osx-arm64 --self-contained true -o dist/release/osx-arm64
+
+build/macos/build_app_bundle.sh \
+  --publish-dir dist/release/osx-arm64 \
+  --output-dir dist/release \
+  --version 2.1.0 \
+  --build-number 42 \
+  --rid osx-arm64
+```
+
+Результат — `dist/release/work_rest_time_balancer-<version>-build.<n>-macos-arm64.zip`, в корне
+архива — `WorkRestTimeBalancer.app` (вся self-contained публикация в `Contents/MacOS`, бит
+исполняемости сохранён). Для Intel — те же команды с `-r osx-x64` и `--rid osx-x64` (архив
+`…-macos-x64.zip`). Ни macOS-раннера, ни Xcode не нужны: Avalonia.Native и Skia приходят из
+runtime-паков по RID (Path B из [ADR-0016](./docs/adr/0016-macos-kak-celevaya-platforma.md)).
+Бандл unsigned — как Windows без Authenticode. Подробности — в
+[`build/macos/README.md`](./build/macos/README.md).
+
 ### Android
 
 ```bash
@@ -138,7 +163,7 @@ upload-ключа APK подписывается отладочным ключо
 
 **Релиз** — это [Сборка](#сборка), опубликованная в
 [GitHub Releases](https://github.com/Cugap/WorkRestTimeBalancer/releases): тег,
-автоматические заметки и файлы для Android, Windows и Linux. Публикует Релизы workflow
+автоматические заметки и файлы для Android, Windows, Linux и macOS. Публикует Релизы workflow
 [`.github/workflows/check.yml`](./.github/workflows/check.yml) с именем `Check`; папка `dist/` —
 это ещё не Релиз. Термины «Релиз» и «Сборка» различаются в [GLOSSARY.md](./GLOSSARY.md).
 
@@ -154,18 +179,19 @@ upload-ключа APK подписывается отладочным ключо
   изменения workflow и CI проверяются на PR (`pull_request` дополнительно включает `.github/**`)
   или вручную через `workflow_dispatch` (см. ниже).
 - После зелёного `check` запрашивается одно подтверждение на гейте `approve`
-  (`environment: release`): оно нужно до подписи Android-APK и до публикации. Сборки трёх
+  (`environment: release`): оно нужно до подписи Android-APK и до публикации. Сборки четырёх
   платформ идут параллельными job'ами на Linux-раннерах: `build-android` (`ubuntu-latest`),
-  `build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`
-  ради glibc 2.35). `build-windows` и `build-linux` стартуют сразу после `check`, а
+  `build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`), `build-linux` (`ubuntu-22.04`
+  ради glibc 2.35) и `build-macos` (`ubuntu-latest`, кросс-публикация `osx-arm64` и `osx-x64`).
+  `build-windows`, `build-linux` и `build-macos` стартуют сразу после `check`, а
   `build-android` ждёт подтверждения, потому что подписывает APK upload-ключом. Job `release`
-  (`ubuntu-latest`) только скачивает готовые файлы трёх Сборок, считает `SHA256SUMS.txt` и
+  (`ubuntu-latest`) только скачивает готовые файлы четырёх Сборок, считает `SHA256SUMS.txt` и
   публикует Релиз. `windows-latest` используется только для smoke-проверки `dotnet test` без
   Сборок. Красный `check` Релиз не выпускает. Подробнее о схеме — в
-  [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md).
+  [ADR-0014](./docs/adr/0014-parallelnaya-sborka-v-ci.md) и [ADR-0016](./docs/adr/0016-macos-kak-celevaya-platforma.md).
 
 Вручную — Actions → Check → Run workflow на ветке `main` (`workflow_dispatch`). Проверка,
-подтверждение и сборка трёх платформ проходят заново, а Релиз получает новый номер сборки.
+подтверждение и сборка четырёх платформ проходят заново, а Релиз получает новый номер сборки.
 Ручной запуск нужен, если автоматический не сработал, для перевыпуска или для проверки
 изменений в самом workflow; на другой ветке `workflow_dispatch` выполняет только проверки
 (`dotnet test` на Linux и smoke на `windows-latest`).
@@ -202,25 +228,30 @@ workflow: после переименования нумерация начнё�
 ### Файлы в Релизе
 
 Скачивать файлы — со страницы последнего Релиза: GitHub → Releases → Latest → Assets. В Релизе
-ровно четыре файла:
+ровно шесть файлов:
 
 | Файл | Что внутри |
 | --- | --- |
 | `work_rest_time_balancer-<version>-build.<run_number>-android.apk` | Универсальный APK для всех ABI (`armeabi-v7a`, `arm64-v8a`, `x86_64`), подписанный upload-ключом |
 | `work_rest_time_balancer-<version>-build.<run_number>-windows-x64.zip` | Папка `work_rest_time_balancer/` целиком: `work_rest_time_balancer.exe`, DLL и файлы рантайма |
 | `work_rest_time_balancer-<version>-build.<run_number>-linux-x64.tar.gz` | Папка `work_rest_time_balancer/` целиком: исполняемый файл `work_rest_time_balancer` и библиотеки; бит исполняемости сохранён |
-| `SHA256SUMS.txt` | SHA-256 всех трёх архивов: `<hash>  <filename>` (нижний регистр, два пробела), порядок — APK, Windows-zip, Linux-архив |
+| `work_rest_time_balancer-<version>-build.<run_number>-macos-arm64.zip` | Папка `WorkRestTimeBalancer.app` целиком для Apple Silicon; бит исполняемости бинарника сохранён |
+| `work_rest_time_balancer-<version>-build.<run_number>-macos-x64.zip` | Папка `WorkRestTimeBalancer.app` целиком для Intel; бит исполняемости бинарника сохранён |
+| `SHA256SUMS.txt` | SHA-256 всех пяти архивов: `<hash>  <filename>` (нижний регистр, два пробела), порядок — APK, Windows-zip, Linux-архив, macOS-arm64.zip, macOS-x64.zip |
 
-Три Сборки собираются параллельными job'ами `build-android` (`ubuntu-latest`),
-`build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`) и `build-linux` (`ubuntu-22.04`,
-glibc 2.35, x86_64), а job `release` (`ubuntu-latest`) только скачивает готовые файлы Сборок и
+Четыре Сборки собираются параллельными job'ами `build-android` (`ubuntu-latest`),
+`build-windows` (`ubuntu-latest`, кросс-публикация `win-x64`), `build-linux` (`ubuntu-22.04`,
+glibc 2.35, x86_64) и `build-macos` (`ubuntu-latest`, кросс-публикация `osx-arm64` и `osx-x64`),
+а job `release` (`ubuntu-latest`) только скачивает готовые файлы Сборок и
 публикует их вместе с `SHA256SUMS.txt`. В корне Windows-zip и Linux-архива лежит папка
-`work_rest_time_balancer/`.
+`work_rest_time_balancer/`, в корне macOS-архивов — папка `WorkRestTimeBalancer.app`.
 
-Например, для `v2.0.0+build.42`:
-`work_rest_time_balancer-2.0.0-build.42-android.apk`,
-`work_rest_time_balancer-2.0.0-build.42-windows-x64.zip` и
-`work_rest_time_balancer-2.0.0-build.42-linux-x64.tar.gz`.
+Например, для `v2.1.0+build.42`:
+`work_rest_time_balancer-2.1.0-build.42-android.apk`,
+`work_rest_time_balancer-2.1.0-build.42-windows-x64.zip`,
+`work_rest_time_balancer-2.1.0-build.42-linux-x64.tar.gz`,
+`work_rest_time_balancer-2.1.0-build.42-macos-arm64.zip` и
+`work_rest_time_balancer-2.1.0-build.42-macos-x64.zip`.
 
 Релиз публикуется сразу, не черновиком и не pre-release, и помечается как latest. Заметки
 генерирует GitHub (`--generate-notes`): список PR и коммитов с прошлого тега. Первый Релиз не
@@ -228,13 +259,13 @@ glibc 2.35, x86_64), а job `release` (`ubuntu-latest`) только скачи�
 
 ### Проверка контрольных сумм
 
-Скачайте все четыре файла в одну папку. В Linux, Git Bash или WSL:
+Скачайте все шесть файлов в одну папку. В Linux, Git Bash или WSL:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
 ```
 
-**Ожидаемо:** три строки `OK` — APK, Windows-zip и Linux-архив.
+**Ожидаемо:** пять строк `OK` — APK, Windows-zip, Linux-архив, macOS-arm64.zip и macOS-x64.zip.
 
 В PowerShell:
 
@@ -407,6 +438,47 @@ Ubuntu-десктопах обычно достаточно перечислен
 строгого режима для трёх платформ — в
 [`docs/agents/strict-mode-verification.md`](./docs/agents/strict-mode-verification.md).
 
+### macOS
+
+Скачайте `…-macos-arm64.zip` (Apple Silicon) или `…-macos-x64.zip` (Intel) и распакуйте архив:
+в его корне — папка `WorkRestTimeBalancer.app`. Перенесите `.app` в `/Applications` (например,
+перетаскиванием в Finder) и запустите. Бандл unsigned — как Windows без Authenticode, поэтому
+Gatekeeper на первом запуске предупреждает. Согласованный обход: right-click по `.app` → «Открыть»
+(только первый запуск) либо снятие карантина в терминале:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/WorkRestTimeBalancer.app
+```
+
+**Перенесите `.app` в `/Applications` до включения автозапуска.** Quarantined-приложение,
+запущенное прямо из «Загрузок», macOS выполняет через App Translocation из read-only случайного
+пути, и путь в LaunchAgent запишется неверный. Сначала перенос, потом «Запускать вместе с
+системой». Данные хранятся в `~/Library/Application Support/WorkRestTimeBalancer`.
+
+**Ограничения macOS.**
+
+- **Напоминания только пока приложение запущено.** Системного планировщика нет: напоминания —
+  таймеры в процессе, показ через `osascript`. После выхода приложения напоминаний нет; это прямо
+  написано в настройках и диагностике. После повторного запуска раскладка строится заново из
+  сохранённого дня.
+- **Клик по уведомлению окно не поднимает.** `osascript`-уведомления только показываются; окно
+  открывается из значка в строке меню или повторным запуском приложения (single instance поднимет
+  существующее окно).
+- **Строгий режим недоступен.** Переключатель «Строгий режим» виден, но неактивен с пояснением;
+  сохранённый или импортированный `strictMode` выключается.
+- **Закрытие окна не завершает приложение.** Его держат Dock и значок в строке меню; выход —
+  Cmd+Q, «Выход» в меню строки меню или «Выход» в трее. Переключатель «Сворачивать в трей» на
+  macOS скрыт: закрытое окно всегда прячется, а не закрывает приложение.
+- **Автозапуск.** Включение пишет LaunchAgent
+  `~/Library/LaunchAgents/com.cugap.work-rest-time-balancer.plist` с путём к бинарнику внутри
+  `.app`. При входе в систему окно показывается как обычное видимое.
+- **Экран не удерживается включённым.** Как на Linux, экран отдыха не мешает экрану погаснуть.
+- **Поставка.** Unsigned `.app` двумя архивами `zip` (`arm64` и `x64`); без подписи Developer ID,
+  notarization, `.dmg` и universal-бинарника.
+
+Пошаговая ручная проверка macOS-Сборки — в
+[`docs/agents/macos-verification.md`](./docs/agents/macos-verification.md).
+
 ## Перенос данных из Flutter 1.4.0
 
 Формат данных сохранён: документ — JSON `formatVersion: 1`, экспортный файл —
@@ -435,6 +507,7 @@ Ubuntu-десктопах обычно достаточно перечислен
 | --- | --- | --- |
 | Windows | `%APPDATA%\WorkRestTimeBalancer` | `work_rest_document.json`, `work_rest_diagnostics.json` |
 | Linux | `$XDG_CONFIG_HOME/WorkRestTimeBalancer` или `~/.config/WorkRestTimeBalancer` | `work_rest_document.json`, `work_rest_diagnostics.json` |
+| macOS | `~/Library/Application Support/WorkRestTimeBalancer` | `work_rest_document.json`, `work_rest_diagnostics.json` |
 | Android | приватный каталог приложения (`Context.FilesDir`, `/data/data/com.cugap.work_rest_time_balancer/files/`) | `work_rest_document.json`, `work_rest_diagnostics.json`, `work_rest_scheduled_reminders.json` |
 
 Документ `work_rest_document.json` содержит `formatVersion: 1`; запись атомарна и последовательна.
@@ -495,6 +568,14 @@ Ubuntu-десктопах обычно достаточно перечислен
 строгий режим с границами X11 и Wayland, напоминания только пока приложение запущено, трей
 только при хосте StatusNotifierItem, Wayland как лучшее усилие, XDG-автозапуск и только
 `tar.gz`/x86_64/glibc ≥ 2.27.
+
+### macOS
+
+Ограничения macOS перечислены выше в разделе [«Установка → macOS»](#macos): напоминания только
+пока приложение запущено (показ через `osascript`, клик по уведомлению окно не поднимает),
+строгий режим недоступен, закрытие окна не завершает приложение (выход — Cmd+Q или «Выход»),
+автозапуск через LaunchAgent, экран не удерживается включённым и unsigned `.app` двумя архивами
+(`arm64`/`x64`).
 
 ## Решение проблем
 
@@ -588,12 +669,32 @@ Ubuntu-десктопах обычно достаточно перечислен
 
 - **Второй запуск приложения не открывает второе окно.** Так работает single instance: второй
   процесс передаёт первому команду показа окна (и открытия экрана отдыха, если пришло
-  предложение) и выходит с кодом 0. На Windows и Linux это ожидаемо.
+  предложение) и выходит с кодом 0. На Windows, Linux и macOS это ожидаемо.
 
 - **Linux: автозапуск не срабатывает после переноса папки.** Файл
   `~/.config/autostart/work-rest-time-balancer.desktop` хранит абсолютный путь к бинарнику в
   `Exec=`. Запустите приложение из новой папки — при старте файл перезапишется; либо выключите и
   включите «Запускать вместе с системой» заново или поправьте путь вручную.
+
+- **macOS: Gatekeeper не даёт запустить `.app`.** Бандл unsigned — это ожидаемо, как SmartScreen
+  на Windows без Authenticode. Right-click по `.app` → «Открыть» либо
+  `xattr -dr com.apple.quarantine /Applications/WorkRestTimeBalancer.app`.
+
+- **macOS: не приходят напоминания при закрытом приложении.** Так и задумано: планировщика нет,
+  напоминания работают таймерами в процессе и показываются через `osascript`. Не выходите из
+  приложения через Cmd+Q (закрытие окна не выход: приложение остаётся в Dock и строке меню) и
+  проверьте статус в «Настройки → Диагностика напоминаний». После выхода раскладка восстанавливается
+  при следующем запуске.
+
+- **macOS: клик по уведомлению не поднимает окно.** `osascript`-уведомления не кликабельны — это
+  записанное ограничение. Окно поднимается из значка в строке меню («Открыть приложение») или
+  повторным запуском приложения.
+
+- **macOS: автозапуск не срабатывает после переноса `.app`.** LaunchAgent
+  `~/Library/LaunchAgents/com.cugap.work-rest-time-balancer.plist` хранит абсолютный путь к
+  бинарнику внутри `.app`. Запустите приложение из нового места — при старте путь приведётся к
+  текущему процессу; либо выключите и включите «Запускать вместе с системой» заново. Если `.app`
+  был запущен из «Загрузок» через App Translocation, сначала перенесите его в `/Applications`.
 
 ## Лицензия
 

@@ -213,11 +213,13 @@ public sealed class UnavailableRestNotificationPlatform : IRestNotificationPlatf
 
 /// <summary>
 /// Выбор платформы напоминаний по умолчанию для <see cref="RestNotifications"/>:
-/// на Linux — таймеры в процессе (<see cref="LinuxRestNotificationPlatform"/>),
-/// на остальных — платформа из фабрики <c>nativePlatformFactory</c> (её передают
-/// голова или тест), иначе запасная
-/// <see cref="UnavailableRestNotificationPlatform"/>. Desktop- и Android-головы
-/// создают платформы явно и передают их в <see cref="RestNotifications"/>.
+/// на Linux и macOS — таймеры в процессе
+/// (<see cref="LinuxRestNotificationPlatform"/> и
+/// <see cref="MacRestNotificationPlatform"/>), на остальных — платформа из
+/// фабрики <c>nativePlatformFactory</c> (её передают голова или тест), иначе
+/// запасная <see cref="UnavailableRestNotificationPlatform"/>. Desktop- и
+/// Android-головы создают платформы явно и передают их в
+/// <see cref="RestNotifications"/>.
 /// </summary>
 public static class RestNotificationPlatformSelector
 {
@@ -228,6 +230,11 @@ public static class RestNotificationPlatformSelector
         if (platform == PlatformKind.Linux)
         {
             return new LinuxRestNotificationPlatform();
+        }
+
+        if (platform == PlatformKind.MacOS)
+        {
+            return new MacRestNotificationPlatform();
         }
 
         return nativePlatformFactory?.Invoke() ?? new UnavailableRestNotificationPlatform();

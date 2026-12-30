@@ -6,6 +6,7 @@ public enum PlatformKind
     Other,
     Windows,
     Linux,
+    MacOS,
     Android,
 }
 

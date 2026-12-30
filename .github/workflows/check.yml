@@ -1,7 +1,7 @@
 # Do not rename this workflow: GitHub Actions `run_number` is scoped to the
 # workflow and is used as the Android versionCode and build number (ADR-0009).
-# After `check`, Android, Windows and Linux build in parallel jobs on Linux
-# runners and the `release` job publishes those builds (ADR-0014).
+# After `check`, Android, Windows, Linux and macOS build in parallel jobs on
+# Linux runners and the `release` job publishes those builds (ADR-0014/0016).
 name: Check
 
 on:
@@ -204,11 +204,13 @@ jobs:
       - name: Confirm release
         run: echo "Release $GITHUB_SHA approved."
 
-  # Android, Windows and Linux build in separate jobs so they run in parallel
-  # after check instead of waiting for each other. Each job uploads one
-  # ready-to-publish file as a GitHub Actions artifact. Windows and Linux start
-  # as soon as check is green; Android waits for approve because it signs the
-  # APK. All three build on Linux runners (ADR-0014).
+  # Android, Windows, Linux and macOS build in separate jobs so they run in
+  # parallel after check instead of waiting for each other. Each job uploads
+  # ready-to-publish files as GitHub Actions artifacts. Windows, Linux and macOS
+  # start as soon as check is green; Android waits for approve because it signs
+  # the APK. All four build on Linux runners (ADR-0014/0016): macOS is
+  # cross-published with `dotnet publish -r osx-*` and needs no macOS runner or
+  # signing secrets.
   build-android:
     name: Build Android
     needs: [check, approve]
@@ -619,12 +621,93 @@ jobs:
           path: dist/release/${{ steps.package.outputs.asset_name }}
           if-no-files-found: error
 
+  # macOS builds are cross-published from a Linux runner (Path B, ADR-0016):
+  # `dotnet publish -r osx-arm64`/`osx-x64` on net10.0, then build/macos/
+  # build_app_bundle.sh assembles the unsigned .app and zips it. No macOS
+  # runner, no signing/notarization (ADR-0015 "all builds on Linux" holds).
+  build-macos:
+    name: Build macOS
+    needs: check
+    # Only a push to main or a manual dispatch on main produces a release
+    # build. Pull requests and pushes to other branches run checks only.
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.405'
+
+      - name: Read version from Directory.Build.props
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Invalid version '$version' in Directory.Build.props: expected x.y.z." >&2
+              exit 1
+          fi
+          echo "Version from Directory.Build.props: $version; build number: $GITHUB_RUN_NUMBER."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build macOS arm64 app bundle
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+            -c Release -f net10.0 -r osx-arm64 --self-contained true \
+            -o dist/macos/publish-arm64 --nologo
+          build/macos/build_app_bundle.sh \
+            --publish-dir dist/macos/publish-arm64 \
+            --output-dir dist/release \
+            --version "$VERSION" \
+            --build-number "$GITHUB_RUN_NUMBER" \
+            --rid osx-arm64
+
+      - name: Build macOS x64 app bundle
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/WorkRestTimeBalancer.Desktop/WorkRestTimeBalancer.Desktop.csproj \
+            -c Release -f net10.0 -r osx-x64 --self-contained true \
+            -o dist/macos/publish-x64 --nologo
+          build/macos/build_app_bundle.sh \
+            --publish-dir dist/macos/publish-x64 \
+            --output-dir dist/release \
+            --version "$VERSION" \
+            --build-number "$GITHUB_RUN_NUMBER" \
+            --rid osx-x64
+
+      - name: Upload macOS arm64 build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64-build
+          path: dist/release/work_rest_time_balancer-${{ steps.version.outputs.version }}-build.${{ github.run_number }}-macos-arm64.zip
+          if-no-files-found: error
+
+      - name: Upload macOS x64 build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-x64-build
+          path: dist/release/work_rest_time_balancer-${{ steps.version.outputs.version }}-build.${{ github.run_number }}-macos-x64.zip
+          if-no-files-found: error
+
   release:
     name: Release
-    needs: [build-android, build-windows, build-linux]
+    needs: [build-android, build-windows, build-linux, build-macos]
     # Only a push to main or a manual dispatch on main publishes a release.
     # Pull requests and pushes to other branches run the check jobs only.
-    # Publication only: download the three ready files, write
+    # Publication only: download the five ready files, write
     # SHA256SUMS.txt and publish. This job builds nothing and uses no signing
     # secrets (only github.token). The single release approval happened in the
     # approve job before build-android started, so this job needs no
@@ -675,6 +758,18 @@ jobs:
           name: linux-build
           path: ${{ runner.temp }}/linux-artifact
 
+      - name: Download macOS arm64 build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-arm64-build
+          path: ${{ runner.temp }}/macos-arm64-artifact
+
+      - name: Download macOS x64 build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-x64-build
+          path: ${{ runner.temp }}/macos-x64-artifact
+
       - name: Package release assets
         id: package
         shell: bash
@@ -689,13 +784,16 @@ jobs:
           android_name="work_rest_time_balancer-${VERSION}-build.${GITHUB_RUN_NUMBER}-android.apk"
           windows_name="work_rest_time_balancer-${VERSION}-build.${GITHUB_RUN_NUMBER}-windows-x64.zip"
           linux_name="work_rest_time_balancer-${VERSION}-build.${GITHUB_RUN_NUMBER}-linux-x64.tar.gz"
+          macos_arm64_name="work_rest_time_balancer-${VERSION}-build.${GITHUB_RUN_NUMBER}-macos-arm64.zip"
+          macos_x64_name="work_rest_time_balancer-${VERSION}-build.${GITHUB_RUN_NUMBER}-macos-x64.zip"
 
           sum_lines=()
           asset_outputs=()
 
           # Each build job uploads one ready-to-publish asset with its final
           # name; validate the contents and copy the files unchanged. Order is
-          # release order: APK, Windows zip, Linux tar.gz.
+          # release order: APK, Windows zip, Linux tar.gz, macOS arm64 zip,
+          # macOS x64 zip.
           process_artifact() {
               local label="$1" dir="$2" expected="$3" key="$4"
               if [ ! -d "$dir" ]; then
@@ -725,9 +823,11 @@ jobs:
           process_artifact "Android" "$RUNNER_TEMP/android-artifact" "$android_name" "android_asset"
           process_artifact "Windows" "$RUNNER_TEMP/windows-artifact" "$windows_name" "windows_asset"
           process_artifact "Linux" "$RUNNER_TEMP/linux-artifact" "$linux_name" "linux_asset"
+          process_artifact "macOS arm64" "$RUNNER_TEMP/macos-arm64-artifact" "$macos_arm64_name" "macos_arm64_asset"
+          process_artifact "macOS x64" "$RUNNER_TEMP/macos-x64-artifact" "$macos_x64_name" "macos_x64_asset"
 
           # SHA256SUMS.txt covers the copied assets in release order: APK,
-          # Windows zip, Linux tar.gz.
+          # Windows zip, Linux tar.gz, macOS arm64 zip, macOS x64 zip.
           printf '%s\n' "${sum_lines[@]}" > "$release_dir/SHA256SUMS.txt"
 
           # Asset names are built here and handed to the publish step, which
@@ -744,6 +844,8 @@ jobs:
           ANDROID_ASSET: ${{ steps.package.outputs.android_asset }}
           WINDOWS_ASSET: ${{ steps.package.outputs.windows_asset }}
           LINUX_ASSET: ${{ steps.package.outputs.linux_asset }}
+          MACOS_ARM64_ASSET: ${{ steps.package.outputs.macos_arm64_asset }}
+          MACOS_X64_ASSET: ${{ steps.package.outputs.macos_x64_asset }}
         run: |
           set -euo pipefail
           tag="v${VERSION}+build.${GITHUB_RUN_NUMBER}"
@@ -755,6 +857,8 @@ jobs:
               "$release_dir/$ANDROID_ASSET"
               "$release_dir/$WINDOWS_ASSET"
               "$release_dir/$LINUX_ASSET"
+              "$release_dir/$MACOS_ARM64_ASSET"
+              "$release_dir/$MACOS_X64_ASSET"
               "$release_dir/SHA256SUMS.txt"
           )
           for asset in "${assets[@]}"; do

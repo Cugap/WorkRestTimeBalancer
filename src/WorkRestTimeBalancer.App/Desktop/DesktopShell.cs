@@ -6,9 +6,10 @@ using WorkRestTimeBalancer.Core;
 namespace WorkRestTimeBalancer.App.Desktop;
 
 /// <summary>
-/// Трей и поведение окна на Windows и Linux. Ядро о трее не знает: ритм и
+/// Трей и поведение окна на Windows, Linux и macOS. Ядро о трее не знает: ритм и
 /// напоминания идут как обычно, а трей прячет окно и даёт открыть приложение
-/// или завершить рабочий день.
+/// или завершить рабочий день. На macOS трей поднимается сразу, как на Windows,
+/// без D-Bus-пробы.
 /// </summary>
 public sealed class DesktopShell :
     IDesktopPreferences,
@@ -76,7 +77,7 @@ public sealed class DesktopShell :
     private PlatformKind TargetPlatform => _platform ?? PlatformContext.Kind;
 
     public bool IsSupported =>
-        TargetPlatform is PlatformKind.Windows or PlatformKind.Linux;
+        TargetPlatform is PlatformKind.Windows or PlatformKind.Linux or PlatformKind.MacOS;
 
     public bool SupportsStrictMode =>
         TargetPlatform is PlatformKind.Windows or PlatformKind.Linux;
@@ -85,13 +86,27 @@ public sealed class DesktopShell :
         SupportsStrictMode && (!TrayNeedsStatusNotifierHost || TrayAvailable);
 
     public bool TrayAvailable =>
-        TargetPlatform == PlatformKind.Windows ? !_trayUnavailable : _trayAvailable;
+        TargetPlatform is PlatformKind.Windows or PlatformKind.MacOS ? !_trayUnavailable : _trayAvailable;
 
     public bool TrayNeedsStatusNotifierHost =>
         TargetPlatform == PlatformKind.Linux;
 
+    /// <summary>
+    /// На macOS переключатель «Сворачивать в трей» не показывается: приложение
+    /// держат Dock и значок в строке меню, а закрытие окна всегда прячет его.
+    /// </summary>
+    public bool ShowsMinimizeToTrayToggle => TargetPlatform != PlatformKind.MacOS;
+
+    /// <summary>
+    /// На macOS значок трея живёт в строке меню, а не на панели задач,
+    /// поэтому тексты настроек используют формулировки строки меню.
+    /// </summary>
+    public bool TrayLivesInMenuBar => TargetPlatform == PlatformKind.MacOS;
+
     private string TrayIconPath =>
-        TargetPlatform == PlatformKind.Linux ? "assets/tray_icon.png" : "assets/tray_icon.ico";
+        TargetPlatform is PlatformKind.Linux or PlatformKind.MacOS
+            ? "assets/tray_icon.png"
+            : "assets/tray_icon.ico";
 
     public async Task StartAsync()
     {
@@ -108,13 +123,31 @@ public sealed class DesktopShell :
             return;
         }
 
-        await StartWindowsAsync(settings).ConfigureAwait(false);
+        // macOS: строгий режим не поддерживается, поэтому сохранённый
+        // strictMode выключается при старте с сохранением — как на Linux
+        // без хоста трея. На Windows настройки не трогаются.
+        if (TargetPlatform == PlatformKind.MacOS)
+        {
+            settings = await DisableUnavailableSettingsAsync(settings).ConfigureAwait(false);
+        }
+
+        // Windows и macOS: трей поднимается сразу, без D-Bus-пробы.
+        await StartTrayFirstAsync(settings).ConfigureAwait(false);
     }
 
-    private async Task StartWindowsAsync(RhythmSettings settings)
+    /// <summary>
+    /// Путь Windows и macOS: трей поднимается сразу, без D-Bus-пробы, и перехват
+    /// закрытия применяется до показа трея.
+    /// </summary>
+    private async Task StartTrayFirstAsync(RhythmSettings settings)
     {
         _trayUnavailable = false;
-        _closeToTray = settings.MinimizeToTray || settings.StrictModeActive;
+        // macOS: закрытие окна всегда прячет его (нативная модель Dock), поэтому
+        // перехват закрытия включён всегда, независимо от настройки MinimizeToTray:
+        // иначе крестик отменяет напоминания, а приложение живёт в Dock.
+        _closeToTray = TargetPlatform == PlatformKind.MacOS
+            || settings.MinimizeToTray
+            || settings.StrictModeActive;
         await InvokeWindowAsync(() => _window.SetCloseToTrayAsync(_closeToTray)).ConfigureAwait(false);
         await SyncAutostartAsync(settings).ConfigureAwait(false);
 
@@ -313,6 +346,13 @@ public sealed class DesktopShell :
             return false;
         }
 
+        // macOS: закрытие окна всегда прячет его (нативная модель Dock),
+        // поэтому запросы выключить перехват (сброс «По умолчанию») не действуют.
+        if (TargetPlatform == PlatformKind.MacOS)
+        {
+            enabled = true;
+        }
+
         if (enabled && !TrayAvailable)
         {
             _closeToTray = false;
@@ -409,7 +449,7 @@ public sealed class DesktopShell :
 
             _trayStarted = false;
             _trayAvailable = false;
-            if (TargetPlatform == PlatformKind.Windows)
+            if (TargetPlatform is PlatformKind.Windows or PlatformKind.MacOS)
             {
                 _trayUnavailable = true;
             }
