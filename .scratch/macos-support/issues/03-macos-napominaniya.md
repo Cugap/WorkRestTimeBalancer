@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 03: macOS-напоминания и честный статус
 
@@ -27,3 +27,7 @@
 - Настройки и диагностика macOS не показывают Android-разрешения.
 - Тесты на фейке `MacOS`: планирование/снятие таймеров, `OnlyWhileRunning`,
   выбор платформы в селекторе — по образцу `LinuxRestNotificationPlatformTest`.
+
+## Comments
+
+- 2026-12-30: выполнено, смержено в `feature/macos-support` (0172318).

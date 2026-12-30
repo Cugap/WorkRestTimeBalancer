@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 07: Сборка и Релиз macOS
 
@@ -22,3 +22,7 @@
   и публикует их в том же Релизе, что остальные; `SHA256SUMS.txt` — 5 строк.
 - macOS-Сборка не требует macOS-раннера и секретов подписи.
 - Существующие job'ы (android/windows/linux/release) не сломаны.
+
+## Comments
+
+- 2026-12-30: выполнено, смержено в `feature/macos-support` (9ecb267).

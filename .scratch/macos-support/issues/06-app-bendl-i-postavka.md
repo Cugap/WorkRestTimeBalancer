@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 06: .app-бандл, иконка и поставка
 
@@ -22,3 +22,8 @@
 - `Info.plist` содержит перечисленные ключи; бандл unsigned.
 - Архивы содержат `WorkRestTimeBalancer.app` целиком.
 - Данные пишутся в `~/Library/Application Support/WorkRestTimeBalancer`.
+
+## Comments
+
+- 2026-12-30: выполнено, смержено в `feature/macos-support` (ed9efe0).
+- Мастером `AppIcon.icns` взят `Assets/tray_icon.png` (256×256) вместо `app_icon.png` (48×48 — слишком мал для Dock); осознанное отклонение от формулировки спеки, задокументировано в `build/macos/make_icns.py`.

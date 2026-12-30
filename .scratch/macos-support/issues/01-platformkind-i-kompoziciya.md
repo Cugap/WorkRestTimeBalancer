@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 01: PlatformKind.MacOS, детект и композиция
 
@@ -27,3 +27,7 @@
 - `dotnet test` из корня проходит на Linux.
 - Добавлены тесты на `PlatformKind.MacOS` для `DesktopShell` (признаки
   поддержки, путь иконки) по образцу `DesktopShellLinuxTest`.
+
+## Comments
+
+- 2026-12-30: выполнено, смержено в `feature/macos-support` (b545c38).

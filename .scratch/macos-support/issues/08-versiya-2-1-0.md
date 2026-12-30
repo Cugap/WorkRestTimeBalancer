@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 08: Версия 2.1.0
 
@@ -13,3 +13,7 @@
 
 - `dotnet test` зелёный; версия видна в macOS-бандле и совпадает с тегом Релиза
   `v2.1.0+build.<n>`.
+
+## Comments
+
+- 2026-12-30: выполнено, смержено в `feature/macos-support` (1690307).
