@@ -346,8 +346,9 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
         Rest?.OnAppResumed();
         await ReplanIfPrecisionChangedAsync().ConfigureAwait(true);
         _strictTicker.Recompute();
+        // Возобновлённые экраны уже тикнули часы на now — здесь чистое чтение.
         await _backgroundService
-            .SyncAsync(_session.Engine.Snapshot(_clock.Now()), force: true)
+            .SyncAsync(_session.Engine.PeekSnapshot(_clock.Now()), force: true)
             .ConfigureAwait(true);
         _diagnosticsLog?.Record("возврат в приложение");
     }
@@ -394,7 +395,8 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
 
     private void SyncKeepScreenOn(WorkDaySnapshot? snapshot = null)
     {
-        var current = snapshot ?? _session.Engine.Snapshot(_clock.Now());
+        // Вызывающие пути уже тикнули часы на now — здесь чистое чтение.
+        var current = snapshot ?? _session.Engine.PeekSnapshot(_clock.Now());
         _ = _keepScreenOn.SyncAsync(current);
     }
 
@@ -445,7 +447,8 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
             OpenRestScreen();
         }
 
-        var settings = _session.Engine.Snapshot(_clock.Now()).Settings;
+        // Настройки не зависят от хода часов — чтение без тика.
+        var settings = _session.Engine.PeekSnapshot(_clock.Now()).Settings;
         if (settings.NotificationsEnabled)
         {
             await notifications.RequestPermissionsAsync().ConfigureAwait(true);

@@ -119,7 +119,8 @@ public sealed class DesktopShell :
         }
 
         _started = true;
-        var settings = Engine.Snapshot(Clock.Now()).Settings;
+        // Чтение настроек для трея и автозапуска — часы здесь не тикают.
+        var settings = Engine.PeekSnapshot(Clock.Now()).Settings;
         if (TargetPlatform == PlatformKind.Linux)
         {
             await StartLinuxAsync(settings).ConfigureAwait(false);
@@ -230,7 +231,8 @@ public sealed class DesktopShell :
             }
         }
 
-        return Engine.Snapshot(now).Settings;
+        // UpdateSettings уже тикнул часы на now — повторный тик не нужен.
+        return Engine.PeekSnapshot(now).Settings;
     }
 
     private async Task<bool> CheckTrayHostAsync()

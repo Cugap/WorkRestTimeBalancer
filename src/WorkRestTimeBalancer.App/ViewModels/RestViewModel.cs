@@ -126,7 +126,8 @@ public sealed partial class RestViewModel : ObservableObject, IDisposable
         var now = _clock.Now();
         var result = _engine.Execute(command, now);
 
-        var snapshot = _engine.Snapshot(now);
+        // Execute уже тикнул часы на now — здесь чистое чтение.
+        var snapshot = _engine.PeekSnapshot(now);
         if (result is WorkDayCommandAccepted)
         {
             _onStateChanged();

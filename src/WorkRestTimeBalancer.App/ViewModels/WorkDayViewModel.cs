@@ -164,7 +164,8 @@ public sealed partial class WorkDayViewModel : ObservableObject, IDisposable
         var now = _clock.Now();
         var result = _engine.Execute(command, now);
 
-        var snapshot = _engine.Snapshot(now);
+        // Execute уже тикнул часы на now — здесь чистое чтение.
+        var snapshot = _engine.PeekSnapshot(now);
         RejectionReason = result is WorkDayCommandRejected rejected ? rejected.Reason : null;
         _seenEvents = snapshot.Events.Count;
         ApplySnapshot(snapshot);
@@ -177,7 +178,9 @@ public sealed partial class WorkDayViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void OpenRestScreen()
     {
-        _ = _navigation.OpenRestScreenFromWorkDayAsync(_engine.Snapshot(_clock.Now()));
+        // Экран отдыха спроецирует состояние сам при открытии; здесь только
+        // настройки для решения об удержании окна.
+        _ = _navigation.OpenRestScreenFromWorkDayAsync(_engine.PeekSnapshot(_clock.Now()));
     }
 
     [RelayCommand]

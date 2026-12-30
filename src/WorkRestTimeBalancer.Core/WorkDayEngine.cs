@@ -838,10 +838,31 @@ public sealed class WorkDayEngine
         }
     }
 
-    /// <summary>Текущее состояние на момент <paramref name="now"/>.</summary>
+    /// <summary>
+    /// Явный тик часов: продвинуть состояние до <paramref name="now"/> —
+    /// догнать пропущенное, автозавершить отдых, закрыть день на конце окна,
+    /// автозапустить отдых в строгом режиме — и вернуть снимок
+    /// спроецированного состояния, передав изменившуюся раскладку напоминаний
+    /// в порт. Чистое чтение без этих побочных эффектов —
+    /// <see cref="PeekSnapshot"/>.
+    /// </summary>
     public WorkDaySnapshot Snapshot(DateTime now)
     {
         now = SyncWithClock(now);
+        var snapshot = Project(now);
+        PushReminderPlan();
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Чистое чтение снапшота на момент <paramref name="now"/>: не двигает
+    /// часы, ничего не автозавершает, не закрывает и не автозапускает и не
+    /// трогает напоминания — только проецирует текущее состояние.
+    /// </summary>
+    public WorkDaySnapshot PeekSnapshot(DateTime now) => Project(now);
+
+    private WorkDaySnapshot Project(DateTime now)
+    {
         var rotation = RotationAt(now);
 
         var snapshot = new WorkDaySnapshot(
@@ -867,7 +888,6 @@ public sealed class WorkDayEngine
             remainingRest: RemainingRest(now),
             lastRestFinished: _lastRestFinished);
 
-        PushReminderPlan();
         return snapshot;
     }
 
@@ -900,6 +920,14 @@ public sealed class WorkDayEngine
 
     /// <summary>Раскладки уходят в порт строго по очереди: поздняя не обгоняет раннюю.</summary>
     private Task _reminderWrites = Task.CompletedTask;
+
+    /// <summary>
+    /// Завершается, когда все записи напоминаний, поставленные в очередь до
+    /// вызова, выполнены портом. Тесты и заинтересованные вызывающие коды ждут
+    /// эту очередь вместо угадывания планировщика через <c>Task.Yield()</c>.
+    /// Записи, поставленные после вызова, в ожидание не входят.
+    /// </summary>
+    public Task RemindersFlushed() => _reminderWrites;
 
     private void EnqueueReminderWrite(Func<Task> action)
     {

@@ -673,7 +673,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private RhythmSettings CurrentSettings() => SettingsAt(_clock.Now());
 
-    private RhythmSettings SettingsAt(DateTime now) => _engine.Snapshot(now).Settings;
+    // Настройки не зависят от хода часов — экран настроек читает их без тика.
+    private RhythmSettings SettingsAt(DateTime now) => _engine.PeekSnapshot(now).Settings;
 
     private string Text(SettingsField field) => _fieldByValue[field].Text;
 
@@ -701,7 +702,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private RhythmSettings? UpdateSettings(DateTime now, RhythmSettings candidate)
     {
         var result = _engine.UpdateSettings(now, candidate);
-        return result is WorkDayCommandAccepted ? _engine.Snapshot(now).Settings : null;
+        // UpdateSettings уже тикнул часы на now — повторный тик не нужен.
+        return result is WorkDayCommandAccepted ? _engine.PeekSnapshot(now).Settings : null;
     }
 
     private void ApplyImmediately(Func<RhythmSettings, RhythmSettings> change, Action applyLocal)

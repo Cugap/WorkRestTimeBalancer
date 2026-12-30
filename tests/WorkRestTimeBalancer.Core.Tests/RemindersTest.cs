@@ -9,10 +9,9 @@ public sealed class RemindersTest
         new(2026, 3, 4, hour, minute, 0, DateTimeKind.Unspecified);
 
     /// <summary>
-    /// Дать движку передать раскладку в порт: точки ожидания для асинхронного
-    /// порта.
+    /// Дать движку передать раскладку в порт: ждать очередь записи на шве.
     /// </summary>
-    private static async Task PlanApplied() => await Task.Yield();
+    private static Task PlanApplied(WorkDayEngine engine) => engine.RemindersFlushed();
 
     /// <summary>
     /// Порт, который сначала падает: проверяет, что ядро не считает раскладку
@@ -130,7 +129,7 @@ public sealed class RemindersTest
                     throw new ArgumentOutOfRangeException(nameof(command), command, null);
             }
 
-            await PlanApplied();
+            await PlanApplied(Engine);
             return Port.Planned.ToArray();
         }
 
@@ -141,7 +140,7 @@ public sealed class RemindersTest
         {
             var current = Engine.Snapshot(now).Settings;
             Engine.UpdateSettings(now, change(current));
-            await PlanApplied();
+            await PlanApplied(Engine);
             return Port.Planned.ToArray();
         }
     }
@@ -379,16 +378,16 @@ public sealed class RemindersTest
         var engine = new WorkDayEngine(reminderLimit: 2, reminders: port);
 
         engine.StartWorkDay(At(9));
-        await PlanApplied();
+        await PlanApplied(engine);
 
         // Первая запись упала: раскладка не считается переданной, в порту пусто.
         Assert.Empty(port.Planned);
 
         port.Failing = false;
         engine.Pause(At(9, 10));
-        await PlanApplied();
+        await PlanApplied(engine);
         engine.Resume(At(9, 20));
-        await PlanApplied();
+        await PlanApplied(engine);
 
         // Повторная попытка удалась: раскладка дошла до порта.
         Assert.Equal(new[] { Short(At(9, 35)), Short(At(10, 3)) }, port.Planned);
@@ -408,7 +407,7 @@ public sealed class RemindersTest
             reminders: port);
 
         restored.Snapshot(At(9, 12));
-        await PlanApplied();
+        await PlanApplied(restored);
 
         Assert.Equal(new[] { Short(At(9, 25)), Short(At(9, 53)) }, port.Planned);
     }
@@ -474,7 +473,7 @@ public sealed class RemindersTest
         var port = new RecordingReminderPort();
         var engine = new WorkDayEngine(reminders: port);
         engine.StartWorkDay(At(9));
-        await PlanApplied();
+        await PlanApplied(engine);
 
         Assert.Equal(WorkDayEngine.DefaultReminderLimit, port.Planned.Count);
         Assert.True(port.Planned[^1].At < At(18));
@@ -496,7 +495,7 @@ public sealed class RemindersTest
             reminderLimit: 2,
             reminders: port);
         var snapshot = restored.Snapshot(At(10, 5));
-        await PlanApplied();
+        await PlanApplied(restored);
 
         // Фаза и отдых соответствуют реально прошедшему времени, а не тому
         // состоянию, в котором приложение уснуло.
@@ -524,7 +523,7 @@ public sealed class RemindersTest
         var cancels = desk.Port.CancelAllCalls;
 
         desk.Engine.ReplanReminders(At(9, 5));
-        await PlanApplied();
+        await PlanApplied(desk.Engine);
 
         // Раскладка не изменилась, но её нужно записать заново: разрешение на
         // точные будильники могли выдать уже после первой записи.
@@ -540,7 +539,7 @@ public sealed class RemindersTest
         var before = desk.Engine.Snapshot(At(9, 5));
 
         desk.Engine.ReplanReminders(At(9, 5));
-        await PlanApplied();
+        await PlanApplied(desk.Engine);
 
         var after = desk.Engine.Snapshot(At(9, 5));
         Assert.Equal(before.Phase, after.Phase);
@@ -558,7 +557,7 @@ public sealed class RemindersTest
         // По возвращении отдых предлагается один раз, а не по разу на каждую
         // пропущенную точку.
         var snapshot = desk.Engine.Snapshot(At(10, 5));
-        await PlanApplied();
+        await PlanApplied(desk.Engine);
 
         Assert.Equal(WorkDayPhase.RestOffered, snapshot.Phase);
         Assert.Single(snapshot.Events, message => message.Type == WorkDayEventType.RestOffered);

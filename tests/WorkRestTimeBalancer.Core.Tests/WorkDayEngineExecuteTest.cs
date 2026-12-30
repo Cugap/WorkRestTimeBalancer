@@ -99,7 +99,8 @@ public sealed class WorkDayEngineExecuteTest
         var now = At(9, 1);
         var directResult = CallDirect(direct.Engine, command, now);
         var executeResult = viaExecute.Engine.Execute(command, now);
-        await Task.Yield();
+        await direct.Engine.RemindersFlushed();
+        await viaExecute.Engine.RemindersFlushed();
 
         Assert.IsType<WorkDayCommandAccepted>(directResult);
         Assert.Equal(directResult, executeResult);
