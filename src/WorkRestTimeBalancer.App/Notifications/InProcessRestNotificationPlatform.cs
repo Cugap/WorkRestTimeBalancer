@@ -1,21 +1,21 @@
-using System.Text;
 using WorkRestTimeBalancer.App.Timing;
 
 namespace WorkRestTimeBalancer.App.Notifications;
 
-/// <summary>Настройки инициализации macOS-плагина уведомлений.</summary>
-public sealed record MacInitializationSettings(string DefaultActionName);
+/// <summary>Настройки инициализации плагина уведомлений (единые для Linux и macOS).</summary>
+public sealed record NotificationInitializationSettings(string DefaultActionName);
 
 /// <summary>
-/// Операции плагина уведомлений, нужные macOS-платформе. Отдельный шов: в тестах
-/// его подменяет фейк (процесс не запускается), а настоящий адаптер
-/// <c>osascript</c> подключается головой — класс
-/// <c>MacOsascriptNotificationPlugin</c> в <c>WorkRestTimeBalancer.Desktop/Platform</c>.
+/// Операции плагина уведомлений, нужные in-process платформе. Отдельный шов: в
+/// тестах его подменяет фейк, а настоящий адаптер подключается головой —
+/// D-Bus-плагин <c>LinuxNotificationPlugin</c> для Linux и osascript-адаптер
+/// <c>MacOsascriptNotificationPlugin</c> для macOS
+/// (оба в <c>WorkRestTimeBalancer.Desktop/Platform</c>).
 /// </summary>
-public interface IMacNotificationPlugin
+public interface INotificationPlugin
 {
     Task<bool?> InitializeAsync(
-        MacInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse);
 
     Task ShowAsync(
@@ -30,11 +30,11 @@ public interface IMacNotificationPlugin
     Task CancelAllAsync();
 }
 
-/// <summary>Заглушка плагина без osascript: ничего не показывает.</summary>
-public sealed class NullMacNotificationPlugin : IMacNotificationPlugin
+/// <summary>Заглушка плагина без D-Bus и osascript: ничего не показывает.</summary>
+public sealed class NullNotificationPlugin : INotificationPlugin
 {
     public Task<bool?> InitializeAsync(
-        MacInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse) => Task.FromResult<bool?>(false);
 
     public Task ShowAsync(
@@ -50,80 +50,28 @@ public sealed class NullMacNotificationPlugin : IMacNotificationPlugin
 }
 
 /// <summary>
-/// Сборка аргумента <c>osascript -e</c> для показа уведомления. Значения
-/// заворачиваются в строковый литерал AppleScript с экранированием, поэтому
-/// кавычка или обратный слэш в заголовке/теле не могут закрыть литерал и
-/// вписать свою команду.
+/// In-process платформа напоминаний Linux и macOS: планировщика нет, поэтому
+/// таймеры живут в процессе, пока приложение запущено, а плагин показывает
+/// уведомление в срок (D-Bus или <c>osascript</c>). Клик по уведомлению macOS
+/// окно не поднимает — это записанное ограничение подхода; macOS-плагин также
+/// не отменяет показанное (no-op <c>CancelAsync</c> osascript-адаптера).
 /// </summary>
-public static class MacAppleScript
+public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatform
 {
-    /// <summary>
-    /// Литерал AppleScript: значение в двойных кавычках, где обратный слэш,
-    /// кавычка и переводы строки экранированы.
-    /// </summary>
-    public static string Quote(string? value)
-    {
-        var builder = new StringBuilder((value?.Length ?? 0) + 2);
-        builder.Append('"');
-        foreach (var c in value ?? string.Empty)
-        {
-            switch (c)
-            {
-                case '\\':
-                    builder.Append("\\\\");
-                    break;
-                case '"':
-                    builder.Append("\\\"");
-                    break;
-                case '\n':
-                    builder.Append("\\n");
-                    break;
-                case '\r':
-                    builder.Append("\\r");
-                    break;
-                case '\t':
-                    builder.Append("\\t");
-                    break;
-                default:
-                    builder.Append(c);
-                    break;
-            }
-        }
-
-        builder.Append('"');
-        return builder.ToString();
-    }
-
-    /// <summary>
-    /// Аргумент <c>osascript -e</c>: <c>display notification "&lt;body&gt;"
-    /// with title "&lt;title&gt;"</c>.
-    /// </summary>
-    public static string NotificationScript(string? title, string? body) =>
-        $"display notification {Quote(body)} with title {Quote(title)}";
-}
-
-/// <summary>
-/// Платформа напоминаний macOS: планировщика нет, поэтому таймеры живут в
-/// процессе, пока приложение запущено, а плагин показывает уведомление через
-/// <c>osascript</c> в срок. Клик по уведомлению окно не поднимает — это
-/// записанное ограничение подхода.
-/// </summary>
-public sealed class MacRestNotificationPlatform : IRestNotificationPlatform
-{
-    private readonly IMacNotificationPlugin _plugin;
+    private readonly INotificationPlugin _plugin;
     private readonly Func<DateTime> _now;
     private readonly IAppTimerFactory _timerFactory;
     private readonly Action<string>? _log;
     private readonly Dictionary<int, ScheduledNotification> _scheduled = new();
     private bool _ready;
 
-    public MacRestNotificationPlatform(
-        IMacNotificationPlugin? plugin = null,
+    public InProcessRestNotificationPlatform(
+        INotificationPlugin? plugin = null,
         Func<DateTime>? now = null,
         IAppTimerFactory? timerFactory = null,
         Action<string>? log = null)
     {
-        _plugin = plugin ?? new NullMacNotificationPlugin();
+        _plugin = plugin ?? new NullNotificationPlugin();
         _now = now ?? (() => DateTime.Now);
         _timerFactory = timerFactory ?? new AvaloniaTimerFactory();
         _log = log;
@@ -155,10 +103,10 @@ public sealed class MacRestNotificationPlatform : IRestNotificationPlatform
     {
         try
         {
-            // onOpen сохраняется, но osascript-уведомления не кликабельны:
+            // onOpen сохраняется, но osascript-уведомления (macOS) не кликабельны:
             // callback не вызывается, окно поднимается из трея и по single instance.
             var initialized = await _plugin.InitializeAsync(
-                new MacInitializationSettings("Открыть"),
+                new NotificationInitializationSettings("Открыть"),
                 () => onOpen()).ConfigureAwait(false);
             _ready = initialized ?? false;
         }

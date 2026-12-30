@@ -29,7 +29,7 @@ public static class LinuxNotificationHints
 /// показ <c>Notify</c>, нажатие <c>ActionInvoked</c> и закрытие
 /// <c>CloseNotification</c>. Ошибки D-Bus только логируются и не роняют ритм.
 /// </summary>
-public sealed class LinuxNotificationPlugin : ILinuxNotificationPlugin, IDisposable
+public sealed class LinuxNotificationPlugin : INotificationPlugin, IDisposable
 {
     public const string AppName = "WorkRestTimeBalancer";
 
@@ -57,7 +57,7 @@ public sealed class LinuxNotificationPlugin : ILinuxNotificationPlugin, IDisposa
     }
 
     public async Task<bool?> InitializeAsync(
-        LinuxInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse)
     {
         _defaultActionName = string.IsNullOrWhiteSpace(settings.DefaultActionName)

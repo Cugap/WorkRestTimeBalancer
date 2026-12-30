@@ -165,16 +165,16 @@ public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
     }
 }
 
-public sealed record ShownLinuxNotification(
+public sealed record ShownNotification(
     int Id,
     string? Title,
     string? Body,
     RestNotificationDetails? Details,
     string? Payload);
 
-public sealed class FakeLinuxNotificationPlugin : ILinuxNotificationPlugin
+public sealed class FakeNotificationPlugin : INotificationPlugin
 {
-    public LinuxInitializationSettings? InitializedSettings { get; private set; }
+    public NotificationInitializationSettings? InitializedSettings { get; private set; }
 
     public Action? OnResponse { get; private set; }
 
@@ -194,12 +194,12 @@ public sealed class FakeLinuxNotificationPlugin : ILinuxNotificationPlugin
 
     public List<int> CancelCalls { get; } = new();
 
-    public List<ShownLinuxNotification> Shown { get; } = new();
+    public List<ShownNotification> Shown { get; } = new();
 
     public void Tap() => OnResponse?.Invoke();
 
     public Task<bool?> InitializeAsync(
-        LinuxInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse)
     {
         InitializeCalls++;
@@ -225,7 +225,7 @@ public sealed class FakeLinuxNotificationPlugin : ILinuxNotificationPlugin
             throw ShowFailure;
         }
 
-        Shown.Add(new ShownLinuxNotification(id, title, body, notificationDetails, payload));
+        Shown.Add(new ShownNotification(id, title, body, notificationDetails, payload));
         return Task.CompletedTask;
     }
 

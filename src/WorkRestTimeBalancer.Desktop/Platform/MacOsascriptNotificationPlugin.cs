@@ -10,7 +10,7 @@ namespace WorkRestTimeBalancer.Desktop.Platform;
 /// возвращает идентификатор и не умеет закрывать чужие уведомления, поэтому
 /// <see cref="CancelAsync"/> и <see cref="CancelAllAsync"/> ничего не делают.
 /// </summary>
-public sealed class MacOsascriptNotificationPlugin : IMacNotificationPlugin
+public sealed class MacOsascriptNotificationPlugin : INotificationPlugin
 {
     private readonly Action<string>? _log;
     private readonly Func<string, Task> _run;
@@ -29,7 +29,7 @@ public sealed class MacOsascriptNotificationPlugin : IMacNotificationPlugin
     }
 
     public Task<bool?> InitializeAsync(
-        MacInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse) => Task.FromResult<bool?>(true);
 
     public async Task ShowAsync(

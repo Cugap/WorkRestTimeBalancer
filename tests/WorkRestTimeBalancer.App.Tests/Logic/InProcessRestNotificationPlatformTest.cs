@@ -1,18 +1,19 @@
 using WorkRestTimeBalancer.App.Desktop;
 using WorkRestTimeBalancer.App.Notifications;
 using WorkRestTimeBalancer.App.Tests.Support;
+using WorkRestTimeBalancer.Core;
 using Xunit;
 
 namespace WorkRestTimeBalancer.App.Tests.Logic;
 
-public sealed class MacRestNotificationPlatformTest
+public sealed class InProcessRestNotificationPlatformTest
 {
-    private static async Task<(FakeMacNotificationPlugin Plugin, FakeClock Clock, ManualTimerFactory Timers, MacRestNotificationPlatform Platform)> CreatePlatformAsync()
+    private static async Task<(FakeNotificationPlugin Plugin, FakeClock Clock, ManualTimerFactory Timers, InProcessRestNotificationPlatform Platform)> CreatePlatformAsync()
     {
-        var plugin = new FakeMacNotificationPlugin();
+        var plugin = new FakeNotificationPlugin();
         var clock = new FakeClock(new DateTime(2026, 3, 4, 9, 0, 0));
         var timers = new ManualTimerFactory();
-        var platform = new MacRestNotificationPlatform(
+        var platform = new InProcessRestNotificationPlatform(
             plugin: plugin,
             now: clock.Now,
             timerFactory: timers,
@@ -25,6 +26,23 @@ public sealed class MacRestNotificationPlatformTest
 
     private static RestNotificationDetails Details(bool suppressSound = false) =>
         new(Linux: new LinuxNotificationDetails { SuppressSound = suppressSound });
+
+    [Fact]
+    public async Task InitializePassesSettingsAndOpensOnTap()
+    {
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var opened = 0;
+
+        await platform.InitializeAsync(() => opened++);
+
+        Assert.True(platform.IsReady);
+        Assert.NotNull(plugin.InitializedSettings);
+        Assert.Equal("Открыть", plugin.InitializedSettings!.DefaultActionName);
+
+        plugin.Tap();
+        Assert.Equal(1, opened);
+    }
 
     [Fact]
     public async Task NotificationIsShownOnTimeWithSameData()
@@ -117,7 +135,7 @@ public sealed class MacRestNotificationPlatformTest
             new DateTime(2026, 3, 4, 9, 25, 0),
             Details(),
             "rest:offer");
-        plugin.InitializeFailure = new Exception("osascript unavailable");
+        plugin.InitializeFailure = new Exception("plugin unavailable");
         await platform.InitializeAsync(() => { });
         Assert.False(platform.IsReady);
 
@@ -164,7 +182,7 @@ public sealed class MacRestNotificationPlatformTest
     }
 
     [Fact]
-    public async Task CancelRemovesTimer()
+    public async Task CancelRemovesTimerAndShownNotification()
     {
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
         await platform.ScheduleAsync(
@@ -174,6 +192,7 @@ public sealed class MacRestNotificationPlatformTest
         await platform.CancelAsync(5);
 
         Assert.Empty(platform.ScheduledReminders);
+        Assert.Equal([5], plugin.CancelCalls);
         var timer = timers.Timers.Single();
         Assert.False(timer.IsActive);
         timer.Fire();
@@ -201,6 +220,7 @@ public sealed class MacRestNotificationPlatformTest
         Assert.Equal([2], platform.ScheduledReminders.Keys);
         Assert.False(timers.Timers[0].IsActive);
         Assert.True(timers.Timers[1].IsActive);
+        Assert.Empty(plugin.CancelCalls);
         Assert.Equal(0, plugin.CancelAllCalls);
 
         timers.Timers[0].Fire();
@@ -210,6 +230,37 @@ public sealed class MacRestNotificationPlatformTest
         timers.Timers[1].Fire();
         await SettleAsync();
         Assert.Equal(2, plugin.Shown.Single().Id);
+    }
+
+    [Fact]
+    public async Task CancelAllDoesNotTouchAlreadyShownNotifications()
+    {
+        var (plugin, _, timers, platform) = await CreatePlatformAsync();
+        foreach (var id in new[] { 3, 4 })
+        {
+            await platform.ScheduleAsync(
+                id,
+                "Пора отдохнуть",
+                id == 3 ? "первое" : "второе",
+                new DateTime(2026, 3, 4, 9, id == 3 ? 25 : 40, 0),
+                Details(),
+                "rest:offer");
+        }
+
+        timers.Timers[0].Fire();
+        await SettleAsync();
+        Assert.Single(plugin.Shown);
+
+        await platform.CancelAllAsync();
+
+        Assert.False(timers.Timers[1].IsActive);
+        Assert.Empty(plugin.CancelCalls);
+        Assert.Equal(0, plugin.CancelAllCalls);
+        Assert.Single(plugin.Shown);
+        Assert.Empty(platform.ScheduledReminders);
+        timers.Timers[1].Fire();
+        await SettleAsync();
+        Assert.Single(plugin.Shown);
     }
 
     [Fact]
@@ -224,13 +275,14 @@ public sealed class MacRestNotificationPlatformTest
 
         Assert.Empty(platform.ScheduledReminders);
         Assert.False(timers.Timers.Single().IsActive);
+        Assert.Equal(1, plugin.CancelAllCalls);
     }
 
     [Fact]
     public async Task PluginShowErrorsDoNotBreakOtherTimers()
     {
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
-        plugin.ShowFailure = new Exception("osascript failed");
+        plugin.ShowFailure = new Exception("plugin unavailable");
         foreach (var id in new[] { 1, 2 })
         {
             await platform.ScheduleAsync(
@@ -258,11 +310,12 @@ public sealed class MacRestNotificationPlatformTest
             8, "Пора отдохнуть", "Короткий отдых · 3 мин",
             new DateTime(2026, 3, 4, 9, 25, 0), Details(), "rest:offer");
 
-        plugin.CancelFailure = new Exception("osascript failed");
-        plugin.CancelAllFailure = new Exception("osascript failed");
+        plugin.CancelFailure = new Exception("plugin unavailable");
+        plugin.CancelAllFailure = new Exception("no notification server");
         await platform.CancelAsync(8);
         await platform.ClearPreviousRunAsync(keepId: null);
 
+        Assert.Equal([8], plugin.CancelCalls);
         Assert.Equal(1, plugin.CancelAllCalls);
         Assert.Empty(platform.ScheduledReminders);
         Assert.False(timers.Timers.Single().IsActive);
@@ -273,11 +326,11 @@ public sealed class MacRestNotificationPlatformTest
     {
         var clock = new FakeClock(new DateTime(2026, 3, 4, 9, 0, 0));
         var timers = new ManualTimerFactory();
-        var plugin = new FakeMacNotificationPlugin
+        var plugin = new FakeNotificationPlugin
         {
-            InitializeFailure = new Exception("osascript unavailable"),
+            InitializeFailure = new Exception("plugin unavailable"),
         };
-        var platform = new MacRestNotificationPlatform(
+        var platform = new InProcessRestNotificationPlatform(
             plugin: plugin,
             now: clock.Now,
             timerFactory: timers,
@@ -295,20 +348,21 @@ public sealed class MacRestNotificationPlatformTest
     }
 
     [Fact]
-    public async Task ClickDoesNotRaiseWindowOnMac()
+    public async Task LaunchFromNotificationIsNotSupported()
     {
-        var plugin = new FakeMacNotificationPlugin();
-        var platform = new MacRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
 
         Assert.False(await platform.LaunchedFromNotificationAsync());
         Assert.Null(await platform.LaunchedReminderIdAsync());
+        Assert.Equal(0, plugin.InitializeCalls);
     }
 
     [Fact]
-    public async Task MacReportsHonestReminderStatus()
+    public async Task ReportsHonestReminderStatusWithOnlyWhileRunning()
     {
-        var plugin = new FakeMacNotificationPlugin();
-        var platform = new MacRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
         var status = new ReminderStatus(ExactAlarms: true, NotificationsAllowed: true)
         {
             OnlyWhileRunning = true,
@@ -321,16 +375,20 @@ public sealed class MacRestNotificationPlatformTest
         Assert.Equal(status, await platform.RequestFullScreenIntentAsync());
         Assert.False(await platform.ShowOfferNotificationAsync(1, "rest_short", "t", "b", true));
         Assert.False(await platform.ScheduleTestOfferNotificationAsync(1, "rest_short", "t", "b", true, TimeSpan.FromSeconds(1)));
+        Assert.Equal(0, plugin.CancelAllCalls);
+        Assert.Empty(plugin.Shown);
     }
 
-    [Fact]
-    public async Task DefaultPlatformOnMacIsMacPlatform()
+    [Theory]
+    [InlineData(PlatformKind.Linux)]
+    [InlineData(PlatformKind.MacOS)]
+    public async Task DefaultPlatformOnLinuxAndMacIsInProcessPlatform(PlatformKind kind)
     {
-        PlatformContext.Kind = PlatformKind.MacOS;
+        PlatformContext.Kind = kind;
         try
         {
-            Assert.IsType<MacRestNotificationPlatform>(
-                RestNotificationPlatformSelector.Create(PlatformKind.MacOS));
+            Assert.IsType<InProcessRestNotificationPlatform>(
+                RestNotificationPlatformSelector.Create(kind));
             var notifications = new RestNotifications();
             Assert.True((await notifications.ReadAsync()).OnlyWhileRunning);
         }
@@ -341,12 +399,40 @@ public sealed class MacRestNotificationPlatformTest
     }
 
     [Fact]
-    public async Task MacTestNotificationFiresByTimer()
+    public void OnAndroidAndWindowsNativePlatformIsChosen()
     {
-        var plugin = new FakeMacNotificationPlugin();
+        var native = new FakeRestNotificationPlatform();
+        foreach (var platform in new[] { PlatformKind.Android, PlatformKind.Windows })
+        {
+            Assert.Same(
+                native,
+                RestNotificationPlatformSelector.Create(platform, () => native));
+        }
+    }
+
+    [Fact]
+    public async Task NotificationTapReachesShell()
+    {
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var notifications = new RestNotifications(platform: platform);
+        var opened = 0;
+        notifications.OnOpenRequested = () => opened++;
+
+        await notifications.InitializeAsync();
+        plugin.Tap();
+
+        Assert.Equal(1, opened);
+        Assert.Equal(1, plugin.CancelAllCalls);
+    }
+
+    [Fact]
+    public async Task TestNotificationFiresByTimer()
+    {
+        var plugin = new FakeNotificationPlugin();
         var clock = new FakeClock(DateTime.Now);
         var timers = new ManualTimerFactory();
-        var platform = new MacRestNotificationPlatform(
+        var platform = new InProcessRestNotificationPlatform(
             plugin: plugin,
             now: clock.Now,
             timerFactory: timers,
@@ -370,142 +456,8 @@ public sealed class MacRestNotificationPlatformTest
         Assert.False(string.IsNullOrEmpty(shown.Title));
         Assert.False(string.IsNullOrEmpty(shown.Body));
         Assert.Equal(RestNotifications.RestReminderPayload, shown.Payload);
+        Assert.NotNull(shown.Details?.Linux);
+        Assert.False(shown.Details!.Linux!.SuppressSound);
         Assert.Empty(notifications.ScheduledReminders);
-    }
-
-    [Fact]
-    public void NotificationScriptBuildsExpectedOascriptArgument()
-    {
-        var script = MacAppleScript.NotificationScript("Пора отдохнуть", "Короткий отдых · 3 мин");
-
-        Assert.Equal(
-            "display notification \"Короткий отдых · 3 мин\" with title \"Пора отдохнуть\"",
-            script);
-    }
-
-    [Fact]
-    public void NotificationScriptEscapesQuotesAndBackslashes()
-    {
-        var script = MacAppleScript.NotificationScript("a\"b\\c", "x\"y");
-
-        Assert.Equal(
-            "display notification \"x\\\"y\" with title \"a\\\"b\\\\c\"",
-            script);
-    }
-
-    [Fact]
-    public void NotificationScriptEscapesNewlines()
-    {
-        var script = MacAppleScript.NotificationScript("t", "line1\nline2\rline3");
-
-        Assert.Equal(
-            "display notification \"line1\\nline2\\rline3\" with title \"t\"",
-            script);
-    }
-
-    [Fact]
-    public void NotificationScriptCannotBreakOutOfAppleString()
-    {
-        // Злоумышленник пытается закрыть строку и вписать свою команду AppleScript.
-        var evil = "x\" with title \"y\" with sound \"z";
-        var script = MacAppleScript.NotificationScript(evil, evil);
-
-        // Все кавычки внутри литералов экранированы: остаются только 4 парные
-        // ограничительные кавычки (по паре на body и title).
-        var unescapedQuotes = 0;
-        for (var i = 0; i < script.Length; i++)
-        {
-            if (script[i] == '"' && (i == 0 || script[i - 1] != '\\'))
-            {
-                unescapedQuotes++;
-            }
-        }
-
-        Assert.Equal(4, unescapedQuotes);
-    }
-}
-
-public sealed record ShownMacNotification(
-    int Id,
-    string? Title,
-    string? Body,
-    RestNotificationDetails? Details,
-    string? Payload);
-
-public sealed class FakeMacNotificationPlugin : IMacNotificationPlugin
-{
-    public MacInitializationSettings? InitializedSettings { get; private set; }
-
-    public Action? OnResponse { get; private set; }
-
-    public bool? InitializeResult { get; set; } = true;
-
-    public Exception? InitializeFailure { get; set; }
-
-    public Exception? ShowFailure { get; set; }
-
-    public Exception? CancelFailure { get; set; }
-
-    public Exception? CancelAllFailure { get; set; }
-
-    public int InitializeCalls { get; private set; }
-
-    public int CancelAllCalls { get; private set; }
-
-    public List<int> CancelCalls { get; } = new();
-
-    public List<ShownMacNotification> Shown { get; } = new();
-
-    public Task<bool?> InitializeAsync(
-        MacInitializationSettings settings,
-        Action onDidReceiveNotificationResponse)
-    {
-        InitializeCalls++;
-        InitializedSettings = settings;
-        OnResponse = onDidReceiveNotificationResponse;
-        if (InitializeFailure is not null)
-        {
-            throw InitializeFailure;
-        }
-
-        return Task.FromResult(InitializeResult);
-    }
-
-    public Task ShowAsync(
-        int id,
-        string? title,
-        string? body,
-        RestNotificationDetails? notificationDetails,
-        string? payload)
-    {
-        if (ShowFailure is not null)
-        {
-            throw ShowFailure;
-        }
-
-        Shown.Add(new ShownMacNotification(id, title, body, notificationDetails, payload));
-        return Task.CompletedTask;
-    }
-
-    public Task CancelAsync(int id)
-    {
-        CancelCalls.Add(id);
-        if (CancelFailure is not null)
-        {
-            throw CancelFailure;
-        }
-
-        return Task.CompletedTask;
-    }
-
-    public Task CancelAllAsync()
-    {
-        CancelAllCalls++;
-        if (CancelAllFailure is not null)
-        {
-            throw CancelAllFailure;
-        }
-
-        return Task.CompletedTask;
     }
 }

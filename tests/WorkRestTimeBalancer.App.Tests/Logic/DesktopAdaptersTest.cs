@@ -142,7 +142,7 @@ public sealed class DesktopAdaptersTest : IDisposable
             sessionAddress: () => null);
 
         var ready = await plugin.InitializeAsync(
-            new LinuxInitializationSettings("Открыть"),
+            new NotificationInitializationSettings("Открыть"),
             () => { });
         await plugin.ShowAsync(1, "t", "b", null, null);
         await plugin.CancelAsync(1);
