@@ -77,7 +77,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 
     public bool ShowPermissionsUnavailable => Snapshot is not null && Snapshot.Permissions is null;
 
-    public bool HasPermissions => Snapshot?.Permissions is not null;
+    public bool ShowPermissionsNotApplicableLine =>
+        Snapshot?.Permissions is { PermissionsNotApplicable: true };
+
+    public bool ShowPermissionsNotificationsLine =>
+        Snapshot?.Permissions is { PermissionsNotApplicable: false };
 
     public string PermissionsNotificationsLine => Snapshot?.Permissions is { } permissions
         ? $"Уведомления: {(permissions.NotificationsAllowed ? "разрешены" : "запрещены")}"
@@ -86,7 +90,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     public bool IsOnlyWhileRunning => Snapshot?.Permissions?.OnlyWhileRunning == true;
 
     public bool ShowAndroidPermissionLines =>
-        Snapshot?.Permissions is { OnlyWhileRunning: false };
+        Snapshot?.Permissions is { OnlyWhileRunning: false, PermissionsNotApplicable: false };
 
     public string ExactAlarmsLine => Snapshot?.Permissions is { } permissions
         ? $"Точные будильники: {(permissions.ExactAlarms ? "есть" : "нет")}"

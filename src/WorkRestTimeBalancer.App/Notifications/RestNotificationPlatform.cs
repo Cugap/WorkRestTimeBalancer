@@ -32,71 +32,17 @@ public static class RestNotificationChannels
     };
 }
 
-public enum NotificationImportance
-{
-    High,
-}
-
-public enum NotificationPriority
-{
-    High,
-}
-
-public enum NotificationVisibility
-{
-    Public,
-}
-
-public enum NotificationCategory
-{
-    Reminder,
-}
-
-public sealed record AndroidNotificationDetails(
-    string ChannelId,
-    string ChannelName,
-    string ChannelDescription)
-{
-    public NotificationImportance Importance { get; init; } = NotificationImportance.High;
-
-    public NotificationPriority Priority { get; init; } = NotificationPriority.High;
-
-    public NotificationCategory Category { get; init; } = NotificationCategory.Reminder;
-
-    public bool FullScreenIntent { get; init; }
-
-    public NotificationVisibility Visibility { get; init; } = NotificationVisibility.Public;
-
-    public bool PlaySound { get; init; }
-
-    public bool EnableVibration { get; init; }
-
-    public bool Silent { get; init; }
-
-    public bool AutoCancel { get; init; }
-}
-
-public sealed record WindowsNotificationAudio(bool IsSilent);
-
-public sealed record WindowsNotificationDetails
-{
-    public WindowsNotificationAudio? Audio { get; init; }
-
-    public static WindowsNotificationDetails Silent() =>
-        new() { Audio = new WindowsNotificationAudio(true) };
-}
-
-public sealed record LinuxNotificationDetails
-{
-    public bool SuppressSound { get; init; }
-
-    public string? Sound { get; init; }
-}
-
-public sealed record RestNotificationDetails(
-    AndroidNotificationDetails? Android = null,
-    WindowsNotificationDetails? Windows = null,
-    LinuxNotificationDetails? Linux = null);
+/// <summary>
+/// Намерение напоминания: какой отдых предложить, какой текст показать, в какой
+/// момент и со звуком ли. Каждый адаптер платформы строит из намерения свои
+/// детали — вызывающий код платформенные формы не собирает.
+/// </summary>
+public sealed record RestNotificationIntent(
+    RestKind Kind,
+    string Title,
+    string Body,
+    DateTime At,
+    bool PlaySound);
 
 /// <summary>
 /// Платформенные операции, которые нужны напоминаниям: инициализация плагина,
@@ -116,10 +62,6 @@ public interface IRestNotificationPlatform
 
     Task<ReminderStatus> RequestPermissionsAsync();
 
-    Task<ReminderStatus> RequestExactAlarmsAsync();
-
-    Task<ReminderStatus> RequestFullScreenIntentAsync();
-
     Task CancelAllAsync(int? keepId = null);
 
     Task CancelAsync(int id);
@@ -128,7 +70,26 @@ public interface IRestNotificationPlatform
 
     IReadOnlyDictionary<int, DateTime> ScheduledReminders { get; }
 
+    /// <summary>
+    /// Записать напоминание на момент из намерения. Точность: true — точное,
+    /// false — неточное (бывает только на Android), null — не записано.
+    /// </summary>
+    Task<bool?> ScheduleAsync(int id, RestNotificationIntent intent, string payload);
+}
+
+/// <summary>
+/// Android-специфичные возможности платформы напоминаний: нативное предложение
+/// с полноэкранным намерением, тестовое предложение и запросы Android-
+/// разрешений. Реализует их только Android-адаптер; обращаются к ним только
+/// когда они есть.
+/// </summary>
+public interface IAndroidRestNotificationPlatform
+{
     bool SupportsNativeOffer { get; }
+
+    Task<ReminderStatus> RequestExactAlarmsAsync();
+
+    Task<ReminderStatus> RequestFullScreenIntentAsync();
 
     Task<bool> ShowOfferNotificationAsync(
         int id,
@@ -144,28 +105,16 @@ public interface IRestNotificationPlatform
         string body,
         bool playSound,
         TimeSpan delay);
-
-    Task<bool?> ScheduleAsync(
-        int id,
-        string title,
-        string body,
-        DateTime at,
-        RestNotificationDetails details,
-        string payload);
 }
 
 /// <summary>Платформа напоминаний, недоступная без настоящего адаптера (заглушка).</summary>
 public sealed class UnavailableRestNotificationPlatform : IRestNotificationPlatform
 {
-    private static readonly ReminderStatus UnknownStatus = new(
-        ExactAlarms: true,
-        NotificationsAllowed: true);
+    private static readonly ReminderStatus UnknownStatus = ReminderStatus.NotApplicable();
 
     public bool IsReady => false;
 
     public IReadOnlyDictionary<int, DateTime> ScheduledReminders => new Dictionary<int, DateTime>();
-
-    public bool SupportsNativeOffer => false;
 
     public Task InitializeAsync(Action onOpen) => Task.CompletedTask;
 
@@ -179,36 +128,12 @@ public sealed class UnavailableRestNotificationPlatform : IRestNotificationPlatf
 
     public Task<ReminderStatus> RequestPermissionsAsync() => Task.FromResult(UnknownStatus);
 
-    public Task<ReminderStatus> RequestExactAlarmsAsync() => Task.FromResult(UnknownStatus);
-
-    public Task<ReminderStatus> RequestFullScreenIntentAsync() => Task.FromResult(UnknownStatus);
-
     public Task CancelAllAsync(int? keepId = null) => Task.CompletedTask;
 
     public Task CancelAsync(int id) => Task.CompletedTask;
 
-    public Task<bool> ShowOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound) => Task.FromResult(false);
-
-    public Task<bool> ScheduleTestOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound,
-        TimeSpan delay) => Task.FromResult(false);
-
-    public Task<bool?> ScheduleAsync(
-        int id,
-        string title,
-        string body,
-        DateTime at,
-        RestNotificationDetails details,
-        string payload) => Task.FromResult<bool?>(null);
+    public Task<bool?> ScheduleAsync(int id, RestNotificationIntent intent, string payload) =>
+        Task.FromResult<bool?>(null);
 }
 
 /// <summary>

@@ -1,4 +1,5 @@
 using WorkRestTimeBalancer.App.Notifications;
+using WorkRestTimeBalancer.Core;
 using WorkRestTimeBalancer.Desktop.Platform;
 using Xunit;
 
@@ -60,6 +61,27 @@ public sealed class MacAppleScriptTest
 
 public sealed class MacOsascriptNotificationPluginTest
 {
+    private static RestNotificationIntent Intent(bool playSound) =>
+        new(
+            RestKind.Short,
+            "Пора отдохнуть",
+            "Короткий отдых · 3 мин",
+            new DateTime(2026, 3, 4, 9, 25, 0),
+            playSound);
+
+    private static (MacOsascriptNotificationPlugin Plugin, List<(string Program, IReadOnlyList<string> Args)> Commands)
+        CreatePlugin(Action<string>? log = null, Func<string, IReadOnlyList<string>, Task>? run = null)
+    {
+        var commands = new List<(string Program, IReadOnlyList<string> Args)>();
+        Func<string, IReadOnlyList<string>, Task> record = (program, args) =>
+        {
+            commands.Add((program, args));
+            return Task.CompletedTask;
+        };
+        var plugin = new MacOsascriptNotificationPlugin(log: log, run: run ?? record);
+        return (plugin, commands);
+    }
+
     [Fact]
     public async Task InitializeReportsReadyWithoutClickSupport()
     {
@@ -75,30 +97,51 @@ public sealed class MacOsascriptNotificationPluginTest
     [Fact]
     public async Task ShowRunsEscapedOsascriptScript()
     {
-        var scripts = new List<string>();
-        var plugin = new MacOsascriptNotificationPlugin(
-            run: script =>
-            {
-                scripts.Add(script);
-                return Task.CompletedTask;
-            });
+        var (plugin, commands) = CreatePlugin();
 
-        await plugin.ShowAsync(1, "Пора отдохнуть", "Короткий отдых · 3 мин", null, null);
+        await plugin.ShowAsync(1, Intent(playSound: false), null);
 
+        var (program, args) = Assert.Single(commands);
+        Assert.Equal("osascript", program);
         Assert.Equal(
-            "display notification \"Короткий отдых · 3 мин\" with title \"Пора отдохнуть\"",
-            scripts.Single());
+            [
+                "-e",
+                "display notification \"Короткий отдых · 3 мин\" with title \"Пора отдохнуть\"",
+            ],
+            args);
+    }
+
+    [Fact]
+    public async Task ShowWithoutSoundRunsNoAfplay()
+    {
+        var (plugin, commands) = CreatePlugin();
+
+        await plugin.ShowAsync(1, Intent(playSound: false), null);
+
+        Assert.DoesNotContain(commands, command => command.Program == "afplay");
+    }
+
+    [Fact]
+    public async Task ShowWithSoundPlaysSystemSoundViaAfplay()
+    {
+        var (plugin, commands) = CreatePlugin();
+
+        await plugin.ShowAsync(1, Intent(playSound: true), null);
+
+        Assert.Equal(["osascript", "afplay"], commands.Select(command => command.Program));
+        var afplay = commands.Single(command => command.Program == "afplay");
+        Assert.Equal(["/System/Library/Sounds/Glass.aiff"], afplay.Args);
     }
 
     [Fact]
     public async Task ShowFailureIsLoggedAndSwallowed()
     {
         var logs = new List<string>();
-        var plugin = new MacOsascriptNotificationPlugin(
+        var (plugin, _) = CreatePlugin(
             log: logs.Add,
-            run: _ => Task.FromException(new Exception("osascript unavailable")));
+            run: (_, _) => Task.FromException(new Exception("osascript unavailable")));
 
-        await plugin.ShowAsync(1, "t", "b", null, null);
+        await plugin.ShowAsync(1, Intent(playSound: false), null);
 
         Assert.Contains(
             logs,
@@ -106,19 +149,30 @@ public sealed class MacOsascriptNotificationPluginTest
     }
 
     [Fact]
+    public async Task SoundFailureIsLoggedAndSwallowed()
+    {
+        var logs = new List<string>();
+        var (plugin, _) = CreatePlugin(
+            log: logs.Add,
+            run: (program, _) => program == "afplay"
+                ? Task.FromException(new Exception("afplay unavailable"))
+                : Task.CompletedTask);
+
+        await plugin.ShowAsync(1, Intent(playSound: true), null);
+
+        Assert.Contains(
+            logs,
+            message => message.Contains("rest reminders: sound failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task CancelAndCancelAllAreNoOps()
     {
-        var runs = 0;
-        var plugin = new MacOsascriptNotificationPlugin(
-            run: _ =>
-            {
-                runs++;
-                return Task.CompletedTask;
-            });
+        var (plugin, commands) = CreatePlugin();
 
         await plugin.CancelAsync(1);
         await plugin.CancelAllAsync();
 
-        Assert.Equal(0, runs);
+        Assert.Empty(commands);
     }
 }

@@ -54,6 +54,21 @@ public sealed record ReminderStatus(
     public bool OnlyWhileRunning { get; init; }
 
     public bool OemBackgroundHint { get; init; }
+
+    /// <summary>
+    /// Разрешения Android-вида (точные будильники, полноэкранные уведомления,
+    /// оптимизация батареи) не применимы на этой платформе: экраны разрешений и
+    /// диагностики не должны показывать выдуманные granted-значения.
+    /// </summary>
+    public bool PermissionsNotApplicable { get; init; }
+
+    /// <summary>Честный статус платформы без Android-разрешений.</summary>
+    public static ReminderStatus NotApplicable(bool onlyWhileRunning = false) =>
+        new(ExactAlarms: true, NotificationsAllowed: true)
+        {
+            PermissionsNotApplicable = true,
+            OnlyWhileRunning = onlyWhileRunning,
+        };
 }
 
 /// <summary>Источник состояния разрешений напоминаний.</summary>
@@ -98,6 +113,11 @@ public static class ReminderStatusCapabilities
         this ReminderStatus status,
         IReminderStatusSource source)
     {
+        if (status.PermissionsNotApplicable)
+        {
+            return Array.Empty<CapabilityProblem>();
+        }
+
         var problems = new List<CapabilityProblem>();
         if (!status.NotificationsAllowed)
         {

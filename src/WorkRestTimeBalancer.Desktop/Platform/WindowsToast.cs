@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using WorkRestTimeBalancer.App.Notifications;
 
 namespace WorkRestTimeBalancer.Desktop.Platform;
 
@@ -23,9 +22,6 @@ public static class WindowsNotificationConstants
 public static class WindowsToastXml
 {
     public const string LaunchArgument = "show";
-
-    public static bool IsSilent(WindowsNotificationDetails? details) =>
-        details?.Audio?.IsSilent == true;
 
     public static string Build(string title, string body, bool silent)
     {

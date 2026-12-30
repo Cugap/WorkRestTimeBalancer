@@ -22,9 +22,7 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
 {
     public const string Aumid = WindowsNotificationConstants.Aumid;
 
-    private static readonly ReminderStatus WindowsStatus = new(
-        ExactAlarms: true,
-        NotificationsAllowed: true);
+    private static readonly ReminderStatus WindowsStatus = ReminderStatus.NotApplicable();
 
     private readonly Func<DateTime> _now;
     private readonly Action<string>? _log;
@@ -55,8 +53,6 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
             }
         }
     }
-
-    public bool SupportsNativeOffer => false;
 
     public Task InitializeAsync(Action onOpen)
     {
@@ -92,25 +88,6 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
     public Task<ReminderStatus> ReadStatusAsync() => Task.FromResult(WindowsStatus);
 
     public Task<ReminderStatus> RequestPermissionsAsync() => Task.FromResult(WindowsStatus);
-
-    public Task<ReminderStatus> RequestExactAlarmsAsync() => Task.FromResult(WindowsStatus);
-
-    public Task<ReminderStatus> RequestFullScreenIntentAsync() => Task.FromResult(WindowsStatus);
-
-    public Task<bool> ShowOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound) => Task.FromResult(false);
-
-    public Task<bool> ScheduleTestOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound,
-        TimeSpan delay) => Task.FromResult(false);
 
     public Task ClearPreviousRunAsync(int? keepId)
     {
@@ -189,22 +166,16 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
         return Task.CompletedTask;
     }
 
-    public async Task<bool?> ScheduleAsync(
-        int id,
-        string title,
-        string body,
-        DateTime at,
-        RestNotificationDetails details,
-        string payload)
+    public Task<bool?> ScheduleAsync(int id, RestNotificationIntent intent, string payload)
     {
         if (!_ready)
         {
-            return null;
+            return Task.FromResult<bool?>(null);
         }
 
-        if (at <= _now())
+        if (intent.At <= _now())
         {
-            return null;
+            return Task.FromResult<bool?>(null);
         }
 
 #if WINDOWS
@@ -212,10 +183,10 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
         {
             var xml = new XmlDocument();
             xml.LoadXml(WindowsToastXml.Build(
-                title,
-                body,
-                WindowsToastXml.IsSilent(details.Windows)));
-            var scheduled = new ScheduledToastNotification(xml, new DateTimeOffset(at))
+                intent.Title,
+                intent.Body,
+                silent: !intent.PlaySound));
+            var scheduled = new ScheduledToastNotification(xml, new DateTimeOffset(intent.At))
             {
                 Id = WindowsToastRules.ToastId(id),
                 Tag = WindowsToastRules.ToastTag(id),
@@ -225,23 +196,21 @@ public sealed class WindowsRestNotificationPlatform : IRestNotificationPlatform
             notifier.AddToSchedule(scheduled);
             lock (_gate)
             {
-                _scheduled[id] = at;
+                _scheduled[id] = intent.At;
             }
 
-            return true;
+            return Task.FromResult<bool?>(true);
         }
         catch (Exception error)
         {
             _log?.Invoke($"rest reminders: schedule failed: {error}");
-            return null;
+            return Task.FromResult<bool?>(null);
         }
 #else
-        _ = title;
-        _ = body;
-        _ = details;
+        _ = intent;
         _ = payload;
         _log?.Invoke("rest reminders: schedule failed: Windows notifications require Windows");
-        return null;
+        return Task.FromResult<bool?>(null);
 #endif
     }
 

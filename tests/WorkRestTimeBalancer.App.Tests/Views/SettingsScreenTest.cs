@@ -505,6 +505,23 @@ public sealed class SettingsScreenTest
         Assert.False(h.IsVisible("settings-oem-background-hint"));
     }
 
+    [AvaloniaFact]
+    public async Task DesktopWithoutAndroidPermissionsHonestlySaysNotApplicable()
+    {
+        var status = new FakeReminderStatusSource(ReminderStatus.NotApplicable());
+        using var h = await PumpAppAsync(reminderStatus: status);
+        await OpenSettingsAsync();
+
+        Assert.True(h.HasTextContaining("не применимы на этой платформе"));
+        Assert.False(h.HasTextContaining("Напоминания точные"));
+        Assert.False(h.HasTextContaining("Напоминания неточные"));
+        Assert.False(h.IsVisible("settings-request-exact-alarms"));
+        Assert.False(h.IsVisible("settings-request-full-screen-intent"));
+        Assert.False(h.IsVisible("settings-notifications-blocked"));
+        Assert.False(h.IsVisible("settings-battery-optimization"));
+        Assert.False(h.IsVisible("settings-oem-background-hint"));
+    }
+
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]

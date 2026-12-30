@@ -134,7 +134,7 @@ public sealed class StrictModeShellTest
     [AvaloniaFact]
     public async Task StrictTickerShowsNewOfferNativelyExactlyOnce()
     {
-        var platform = new FakeRestNotificationPlatform();
+        var platform = new FakeAndroidRestNotificationPlatform();
         var notifications = new RestNotifications(platform: platform);
         await notifications.InitializeAsync();
         var engine = new WorkDayEngine(

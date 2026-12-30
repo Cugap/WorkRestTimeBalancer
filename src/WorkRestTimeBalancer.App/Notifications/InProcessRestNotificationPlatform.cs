@@ -18,12 +18,7 @@ public interface INotificationPlugin
         NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse);
 
-    Task ShowAsync(
-        int id,
-        string? title,
-        string? body,
-        RestNotificationDetails? notificationDetails,
-        string? payload);
+    Task ShowAsync(int id, RestNotificationIntent intent, string? payload);
 
     Task CancelAsync(int id);
 
@@ -37,12 +32,7 @@ public sealed class NullNotificationPlugin : INotificationPlugin
         NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse) => Task.FromResult<bool?>(false);
 
-    public Task ShowAsync(
-        int id,
-        string? title,
-        string? body,
-        RestNotificationDetails? notificationDetails,
-        string? payload) => Task.CompletedTask;
+    public Task ShowAsync(int id, RestNotificationIntent intent, string? payload) => Task.CompletedTask;
 
     public Task CancelAsync(int id) => Task.CompletedTask;
 
@@ -82,23 +72,6 @@ public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatfor
     public IReadOnlyDictionary<int, DateTime> ScheduledReminders =>
         _scheduled.ToDictionary(pair => pair.Key, pair => pair.Value.At);
 
-    public bool SupportsNativeOffer => false;
-
-    public Task<bool> ShowOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound) => Task.FromResult(false);
-
-    public Task<bool> ScheduleTestOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound,
-        TimeSpan delay) => Task.FromResult(false);
-
     public async Task InitializeAsync(Action onOpen)
     {
         try
@@ -122,13 +95,7 @@ public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatfor
         }
     }
 
-    public Task<bool?> ScheduleAsync(
-        int id,
-        string title,
-        string body,
-        DateTime at,
-        RestNotificationDetails details,
-        string payload)
+    public Task<bool?> ScheduleAsync(int id, RestNotificationIntent intent, string payload)
     {
         if (_scheduled.Remove(id, out var previous))
         {
@@ -141,13 +108,13 @@ public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatfor
         }
 
         var now = _now();
-        if (at <= now)
+        if (intent.At <= now)
         {
             return Task.FromResult<bool?>(null);
         }
 
-        var scheduled = new ScheduledNotification(at, title, body, details, payload);
-        scheduled.Timer = _timerFactory.CreateOneShot(at - now, () => _ = ShowAsync(id));
+        var scheduled = new ScheduledNotification(intent, payload);
+        scheduled.Timer = _timerFactory.CreateOneShot(intent.At - now, () => _ = ShowAsync(id));
         _scheduled[id] = scheduled;
         return Task.FromResult<bool?>(true);
     }
@@ -161,12 +128,7 @@ public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatfor
 
         await IgnorePlatformErrorsAsync(
             "show",
-            () => _plugin.ShowAsync(
-                id,
-                scheduled.Title,
-                scheduled.Body,
-                scheduled.Details,
-                scheduled.Payload)).ConfigureAwait(false);
+            () => _plugin.ShowAsync(id, scheduled.Intent, scheduled.Payload)).ConfigureAwait(false);
     }
 
     public async Task ClearPreviousRunAsync(int? keepId)
@@ -182,10 +144,6 @@ public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatfor
     public Task<ReminderStatus> ReadStatusAsync() => Task.FromResult(Status);
 
     public Task<ReminderStatus> RequestPermissionsAsync() => ReadStatusAsync();
-
-    public Task<ReminderStatus> RequestExactAlarmsAsync() => ReadStatusAsync();
-
-    public Task<ReminderStatus> RequestFullScreenIntentAsync() => ReadStatusAsync();
 
     public Task CancelAllAsync(int? keepId = null)
     {
@@ -203,12 +161,7 @@ public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatfor
         await IgnorePlatformErrorsAsync("cancel", () => _plugin.CancelAsync(id)).ConfigureAwait(false);
     }
 
-    private static ReminderStatus Status => new(
-        ExactAlarms: true,
-        NotificationsAllowed: true)
-    {
-        OnlyWhileRunning = true,
-    };
+    private static ReminderStatus Status => ReminderStatus.NotApplicable(onlyWhileRunning: true);
 
     private void _cancelTimers(int? exceptId)
     {
@@ -236,27 +189,15 @@ public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatfor
 
     private sealed class ScheduledNotification
     {
-        public ScheduledNotification(
-            DateTime at,
-            string title,
-            string body,
-            RestNotificationDetails details,
-            string payload)
+        public ScheduledNotification(RestNotificationIntent intent, string payload)
         {
-            At = at;
-            Title = title;
-            Body = body;
-            Details = details;
+            Intent = intent;
             Payload = payload;
         }
 
-        public DateTime At { get; }
+        public DateTime At => Intent.At;
 
-        public string Title { get; }
-
-        public string Body { get; }
-
-        public RestNotificationDetails Details { get; }
+        public RestNotificationIntent Intent { get; }
 
         public string Payload { get; }
 
