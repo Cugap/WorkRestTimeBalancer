@@ -115,29 +115,11 @@ public sealed class WorkDayEngine
     private DateTime? _pausedAt;
     private DateTime? _workWindowEndsAt;
 
-    /// <summary>Момент следующего короткого отдыха по счётчику ритма.</summary>
-    private DateTime? _nextShortRestAt;
-
-    /// <summary>Момент следующего длинного отдыха по счётчику ритма.</summary>
-    private DateTime? _nextLongRestAt;
-
-    /// <summary>Момент предложения обеда в текущем рабочем дне с учётом отложений.</summary>
-    private DateTime? _nextMealAt;
-
-    /// <summary>Обед в этом рабочем дне уже состоялся (начат или пропущен).</summary>
-    private bool _mealTaken;
-
     /// <summary>
-    /// Момент ближайшего предложения отдыха: минимум из счётчиков и обеда или
-    /// отложенный момент.
+    /// Состояние Ритма одним модулем: счётчики отдыха, отметка о состоявшемся
+    /// обеде и якорь предложения (момент, вид и число отложений).
     /// </summary>
-    private DateTime? _nextRestAt;
-
-    /// <summary>
-    /// Вид отдыха, который будет предложен в <see cref="_nextRestAt"/>. Отложение
-    /// его не меняет, поэтому отложенный длинный отдых остаётся длинным.
-    /// </summary>
-    private RestKind? _offerKind;
+    private readonly RhythmState _rhythm = new();
 
     /// <summary>Вид предложенного или идущего отдыха.</summary>
     private RestKind? _currentRestKind;
@@ -167,7 +149,6 @@ public sealed class WorkDayEngine
     /// </summary>
     private TimeSpan? _restPlannedDuration;
     private DateTime? _workIntervalStartedAt;
-    private int _postponesUsed;
     private IReadOnlyList<Exercise> _restExercises = Array.Empty<Exercise>();
     private WorkDayEvent? _lastRestFinished;
     private int _nextExerciseIndex;
@@ -252,19 +233,19 @@ public sealed class WorkDayEngine
         runningSince: _runningSince,
         pausedAt: _pausedAt,
         workWindowEndsAt: _workWindowEndsAt,
-        nextShortRestAt: _nextShortRestAt,
-        nextLongRestAt: _nextLongRestAt,
-        nextMealAt: _nextMealAt,
-        mealTaken: _mealTaken,
-        nextRestAt: _nextRestAt,
-        offerKind: _offerKind,
+        nextShortRestAt: _rhythm.ShortAt,
+        nextLongRestAt: _rhythm.LongAt,
+        nextMealAt: _rhythm.MealAt,
+        mealTaken: _rhythm.MealTaken,
+        nextRestAt: _rhythm.NextRestAt,
+        offerKind: _rhythm.OfferKind,
         currentRestKind: _currentRestKind,
         restOffered: _restOffered,
         restEndsAt: _restEndsAt,
         restStartedAt: _restStartedAt,
         restPlannedDuration: _restPlannedDuration,
         workIntervalStartedAt: _workIntervalStartedAt,
-        postponesUsed: _postponesUsed,
+        postponesUsed: _rhythm.PostponesUsed,
         restExercises: _restExercises,
         nextExerciseIndex: _nextExerciseIndex,
         restExerciseStartIndex: _restExerciseStartIndex);
@@ -277,12 +258,14 @@ public sealed class WorkDayEngine
         _runningSince = state.RunningSince;
         _pausedAt = state.PausedAt;
         _workWindowEndsAt = state.WorkWindowEndsAt;
-        _nextShortRestAt = state.NextShortRestAt;
-        _nextLongRestAt = state.NextLongRestAt;
-        _nextMealAt = state.NextMealAt;
-        _mealTaken = state.MealTaken;
-        _nextRestAt = state.NextRestAt;
-        _offerKind = state.OfferKind;
+        _rhythm.Restore(
+            shortAt: state.NextShortRestAt,
+            longAt: state.NextLongRestAt,
+            mealAt: state.NextMealAt,
+            mealTaken: state.MealTaken,
+            nextRestAt: state.NextRestAt,
+            offerKind: state.OfferKind,
+            postponesUsed: state.PostponesUsed);
         _currentRestKind = state.CurrentRestKind;
         _restOffered = state.RestOffered;
         // Показанное уведомление после перезапуска заново создаёт первая
@@ -295,7 +278,6 @@ public sealed class WorkDayEngine
         _restStartedAt = state.RestStartedAt;
         _restPlannedDuration = state.RestPlannedDuration;
         _workIntervalStartedAt = state.WorkIntervalStartedAt;
-        _postponesUsed = state.PostponesUsed;
         _restExercises = state.RestExercises;
         _nextExerciseIndex = state.NextExerciseIndex;
         _restExerciseStartIndex = state.RestExerciseStartIndex;
@@ -368,11 +350,8 @@ public sealed class WorkDayEngine
         _finishedAt = null;
         _runningSince = now;
         _workWindowEndsAt = Window.EndOn(now);
-        _nextShortRestAt = now.Add(_settings.ShortRestInterval);
-        _nextLongRestAt = now.Add(_settings.LongRestInterval);
-        _mealTaken = false;
-        _nextMealAt = InitialMealAt(now);
-        ScheduleNextOffer();
+        _rhythm.StartWork(now, _settings, InitialMealAt(now));
+        _rhythm.ScheduleNextOffer();
         _restOffered = false;
         _restOfferedAt = null;
         _currentRestKind = null;
@@ -384,7 +363,6 @@ public sealed class WorkDayEngine
         _lastRestFinished = null;
         _workIntervalStartedAt = now;
         _pausedAt = null;
-        _postponesUsed = 0;
         _events.Add(WorkDayEvent.Started(now));
         return Accepted;
     }
@@ -431,7 +409,7 @@ public sealed class WorkDayEngine
             return new WorkDayCommandRejected(rejection.Value);
         }
 
-        if (_mealTaken)
+        if (_rhythm.MealTaken)
         {
             return new WorkDayCommandRejected(RejectionReason.MealAlreadyTaken);
         }
@@ -459,14 +437,11 @@ public sealed class WorkDayEngine
         _restOffered = false;
         _restOfferedAt = null;
         _openReminder = null;
-        _nextRestAt = null;
-        _offerKind = null;
+        _rhythm.ClearOffer();
         _workIntervalStartedAt = null;
-        _postponesUsed = 0;
         if (kind == RestKind.Meal)
         {
-            _mealTaken = true;
-            _nextMealAt = null;
+            _rhythm.TakeMeal();
         }
 
         _events.Add(WorkDayEvent.RestStarted(
@@ -530,27 +505,12 @@ public sealed class WorkDayEngine
         _restOffered = false;
         _restOfferedAt = null;
         _currentRestKind = null;
-        var counters = RestCounters.AfterSkip(
-            counters: new RestCounters(
-                shortAt: _nextShortRestAt,
-                longAt: _nextLongRestAt,
-                mealAt: MealCandidateAt),
-            kind: kind,
-            skippedAt: at,
-            settings: _settings);
-        _nextShortRestAt = counters.ShortAt;
-        _nextLongRestAt = counters.LongAt;
-        if (kind == RestKind.Meal)
-        {
-            // Пропущенный обед считается состоявшимся: повторно в этом рабочем
-            // дне он не предлагается.
-            _mealTaken = true;
-            _nextMealAt = null;
-        }
-
-        ScheduleNextOffer();
+        // Пропущенный обед считается состоявшимся: повторно в этом рабочем
+        // дне он не предлагается.
+        _rhythm.Skip(at, kind, _settings);
+        _rhythm.ScheduleNextOffer();
         _workIntervalStartedAt = at;
-        _postponesUsed = 0;
+        _rhythm.ResetPostpones();
         _events.Add(WorkDayEvent.RestSkipped(
             at,
             kind,
@@ -572,23 +532,17 @@ public sealed class WorkDayEngine
             return new WorkDayCommandRejected(rejection.Value);
         }
 
-        if (_postponesUsed >= MaxPostponements)
+        if (_rhythm.PostponesUsed >= MaxPostponements)
         {
             return new WorkDayCommandRejected(RejectionReason.PostponeLimitReached);
         }
 
         DismissOfferedReminder();
-        _postponesUsed++;
         _restOffered = false;
         _restOfferedAt = null;
         var kind = _currentRestKind!.Value;
         _currentRestKind = null;
-        _nextRestAt = now.Add(PostponeDuration);
-        if (kind == RestKind.Meal)
-        {
-            _nextMealAt = _nextRestAt;
-        }
-
+        _rhythm.Postpone(now, PostponeDuration, kind);
         _events.Add(WorkDayEvent.RestPostponed(
             now,
             kind,
@@ -666,16 +620,8 @@ public sealed class WorkDayEngine
             return new WorkDayCommandRejected(rejection.Value);
         }
 
-        var pausedFor = now - _pausedAt!.Value;
-        _nextShortRestAt = _nextShortRestAt?.Add(pausedFor);
-        _nextLongRestAt = _nextLongRestAt?.Add(pausedFor);
-        if (!_restOffered && _offerKind != RestKind.Meal)
-        {
-            // Момент обеда — настенное время: пауза его не сдвигает. Обед,
-            // наступивший на паузе, ждёт возобновления и предлагается сразу.
-            _nextRestAt = _nextRestAt?.Add(pausedFor);
-        }
-
+        // Сдвиг ритма после паузы — правило целиком в модуле RhythmState.
+        _rhythm.Resume(now - _pausedAt!.Value, offerPending: _restOffered);
         _pausedAt = null;
         _runningSince = now;
         _phase = WorkDayPhase.Running;
@@ -729,7 +675,7 @@ public sealed class WorkDayEngine
         ClearSchedule();
         _workIntervalStartedAt = null;
         _pausedAt = null;
-        _postponesUsed = 0;
+        _rhythm.ResetPostpones();
         _events.Add(WorkDayEvent.Finished(now, WorkDayFinishReason.Manual));
         return Accepted;
     }
@@ -790,27 +736,9 @@ public sealed class WorkDayEngine
             return;
         }
 
-        _nextShortRestAt = RebaseInterval(
-            _nextShortRestAt,
-            previous.ShortRestInterval,
-            _settings.ShortRestInterval);
-        _nextLongRestAt = RebaseInterval(
-            _nextLongRestAt,
-            previous.LongRestInterval,
-            _settings.LongRestInterval);
-        if (!_mealTaken && _postponesUsed == 0)
-        {
-            // Отложенный обед сохраняет свой момент: отложение — часть текущего
-            // предложения, а настройки меняют только базовое время обеда.
-            _nextMealAt = InitialMealAt(now);
-        }
-
-        ScheduleNextOffer();
+        _rhythm.Rebase(previous, _settings, InitialMealAt(now));
+        _rhythm.ScheduleNextOffer();
     }
-
-    /// <summary>Сдвинуть момент, построенный как «отсчёт + previous», на updated.</summary>
-    private static DateTime? RebaseInterval(DateTime? moment, TimeSpan previous, TimeSpan updated) =>
-        moment is null ? null : moment.Value - previous + updated;
 
     /// <summary>
     /// Переход действующего строгого режима. Включение при ожидающем
@@ -870,7 +798,7 @@ public sealed class WorkDayEngine
             availableCommands: AvailableCommands(now),
             settings: _settings,
             remainingInWorkWindow: RemainingInWorkWindow(now),
-            remainingPostponements: MaxPostponements - _postponesUsed,
+            remainingPostponements: MaxPostponements - _rhythm.PostponesUsed,
             events: _events,
             exercises: _restExercises,
             currentExercise: rotation.Current,
@@ -1096,19 +1024,7 @@ public sealed class WorkDayEngine
                         return null;
                     }
 
-                    // Отложенное предложение вернётся в свой момент, а счётчик
-                    // его вида ещё показывает старую точку — берём момент возврата.
-                    var postponedAt = _postponesUsed > 0 ? _nextRestAt : null;
-                    return (from.Value, new RestCounters(
-                        shortAt: _offerKind == RestKind.Short && postponedAt is not null
-                            ? postponedAt
-                            : _nextShortRestAt,
-                        longAt: _offerKind == RestKind.Long && postponedAt is not null
-                            ? postponedAt
-                            : _nextLongRestAt,
-                        mealAt: _offerKind == RestKind.Meal && postponedAt is not null
-                            ? postponedAt
-                            : MealCandidateAt));
+                    return (from.Value, _rhythm.CountersWithPostponedOffer());
                 }
 
                 case WorkDayPhase.Resting:
@@ -1127,15 +1043,11 @@ public sealed class WorkDayEngine
                     }
 
                     // Отдых доигрывает до планового конца: от него и продолжается ритм.
-                    return (endsAt.Value, RestCounters.AfterRest(
-                        counters: new RestCounters(
-                            shortAt: _nextShortRestAt,
-                            longAt: _nextLongRestAt,
-                            mealAt: MealCandidateAt),
-                        kind: kind.Value,
-                        endedAt: endsAt.Value,
-                        settings: _settings,
-                        shortRestDuration: _restPlannedDuration ?? TimeSpan.Zero));
+                    return (endsAt.Value, _rhythm.CountersAfterRest(
+                        kind.Value,
+                        endsAt.Value,
+                        _settings,
+                        _restPlannedDuration ?? TimeSpan.Zero));
                 }
 
                 default:
@@ -1268,7 +1180,7 @@ public sealed class WorkDayEngine
             return;
         }
 
-        var at = _nextRestAt;
+        var at = _rhythm.NextRestAt;
         var kind = _currentRestKind;
         TimeSpan? duration = null;
         var offer = WorkDayEvent.FindLatestRestOffered(_events);
@@ -1323,13 +1235,13 @@ public sealed class WorkDayEngine
             var offerAt = _phase == WorkDayPhase.Running && !_restOffered
                 ? NextRestAtWithinWindow
                 : null;
-            var offerKind = _offerKind;
+            var offerKind = _rhythm.OfferKind;
             if (offerAt is not null && offerKind is not null && !(offerAt.Value > now))
             {
                 // Отложенное предложение возвращается как есть: отдых не пропущен,
                 // просто приложение было закрыто в его момент. Счётчик отложений
                 // остаётся израсходованным, иначе лимит обходился бы перезапуском.
-                if (_postponesUsed > 0)
+                if (_rhythm.PostponesUsed > 0)
                 {
                     break;
                 }
@@ -1423,17 +1335,7 @@ public sealed class WorkDayEngine
         // Ритм продолжается от конца отдыха по общим правилам вида отдыха: для
         // короткого отдыха счётчик длинного сдвигается на фактическую длительность,
         // даже если отдых закончили досрочно.
-        var counters = RestCounters.AfterRest(
-            counters: new RestCounters(
-                shortAt: _nextShortRestAt,
-                longAt: _nextLongRestAt,
-                mealAt: MealCandidateAt),
-            kind: kind,
-            endedAt: endedAt,
-            settings: _settings,
-            shortRestDuration: actualDuration);
-        _nextShortRestAt = counters.ShortAt;
-        _nextLongRestAt = counters.LongAt;
+        _rhythm.AfterRest(kind, endedAt, _settings, actualDuration);
 
         var windowEndsAt = _workWindowEndsAt;
         if (windowEndsAt is not null && !(endedAt < windowEndsAt.Value))
@@ -1442,7 +1344,7 @@ public sealed class WorkDayEngine
             _finishedAt = windowEndsAt.Value;
             ClearSchedule();
             _workIntervalStartedAt = null;
-            _postponesUsed = 0;
+            _rhythm.ResetPostpones();
             _pausedAt = null;
             _events.Add(WorkDayEvent.Finished(
                 windowEndsAt.Value,
@@ -1453,9 +1355,9 @@ public sealed class WorkDayEngine
 
         _phase = WorkDayPhase.Running;
         _runningSince = endedAt;
-        ScheduleNextOffer();
+        _rhythm.ScheduleNextOffer();
         _workIntervalStartedAt = endedAt;
-        _postponesUsed = 0;
+        _rhythm.ResetPostpones();
         _events.Add(restFinished);
     }
 
@@ -1483,11 +1385,7 @@ public sealed class WorkDayEngine
     /// <summary>Убрать все запланированные отдыхи: день завершён.</summary>
     private void ClearSchedule()
     {
-        _nextShortRestAt = null;
-        _nextLongRestAt = null;
-        _nextMealAt = null;
-        _nextRestAt = null;
-        _offerKind = null;
+        _rhythm.Clear();
         _restOffered = false;
         _restOfferedAt = null;
         _openReminder = null;
@@ -1517,7 +1415,7 @@ public sealed class WorkDayEngine
         ClearSchedule();
         _workIntervalStartedAt = null;
         _pausedAt = null;
-        _postponesUsed = 0;
+        _rhythm.ResetPostpones();
         _events.Add(WorkDayEvent.Finished(
             endsAt.Value,
             WorkDayFinishReason.WorkWindowEnded));
@@ -1535,7 +1433,7 @@ public sealed class WorkDayEngine
         }
 
         var next = NextRestAtWithinWindow;
-        var kind = _offerKind;
+        var kind = _rhythm.OfferKind;
         if (next is null || kind is null || now < next.Value)
         {
             return;
@@ -1552,27 +1450,6 @@ public sealed class WorkDayEngine
             kind.Value,
             plannedDuration: RestKindProfile.RestDuration(kind.Value, _settings)));
     }
-
-    /// <summary>
-    /// Запланировать ближайшее предложение отдыха по двум счётчикам и обеду.
-    /// При совпадении моментов обед важнее повторяющегося отдыха, а длинный
-    /// отдых — важнее короткого: обед не теряется, а отдыхи не идут очередью.
-    /// </summary>
-    private void ScheduleNextOffer()
-    {
-        var point = RestCounters.Nearest(new RestCounters(
-            shortAt: _nextShortRestAt,
-            longAt: _nextLongRestAt,
-            mealAt: MealCandidateAt));
-        _nextRestAt = point?.At;
-        _offerKind = point?.Kind;
-    }
-
-    /// <summary>
-    /// Момент обеда, если он ещё не состоялся в этом рабочем дне. Попадание за
-    /// конец окна отсекает <see cref="NextRestAtWithinWindow"/>.
-    /// </summary>
-    private DateTime? MealCandidateAt => _mealTaken ? null : _nextMealAt;
 
     /// <summary>
     /// Момент обеда в начале рабочего дня. Обед предлагается только в своё
@@ -1612,7 +1489,7 @@ public sealed class WorkDayEngine
                 return null;
             }
 
-            var next = _nextRestAt;
+            var next = _rhythm.NextRestAt;
             var endsAt = _workWindowEndsAt;
             if (next is null || endsAt is null || !(next.Value < endsAt.Value))
             {
@@ -1807,7 +1684,7 @@ public sealed class WorkDayEngine
                     WorkDayCommand.StartRest,
                     WorkDayCommand.SkipRest,
                 };
-                if (_postponesUsed < MaxPostponements)
+                if (_rhythm.PostponesUsed < MaxPostponements)
                 {
                     commands.Add(WorkDayCommand.PostponeRest);
                 }
@@ -1840,7 +1717,7 @@ public sealed class WorkDayEngine
     /// (предложенный обед начинается командой «начать отдых»).
     /// </summary>
     private bool CanStartMealManually =>
-        !_mealTaken && _currentRestKind != RestKind.Meal;
+        !_rhythm.MealTaken && _currentRestKind != RestKind.Meal;
 
     /// <summary>
     /// Построить план ротации для отдыха вида <paramref name="kind"/>:
