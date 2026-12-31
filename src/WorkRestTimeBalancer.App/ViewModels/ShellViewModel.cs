@@ -17,7 +17,7 @@ namespace WorkRestTimeBalancer.App.ViewModels;
 /// удержание экрана и foreground-сервис, открывает экраны отдыха, настроек и
 /// диагностики. Аналог <c>WorkRestApp</c> из Flutter-версии.
 /// </summary>
-public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigation, IDisposable
+public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigation, IStrictRestHost, IDisposable
 {
     public const string WindowTitle = "WorkRestTimeBalancer";
 
@@ -28,11 +28,8 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
     private readonly IReminderStatusSource? _reminderStatus;
     private readonly DesktopShell? _desktop;
     private readonly IDesktopPreferences? _desktopPreferences;
-    private readonly IStrictHoldPort? _strictHold;
     private readonly ITrayMenuRefresher? _trayMenu;
-    private readonly StrictModeTicker _strictTicker;
-    private readonly KeepScreenOnController _keepScreenOn;
-    private readonly StrictBackgroundController _backgroundService;
+    private readonly StrictRestController _strictRest;
     private readonly DiagnosticsController? _diagnosticsController;
     private readonly DiagnosticsLog? _diagnosticsLog;
     private readonly IAppTimerFactory _timers;
@@ -80,7 +77,6 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
         _reminderStatus = reminderStatus ?? notifications;
         _desktop = desktop;
         _desktopPreferences = desktopPreferences ?? desktop;
-        _strictHold = strictHold;
         _trayMenu = trayMenu ?? desktop;
         _diagnosticsLog = diagnosticsLog;
         _platform = platform ?? PlatformContext.Kind;
@@ -89,33 +85,19 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
         _log = log;
 
         _transfer = new DocumentTransfer(session.Engine, fileGateway ?? new NoopDocumentFileGateway());
-        _keepScreenOn = new KeepScreenOnController(keepScreenOn ?? new NoopKeepScreenOnPort(), log);
-        _backgroundService = new StrictBackgroundController(
-            strictBackground ?? new NoopStrictBackgroundPort(),
-            onDiagnostic: message => diagnosticsLog?.Record(message),
-            log: log);
-
-        var windowHoldSupported = _strictHold is not null || (_desktop?.SupportsStrictMode ?? false);
-        var holdPort = _strictHold ?? _desktop;
-
-        _strictTicker = new StrictModeTicker(
+        IStrictHoldPort? holdPort =
+            strictHold ?? ((_desktop?.SupportsStrictMode ?? false) ? _desktop : null);
+        _strictRest = new StrictRestController(
             session.Engine,
             _clock,
+            this,
             timers: _timers,
-            onStateChanged: OnStateChanged,
-            onOpenRestScreen: () => OpenRestScreen(userInitiated: false),
-            isRestScreenOpen: () => IsRestScreenOpen,
-            holdPort: windowHoldSupported ? holdPort : null,
-            holdsWindow: windowHoldSupported,
-            onSnapshot: snapshot =>
-            {
-                SyncKeepScreenOn(snapshot);
-                _ = _backgroundService.SyncAsync(snapshot);
-            },
+            hold: holdPort,
+            keepScreenOn: keepScreenOn ?? new NoopKeepScreenOnPort(),
+            background: strictBackground ?? new NoopStrictBackgroundPort(),
             onDiagnostic: message => diagnosticsLog?.Record(message),
-            onOffer: ShowNativeOffer,
             log: log);
-        WindowHoldSupported = windowHoldSupported;
+        WindowHoldSupported = _strictRest.WindowHoldSupported;
 
         if (diagnosticsLog is not null)
         {
@@ -125,8 +107,8 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
                 diagnosticsLog,
                 notifications: _notifications,
                 reminderStatus: _reminderStatus,
-                tickerRunning: () => _strictTicker.IsRunning,
-                lastTickAt: () => _strictTicker.LastTickAt);
+                tickerRunning: () => _strictRest.IsRunning,
+                lastTickAt: () => _strictRest.LastTickAt);
             diagnosticsLog.Record("оболочка запущена");
         }
 
@@ -150,8 +132,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
             _desktop.OnOpenRequested = () => OpenRestScreen(userInitiated: false);
         }
 
-        SyncKeepScreenOn();
-        _strictTicker.Recompute();
+        _strictRest.Recompute();
 
         if (_notifications is not null)
         {
@@ -192,7 +173,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
     public Task OpenRestScreenFromWorkDayAsync(WorkDaySnapshot snapshot)
     {
         _openRestScreens++;
-        _strictTicker.MarkCurrentOfferHandled();
+        _strictRest.MarkCurrentOfferHandled();
         _restOpenedFromWorkDay = true;
         Rest = CreateRest(WindowHoldSupported && snapshot.Settings.StrictModeActive);
         return Task.CompletedTask;
@@ -238,7 +219,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
             return;
         }
 
-        _strictTicker.MarkOfferHandled(snapshot);
+        _strictRest.MarkOfferHandled(snapshot);
         if (!userInitiated)
         {
             _ = _windowActivator?.ActivateAppWindowAsync();
@@ -271,7 +252,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
             _openRestScreens--;
         }
 
-        SyncKeepScreenOn();
+        _ = _strictRest.SyncPortsAsync();
     }
 
     /// <summary>
@@ -281,7 +262,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
     public void OnDesktopStarted()
     {
         WorkDay.Refresh();
-        _strictTicker.Recompute();
+        _strictRest.Recompute();
     }
 
     public void CloseSettingsScreen()
@@ -345,19 +326,15 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
         WorkDay.OnAppResumed();
         Rest?.OnAppResumed();
         await ReplanIfPrecisionChangedAsync().ConfigureAwait(true);
-        _strictTicker.Recompute();
+        _strictRest.Recompute();
         // Возобновлённые экраны уже тикнули часы на now — здесь чистое чтение.
-        await _backgroundService
-            .SyncAsync(_session.Engine.PeekSnapshot(_clock.Now()), force: true)
-            .ConfigureAwait(true);
+        await _strictRest.SyncPortsAsync(forceBackground: true).ConfigureAwait(true);
         _diagnosticsLog?.Record("возврат в приложение");
     }
 
     public void Dispose()
     {
-        _strictTicker.Dispose();
-        _ = _keepScreenOn.ReleaseAsync();
-        _ = _backgroundService.ReleaseAsync();
+        _strictRest.Dispose();
         if (_notifications is not null)
         {
             _notifications.OnOpenRequested = null;
@@ -390,15 +367,17 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
             _ = _trayMenu.RefreshAsync();
         }
 
-        _strictTicker.Recompute();
+        _strictRest.Recompute();
     }
 
-    private void SyncKeepScreenOn(WorkDaySnapshot? snapshot = null)
-    {
-        // Вызывающие пути уже тикнули часы на now — здесь чистое чтение.
-        var current = snapshot ?? _session.Engine.PeekSnapshot(_clock.Now());
-        _ = _keepScreenOn.SyncAsync(current);
-    }
+    bool IStrictRestHost.IsRestScreenOpen => IsRestScreenOpen;
+
+    void IStrictRestHost.OpenRestScreen() => OpenRestScreen(userInitiated: false);
+
+    void IStrictRestHost.OnStateChanged() => OnStateChanged();
+
+    void IStrictRestHost.ShowOffer(WorkDaySnapshot snapshot, WorkDayEvent offer) =>
+        ShowNativeOffer(snapshot, offer);
 
     private void ShowNativeOffer(WorkDaySnapshot snapshot, WorkDayEvent offer)
     {
