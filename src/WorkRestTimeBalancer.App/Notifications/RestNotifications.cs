@@ -83,10 +83,14 @@ public sealed class RestNotifications : RestReminderPort, IReminderStatusSource
     }
 
     public Task<ReminderStatus> RequestExactAlarmsAsync() =>
-        GuardedAsync(() => _platform.RequestExactAlarmsAsync(), UnknownStatus);
+        _platform is IAndroidRestNotificationPlatform android
+            ? GuardedAsync(() => android.RequestExactAlarmsAsync(), UnknownStatus)
+            : ReadAsync();
 
     public Task<ReminderStatus> RequestFullScreenIntentAsync() =>
-        GuardedAsync(() => _platform.RequestFullScreenIntentAsync(), UnknownStatus);
+        _platform is IAndroidRestNotificationPlatform android
+            ? GuardedAsync(() => android.RequestFullScreenIntentAsync(), UnknownStatus)
+            : ReadAsync();
 
     private static string OfferBody(RestReminder reminder) =>
         $"{Labels.RestKindLabel(reminder.Kind)} · {Labels.FormatHoursMinutes(reminder.Duration)}";
@@ -96,10 +100,7 @@ public sealed class RestNotifications : RestReminderPort, IReminderStatusSource
         var exact = await GuardedAsync(
             () => _platform.ScheduleAsync(
                 id: ReminderId(reminder),
-                title: OfferTitle,
-                body: OfferBody(reminder),
-                at: reminder.At,
-                details: DetailsFor(reminder),
+                intent: IntentFor(reminder),
                 payload: RestReminderPayload),
             fallback: null).ConfigureAwait(false);
         if (exact is not null)
@@ -116,7 +117,7 @@ public sealed class RestNotifications : RestReminderPort, IReminderStatusSource
     /// <summary>Показать предложение через нативный путь с полноэкранным намерением.</summary>
     public async Task ShowOfferAsync(RestReminder reminder)
     {
-        if (!_platform.SupportsNativeOffer)
+        if (_platform is not IAndroidRestNotificationPlatform android)
         {
             return;
         }
@@ -125,7 +126,7 @@ public sealed class RestNotifications : RestReminderPort, IReminderStatusSource
         var channel = RestNotificationChannels.For(reminder.Kind);
         await IgnoreFailuresAsync(() => _platform.CancelAsync(id)).ConfigureAwait(false);
         var shown = await GuardedAsync(
-            () => _platform.ShowOfferNotificationAsync(
+            () => android.ShowOfferNotificationAsync(
                 id: id,
                 channelId: channel.Id,
                 title: OfferTitle,
@@ -143,10 +144,10 @@ public sealed class RestNotifications : RestReminderPort, IReminderStatusSource
             "Заблокируйте телефон: экран должен загореться и открыть " +
             "приложение.";
         var channel = RestNotificationChannels.ShortRest;
-        if (_platform.SupportsNativeOffer)
+        if (_platform is IAndroidRestNotificationPlatform android)
         {
             var scheduled = await GuardedAsync(
-                () => _platform.ScheduleTestOfferNotificationAsync(
+                () => android.ScheduleTestOfferNotificationAsync(
                     id: TestNotificationId,
                     channelId: channel.Id,
                     title: title,
@@ -165,10 +166,12 @@ public sealed class RestNotifications : RestReminderPort, IReminderStatusSource
         await GuardedAsync<bool?>(
             () => _platform.ScheduleAsync(
                 id: TestNotificationId,
-                title: title,
-                body: body,
-                at: at,
-                details: DetailsFor(new RestReminder(at, RestKind.Short, TimeSpan.FromMinutes(3))),
+                intent: new RestNotificationIntent(
+                    RestKind.Short,
+                    title,
+                    body,
+                    at,
+                    PlaySound: true),
                 payload: RestReminderPayload),
             fallback: null).ConfigureAwait(false);
     }
@@ -195,28 +198,13 @@ public sealed class RestNotifications : RestReminderPort, IReminderStatusSource
         }
     }
 
-    public RestNotificationDetails DetailsFor(RestReminder reminder)
-    {
-        var channel = RestNotificationChannels.For(reminder.Kind);
-        return new RestNotificationDetails(
-            Android: new AndroidNotificationDetails(
-                ChannelId: channel.Id,
-                ChannelName: channel.Name,
-                ChannelDescription: channel.Description)
-            {
-                Importance = NotificationImportance.High,
-                Priority = NotificationPriority.High,
-                Category = NotificationCategory.Reminder,
-                FullScreenIntent = true,
-                Visibility = NotificationVisibility.Public,
-                PlaySound = reminder.PlaySound,
-                EnableVibration = reminder.PlaySound,
-                Silent = !reminder.PlaySound,
-                AutoCancel = true,
-            },
-            Windows: reminder.PlaySound ? new WindowsNotificationDetails() : WindowsNotificationDetails.Silent(),
-            Linux: new LinuxNotificationDetails { SuppressSound = !reminder.PlaySound });
-    }
+    private static RestNotificationIntent IntentFor(RestReminder reminder) =>
+        new(
+            reminder.Kind,
+            OfferTitle,
+            OfferBody(reminder),
+            reminder.At,
+            reminder.PlaySound);
 
     private static int ReminderId(RestReminder reminder) =>
         ((reminder.At.Hour * 60) + reminder.At.Minute) * 10 + (int)reminder.Kind;

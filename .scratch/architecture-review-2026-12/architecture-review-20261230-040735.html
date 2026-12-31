@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Architecture review — WorkRestTimeBalancer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      .seam { stroke-dasharray: 4 4; }
+      .leak { stroke: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .hatch {
+        background-image: repeating-linear-gradient(
+          45deg, transparent, transparent 6px, rgba(100,116,139,.18) 6px, rgba(100,116,139,.18) 12px);
+      }
+      .mermaid .edgeLabel { font-size: 11px; }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+      <header class="space-y-4">
+        <h1 class="font-serif text-4xl tracking-tight">Architecture review — WorkRestTimeBalancer</h1>
+        <p class="text-sm text-slate-500">2026-12-30 · main @ d764b7d · hot spots: Avalonia migration (ADR-0015), macOS support (ADR-0016), strict mode on Linux (ADR-0013)</p>
+        <div class="flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-600 border border-slate-200 rounded-lg bg-white px-4 py-3">
+          <span class="flex items-center gap-2"><span class="inline-block w-5 h-3 border border-slate-500 bg-white"></span> module</span>
+          <span class="flex items-center gap-2"><svg width="24" height="6"><line x1="0" y1="3" x2="24" y2="3" stroke="#475569" stroke-width="2" class="seam"/></svg> seam</span>
+          <span class="flex items-center gap-2"><svg width="24" height="6"><line x1="0" y1="3" x2="24" y2="3" stroke="#dc2626" stroke-width="2"/></svg> leakage</span>
+          <span class="flex items-center gap-2"><span class="inline-block w-5 h-3 deep border border-slate-900"></span> deep module</span>
+          <span class="flex items-center gap-2"><span class="inline-block w-5 h-3 hatch border border-slate-400"></span> duplicated implementation</span>
+        </div>
+      </header>
+
+      <section id="candidates" class="space-y-16">
+
+        <!-- ═══════════════ 1 ═══════════════ -->
+        <article id="c1" class="space-y-5">
+          <h2 class="font-serif text-2xl">1 · Merge the two in-process notification platforms into one module</h2>
+          <div class="flex gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider bg-emerald-100 text-emerald-800 rounded-full px-3 py-1">Strong</span>
+            <span class="text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full px-3 py-1">ports &amp; adapters</span>
+          </div>
+          <div class="font-mono text-sm text-slate-600 leading-6">
+            src/WorkRestTimeBalancer.App/Notifications/LinuxRestNotificationPlatform.cs (257)<br/>
+            src/WorkRestTimeBalancer.App/Notifications/MacRestNotificationPlatform.cs (317)<br/>
+            tests/…/Logic/LinuxRestNotificationPlatformTest.cs (461) · MacRestNotificationPlatformTest.cs (511)
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-3">Before — one module, two names</p>
+              <div class="flex items-stretch gap-2 h-64">
+                <div class="flex-1 flex flex-col gap-1">
+                  <div class="hatch border border-slate-500 rounded px-2 py-1 text-xs uppercase tracking-wider text-center">Linux platform · 257</div>
+                  <div class="hatch border border-slate-400 rounded flex-1 p-2 text-xs text-slate-600">timer dict · Schedule/Show/Cancel/CancelAll · ClearPreviousRun · ScheduledNotification · Status{OnlyWhileRunning}</div>
+                  <div class="hatch border border-slate-400 rounded px-2 py-1 text-xs text-center text-slate-600">tests · 461</div>
+                </div>
+                <div class="flex items-center text-red-600 font-bold text-lg">=</div>
+                <div class="flex-1 flex flex-col gap-1">
+                  <div class="hatch border border-slate-500 rounded px-2 py-1 text-xs uppercase tracking-wider text-center">Mac platform · 317</div>
+                  <div class="hatch border border-slate-400 rounded flex-1 p-2 text-xs text-slate-600">timer dict · Schedule/Show/Cancel/CancelAll · ClearPreviousRun · ScheduledNotification · Status{OnlyWhileRunning}</div>
+                  <div class="hatch border border-slate-400 rounded px-2 py-1 text-xs text-center text-slate-600">tests · 511</div>
+                </div>
+              </div>
+              <p class="text-xs text-slate-500 mt-2">name-normalized diff: <span class="font-semibold text-red-600">72 lines</span> of ~570 · ~270 identical test lines</p>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-3">After — one deep module, plugin seam below</p>
+              <div class="flex flex-col h-64">
+                <div class="deep text-slate-100 rounded px-2 py-1 text-xs uppercase tracking-wider text-center">In-process timer platform</div>
+                <div class="border border-slate-800 rounded flex-1 p-2 text-xs text-slate-400 bg-slate-50">timer dict · Schedule/Show/Cancel/CancelAll · ClearPreviousRun · ScheduledNotification · Status{OnlyWhileRunning} <span class="text-slate-400 italic">— written once</span></div>
+                <svg width="100%" height="10"><line x1="0" y1="5" x2="100%" y2="5" stroke="#475569" stroke-width="2" class="seam"/></svg>
+                <div class="flex gap-2">
+                  <div class="flex-1 border border-slate-500 bg-white rounded px-2 py-1 text-xs text-center">D-Bus plugin</div>
+                  <div class="flex-1 border border-slate-500 bg-white rounded px-2 py-1 text-xs text-center">osascript plugin + AppleScript quoting</div>
+                </div>
+              </div>
+              <p class="text-xs text-slate-500 mt-2">the real seam is the plugin seam — two real adapters already exist</p>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem.</span> The only genuine difference — Mac can't cancel a shown notification — already lives inside the Mac plugin adapter (its <code class="font-mono text-sm">CancelAsync</code> is a no-op); everything else is a copy, so every future fix lands twice and is tested twice.</p>
+          <p><span class="font-semibold">Solution.</span> One in-process timer platform module parameterized by the notification plugin; each platform file shrinks to its plugin adapter.</p>
+          <ul class="list-disc list-inside text-sm text-slate-700 space-y-1">
+            <li>Deletion test: deleting either copy concentrates zero complexity</li>
+            <li>Locality: timer fixes applied once</li>
+            <li>One scheduler suite replaces two near-copies</li>
+            <li>Mac quoting stays a clean pure module</li>
+          </ul>
+        </article>
+
+        <!-- ═══════════════ 2 ═══════════════ -->
+        <article id="c2" class="space-y-5">
+          <h2 class="font-serif text-2xl">2 · Give the platform-capability rule one home</h2>
+          <div class="flex gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider bg-emerald-100 text-emerald-800 rounded-full px-3 py-1">Strong</span>
+            <span class="text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full px-3 py-1">in-process</span>
+          </div>
+          <div class="font-mono text-sm text-slate-600 leading-6">
+            src/WorkRestTimeBalancer.App/Desktop/DesktopPorts.cs (IDesktopPreferences, 4–31)<br/>
+            src/WorkRestTimeBalancer.App/Desktop/DesktopShell.cs (79–104, 201–241, 341–377)<br/>
+            src/WorkRestTimeBalancer.App/ViewModels/SettingsViewModel.cs (210–295, 549–613, 639–743, 840–865)<br/>
+            tests/…/Support/FakeDesktopPorts.cs (207–208)
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">Before — the rule lives in four places</p>
+              <pre class="mermaid">
+flowchart TB
+  R(("strict ⇄ tray ⇄ notifications rule"))
+  SVM["SettingsViewModel"] -. "re-derives ×6" .-> R
+  DS["DesktopShell"] -. "own copies" .-> R
+  IMP["import path"] -. "re-implements, other wording" .-> R
+  FAKE["FakeDesktopPreferences"] -. "copies formula" .-> R
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class R,SVM,DS,IMP,FAKE leak
+              </pre>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">After — one module answers, callers ask</p>
+              <pre class="mermaid">
+flowchart TB
+  SVM["SettingsViewModel"] --> CAP
+  DS["DesktopShell"] --> CAP
+  IMP["import path"] --> CAP
+  CAP["Platform capabilities<br/>availability · interlock · wording"]
+  classDef deep fill:#0f172a,color:#e2e8f0,stroke:#0f172a,stroke-width:3px;
+  class CAP deep
+              </pre>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem.</span> "Строгий режим needs a working tray on Linux and doesn't exist on macOS; close-to-tray needs a tray; macOS always hides on close" has no single home: <code class="font-mono text-sm">IDesktopPreferences</code> hands callers seven booleans and the derivation <code class="font-mono text-sm">StrictModeAvailable = SupportsStrictMode && (!TrayNeedsStatusNotifierHost || TrayAvailable)</code> is byte-identical in the real module and the test fake; the import path re-implements DesktopShell's disable-unavailable-settings with different wording; SettingsViewModel re-checks the interlock at six sites and re-applies the Mac/Linux text switch in five.</p>
+          <p><span class="font-semibold">Solution.</span> One module owning "what may this platform do right now, and what do we tell the user about it" — availability derivation, the strict/tray/notifications interlock, and per-platform wording — crossed by both the start path and the import path; SettingsViewModel keeps parsing, import/export, and engine calls.</p>
+          <ul class="list-disc list-inside text-sm text-slate-700 space-y-1">
+            <li>Locality: the interlock is stated once</li>
+            <li>The fake stops re-deriving the rule</li>
+            <li>Import and start paths share one reconciliation</li>
+            <li>SettingsViewModel (999 lines) shrinks</li>
+            <li>Text/availability tests go pure, not 49 headless renders</li>
+          </ul>
+          <div class="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 text-sm text-amber-900">ADR-0013 and ADR-0016 already state these rules — this gives them a home, it doesn't reopen them.</div>
+        </article>
+
+        <!-- ═══════════════ 3 ═══════════════ -->
+        <article id="c3" class="space-y-5">
+          <h2 class="font-serif text-2xl">3 · Complete the command seam: the engine should accept its own commands</h2>
+          <div class="flex gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider bg-emerald-100 text-emerald-800 rounded-full px-3 py-1">Strong</span>
+            <span class="text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full px-3 py-1">in-process</span>
+          </div>
+          <div class="font-mono text-sm text-slate-600 leading-6">
+            src/WorkRestTimeBalancer.Core/WorkDayCommand.cs · WorkDayEngine.cs (331–545)<br/>
+            src/WorkRestTimeBalancer.App/ViewModels/WorkDayViewModel.cs (162–176) · RestViewModel.cs (127–137)<br/>
+            tests/…/WorkDayScenarioTest.cs (41–56)
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">Before — half a module</p>
+              <pre class="mermaid">
+flowchart LR
+  A["snapshot.<br/>AvailableCommands"] --> B["WorkDayViewModel<br/>9-arm switch"]
+  A --> C["RestViewModel<br/>9-arm switch"]
+  A --> D["scenario test<br/>9-arm switch"]
+  B --> E["9 engine methods"]
+  C --> E
+  D --> E
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class B,C,D leak
+              </pre>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">After — one entry point</p>
+              <pre class="mermaid">
+flowchart LR
+  A["snapshot.<br/>AvailableCommands"] --> X["engine.Execute(command, now)"]
+  X --> E["9 engine methods<br/>(internal)"]
+  classDef deep fill:#0f172a,color:#e2e8f0,stroke:#0f172a,stroke-width:3px;
+  class X deep
+              </pre>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem.</span> The engine tells the screen which <code class="font-mono text-sm">WorkDayCommand</code> values it accepts, but a caller holding one cannot hand it back — three verbatim nine-arm switches translate the enum into method calls, and a new command means four coordinated edits.</p>
+          <p><span class="font-semibold">Solution.</span> One <code class="font-mono text-sm">Execute(command, now)</code> entry point on the engine; the dispatch switches in both ViewModels and the scenario test collapse into it.</p>
+          <ul class="list-disc list-inside text-sm text-slate-700 space-y-1">
+            <li>Leverage: one interface, all call sites</li>
+            <li>New command = two edits, not four</li>
+            <li>Scenario tables shrink</li>
+            <li>Deletion test: the enum earns keep; the switches don't</li>
+          </ul>
+        </article>
+
+        <!-- ═══════════════ 4 ═══════════════ -->
+        <article id="c4" class="space-y-5">
+          <h2 class="font-serif text-2xl">4 · Make the Ритм a state module the engine holds, not reassembles</h2>
+          <div class="flex gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider bg-amber-100 text-amber-800 rounded-full px-3 py-1">Worth exploring</span>
+            <span class="text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full px-3 py-1">in-process</span>
+          </div>
+          <div class="font-mono text-sm text-slate-600 leading-6">
+            src/WorkRestTimeBalancer.Core/WorkDayEngine.cs (119–128, 513–520, 649–657, 773–788, 1054–1090, 1378–1386, 1515–1527)<br/>
+            src/WorkRestTimeBalancer.Core/RestCounters.cs
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-3">Before — helper called with hand-built args</p>
+              <div class="flex items-center gap-3 h-56">
+                <div class="flex-1 border border-slate-500 rounded p-2 text-xs space-y-1">
+                  <p class="uppercase tracking-wider text-slate-500">engine fields</p>
+                  <p class="font-mono">_nextShortRestAt</p>
+                  <p class="font-mono">_nextLongRestAt</p>
+                  <p class="font-mono">_nextMealAt</p>
+                  <p class="font-mono">_mealTaken</p>
+                  <p class="text-red-600 mt-2">pack/unpack at 5 sites, each re-deriving MealCandidateAt</p>
+                </div>
+                <svg width="48" height="80"><path d="M4 20 L44 40 M4 40 L44 40 M44 60 L4 60" stroke="#dc2626" stroke-width="2" fill="none"/></svg>
+                <div class="w-32 border border-slate-400 rounded p-2 text-xs">
+                  <p class="uppercase tracking-wider text-slate-500">RestCounters</p>
+                  <p class="text-slate-600">AfterRest · AfterSkip · Nearest — deep, but stateless helper</p>
+                </div>
+              </div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-3">After — engine stores the rhythm</p>
+              <div class="flex flex-col h-56">
+                <div class="border border-slate-500 rounded px-2 py-1 text-xs uppercase tracking-wider text-center">engine</div>
+                <div class="deep text-slate-100 rounded flex-1 m-2 p-3 text-xs space-y-1">
+                  <p class="uppercase tracking-wider">Rhythm state</p>
+                  <p class="text-slate-400">counters + meal-taken + postpone anchor</p>
+                  <p class="text-slate-400 mt-3">Pause · Resume · Rebase · AfterRest · AfterSkip — operations on the state</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem.</span> <code class="font-mono text-sm">RestCounters</code> encodes the Ритм progression rules compactly, but the engine holds three loose <code class="font-mono text-sm">DateTime</code> fields plus <code class="font-mono text-sm">_mealTaken</code> and converts to/from the helper at five sites; the pause-shift rule exists twice in different forms (ResumeAt hand-carves the "обед — настенное время" exception; ReminderCounters.Resting re-derives via AfterRest).</p>
+          <p><span class="font-semibold">Solution.</span> One internal rhythm-state module (counters + meal-taken + postpone anchor) that the engine stores; pause/resume/settings-rebase become operations on it.</p>
+          <ul class="list-disc list-inside text-sm text-slate-700 space-y-1">
+            <li>Locality: Ритм rules stop being re-derived</li>
+            <li>Postpone-override testable without full scenarios</li>
+            <li>Existing engine-interface tests pass unchanged</li>
+          </ul>
+        </article>
+
+        <!-- ═══════════════ 5 ═══════════════ -->
+        <article id="c5" class="space-y-5">
+          <h2 class="font-serif text-2xl">5 · Stop the notification interface leaking platform variants</h2>
+          <div class="flex gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider bg-amber-100 text-amber-800 rounded-full px-3 py-1">Worth exploring</span>
+            <span class="text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full px-3 py-1">ports &amp; adapters</span>
+          </div>
+          <div class="font-mono text-sm text-slate-600 leading-6">
+            src/WorkRestTimeBalancer.App/Notifications/RestNotificationPlatform.cs (55–99, 105–155)<br/>
+            src/WorkRestTimeBalancer.App/Notifications/RestNotifications.cs (DetailsFor, 198–219) · ReminderStatus.cs (46–57)
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-3">Before — caller assembles three platform shapes</p>
+              <div class="flex items-center gap-3 h-56">
+                <div class="w-28 border border-slate-500 rounded p-2 text-xs">RestNotifications<br/><span class="text-red-600">DetailsFor builds all three</span></div>
+                <svg width="40" height="120"><path d="M2 60 L38 20 M2 60 L38 60 M2 60 L38 100" stroke="#dc2626" stroke-width="2" fill="none"/></svg>
+                <div class="flex-1 space-y-2 text-xs">
+                  <div class="border border-slate-400 rounded px-2 py-1">Android? record → Android adapter digs it out</div>
+                  <div class="border border-slate-400 rounded px-2 py-1">Windows? record → WindowsToast digs it out</div>
+                  <div class="border border-slate-400 rounded px-2 py-1">Linux? record → Linux hints dig it out</div>
+                  <div class="border border-red-500 rounded px-2 py-1 text-red-600">Mac: no field — sound choice silently dropped</div>
+                </div>
+              </div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-3">After — caller passes intent</p>
+              <div class="flex flex-col h-56">
+                <div class="border border-slate-500 rounded px-2 py-1 text-xs text-center">RestNotifications → intent: kind · duration · sound</div>
+                <svg width="100%" height="14"><line x1="50%" y1="0" x2="50%" y2="14" stroke="#475569" stroke-width="2" class="seam"/></svg>
+                <div class="grid grid-cols-2 gap-2 text-xs flex-1">
+                  <div class="deep text-slate-100 rounded p-2">Android adapter decides its own details</div>
+                  <div class="deep text-slate-100 rounded p-2">Windows adapter decides its own</div>
+                  <div class="deep text-slate-100 rounded p-2">Linux adapter decides its own</div>
+                  <div class="deep text-slate-100 rounded p-2">Mac adapter decides its own — sound survives</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem.</span> The seam is real — five adapters — but the interface is Android-shaped: six-plus Android-only members stubbed by desktop adapters, a <code class="font-mono text-sm">RestNotificationDetails</code> union the caller must build, a <code class="font-mono text-sm">bool?</code> three-state return, and <code class="font-mono text-sm">ReminderStatus</code> fields desktop adapters fabricate ("all granted, OnlyWhileRunning=true") that then flow into the permissions and diagnostics screens.</p>
+          <p><span class="font-semibold">Solution.</span> Callers pass intent; each adapter decides its own details; "what does this platform actually support" is answered by the module, not assembled by the caller. Pairs with candidate 1 — merge first, then reshape.</p>
+          <ul class="list-disc list-inside text-sm text-slate-700 space-y-1">
+            <li>Interface shrinks for three of four adapters</li>
+            <li>Mac sound choice stops being dropped</li>
+            <li>The fake implements less</li>
+            <li>Fabricated ReminderStatus fields stop flowing to UI</li>
+          </ul>
+        </article>
+
+        <!-- ═══════════════ 6 ═══════════════ -->
+        <article id="c6" class="space-y-5">
+          <h2 class="font-serif text-2xl">6 · Give the strict-rest hold story one module</h2>
+          <div class="flex gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider bg-amber-100 text-amber-800 rounded-full px-3 py-1">Worth exploring</span>
+            <span class="text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full px-3 py-1">ports &amp; adapters</span>
+          </div>
+          <div class="font-mono text-sm text-slate-600 leading-6">
+            src/WorkRestTimeBalancer.App/Timing/StrictModeTicker.cs · Desktop/StrictHoldController.cs<br/>
+            src/WorkRestTimeBalancer.App/Strict/KeepScreenOnController.cs · Strict/StrictBackgroundController.cs<br/>
+            src/WorkRestTimeBalancer.App/ViewModels/ShellViewModel.cs (92–118) · Core WorkDayEngine (StrictGrace)
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">Before — six modules, four phase predicates</p>
+              <pre class="mermaid">
+flowchart TB
+  C["Core: StrictGrace 15s"] --> T["StrictModeTicker<br/>ShouldTick: R|RO|R"]
+  T --> H["StrictHoldController<br/>Resting"]
+  T --> S["ShellViewModel<br/>WindowHoldSupported ×2 sources"]
+  S --> K["KeepScreenOn<br/>RO|R"]
+  S --> B["StrictBackground<br/>R|RO|R"]
+  H --> P["DesktopWindowPort"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class T,H,K,B leak
+              </pre>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">After — one slice, driven by the snapshot</p>
+              <pre class="mermaid">
+flowchart TB
+  SN["WorkDaySnapshot"] --> M["Strict rest module<br/>tick · hold · keep-screen-on<br/>foreground · offer-open<br/>phase rule stated once"]
+  M --> P["IDesktopWindowPort seam"]
+  classDef deep fill:#0f172a,color:#e2e8f0,stroke:#0f172a,stroke-width:3px;
+  class M deep
+              </pre>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem.</span> Answering "Строгий режим rest starts and holds attention" bounces across six to seven modules; four of them re-derive "which phases matter" from the same snapshot, ownership is inconsistent (StrictHoldController is built inside the ticker, the other two controllers inside ShellViewModel), and the ticker's twelve-callback constructor forces a harness of counters per test.</p>
+          <p><span class="font-semibold">Solution.</span> One strict-rest slice module driven by the snapshot — tick, hold, keep-screen-on, foreground, offer-open — with the phase predicates living once; the 15s rule stays in Core.</p>
+          <ul class="list-disc list-inside text-sm text-slate-700 space-y-1">
+            <li>Locality: the phase rule stated once</li>
+            <li>StrictModeShellTest shrinks to end-to-end checks</li>
+            <li>Ticker callback harness dies</li>
+          </ul>
+          <div class="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 text-sm text-amber-900">Consistent with ADR-0008 / ADR-0013: the 15-second rule stays platform-neutral in Core.</div>
+        </article>
+
+        <!-- ═══════════════ 7 ═══════════════ -->
+        <article id="c7" class="space-y-5">
+          <h2 class="font-serif text-2xl">7 · Make the clock tick explicit: Snapshot is a command</h2>
+          <div class="flex gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider bg-amber-100 text-amber-800 rounded-full px-3 py-1">Worth exploring</span>
+            <span class="text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full px-3 py-1">ports &amp; adapters</span>
+          </div>
+          <div class="font-mono text-sm text-slate-600 leading-6">
+            src/WorkRestTimeBalancer.Core/WorkDayEngine.cs (822–852, 859–864, 871–977)<br/>
+            src/WorkRestTimeBalancer.App/ViewModels/WorkDayViewModel.cs (162–183) · tests/…/RemindersTest.cs (15)
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">Before — a query that ticks the clock</p>
+              <pre class="mermaid">
+sequenceDiagram
+  participant VM as WorkDayViewModel
+  participant E as WorkDayEngine
+  participant T as RemindersTest
+  VM->>E: StartRest(now) — tick 1
+  VM->>E: Snapshot(now) — tick 2
+  Note over E: catch-up · auto-start<br/>day close · reminder push
+  T->>E: PlanApplied() = Task.Yield()
+  Note over T: "hope it was delivered"
+              </pre>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-400 mb-2">After — tick is named, queue is awaitable</p>
+              <pre class="mermaid">
+sequenceDiagram
+  participant VM as WorkDayViewModel
+  participant E as WorkDayEngine
+  participant T as RemindersTest
+  VM->>E: Execute(StartRest, now) — one tick
+  VM->>E: Read() — pure
+  T->>E: await RemindersFlushed()
+  Note over E: reminder queue awaitable at the seam
+              </pre>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem.</span> <code class="font-mono text-sm">Snapshot(now)</code> runs clock catch-up, rest auto-complete, day close, strict auto-start and a reminder push before returning — all 20 call sites must know that "reading" is a tick; <code class="font-mono text-sm">Dispatch</code> ticks twice (harmless only thanks to reminder dedup), and the reminder write queue is a fire-and-forget private Task chain, so the test surface guesses with <code class="font-mono text-sm">Task.Yield()</code>.</p>
+          <p><span class="font-semibold">Solution.</span> Split the interface: an explicit advance-time-and-project entry point versus a pure read; make the reminder write queue awaitable at the seam.</p>
+          <ul class="list-disc list-inside text-sm text-slate-700 space-y-1">
+            <li>Tests stop guessing the scheduler</li>
+            <li>Heads stop re-ticking accidentally</li>
+            <li>The interface stops lying about what reading costs</li>
+          </ul>
+        </article>
+
+        <!-- ═══════════════ also noted ═══════════════ -->
+        <section class="rounded-lg border border-slate-200 bg-white p-6 space-y-3">
+          <h2 class="font-serif text-xl">Also noted — smaller or further out</h2>
+          <ul class="text-sm text-slate-600 space-y-2 list-disc list-inside">
+            <li><span class="font-mono">WorkDayState</span>: 23 fields hand-mapped at seven sites (PersistedDocument.cs:54–310 + engine State/ApplyState); a missed field fails silently, not loudly.</li>
+            <li>Close-day sequence copy-pasted three times inside the engine (FinishWorkDayAt / EndRest window-end / CloseAtWorkWindowEndIfDue); offer-created twice. Zero interface cost to consolidate.</li>
+            <li><span class="font-mono">DesktopWindowPort</span>: deep interface, but the hold state machine × four backends is interleaved through seven methods and ~20 booleans; X11/Windows/Wayland hold paths are manual-checklist-only. Internal seams would shrink the untestable part.</li>
+            <li><span class="font-mono">XdgAutostart</span> vs <span class="font-mono">MacLoginItemAutostart</span>: same file-backed shape, <span class="font-mono">JoinPath</span> literally duplicated; format stays per-platform.</li>
+            <li>Windows toast cleanup called from three exit paths in <span class="font-mono">Program.cs</span>, each guarded by a platform check.</li>
+            <li><span class="font-mono">StrictModeTicker</span> diffs the event journal by <span class="font-mono">(Index, Event)</span> tuples — a caller holding journal facts the engine could answer.</li>
+          </ul>
+        </section>
+
+      </section>
+
+      <!-- ═══════════════ top recommendation ═══════════════ -->
+      <section id="top-recommendation" class="rounded-xl border-2 border-emerald-600 bg-emerald-50 p-8 space-y-3">
+        <h2 class="font-serif text-2xl text-emerald-900">Top recommendation</h2>
+        <p class="text-slate-800"><a href="#c1" class="font-semibold underline">Candidate 1 — merge the two in-process notification platforms.</a> It has the cleanest deletion-test verdict in the review: deleting either copy concentrates zero complexity, because it is a copy — 72 differing lines out of ~570 after renaming, ~270 identical test lines. It is mechanical and low-risk, it sits on the hottest path in the repo (macOS just landed; every future notification fix currently must be applied twice and tested twice), and it shrinks the surface that candidate 5 will later reshape. Do it first; then grill candidate 2, which carries the highest leverage but needs its interface shaped deliberately.</p>
+      </section>
+
+    </main>
+  </body>
+</html>

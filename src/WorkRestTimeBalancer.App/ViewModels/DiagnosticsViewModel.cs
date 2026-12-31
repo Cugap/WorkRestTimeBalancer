@@ -77,20 +77,32 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 
     public bool ShowPermissionsUnavailable => Snapshot is not null && Snapshot.Permissions is null;
 
-    public bool HasPermissions => Snapshot?.Permissions is not null;
+    public bool ShowPermissionsNotApplicableLine =>
+        Snapshot?.Permissions is { ExactAlarms: null, NotificationsAllowed: null };
 
-    public string PermissionsNotificationsLine => Snapshot?.Permissions is { } permissions
-        ? $"Уведомления: {(permissions.NotificationsAllowed ? "разрешены" : "запрещены")}"
-        : string.Empty;
+    public bool ShowPermissionsNotificationsLine =>
+        Snapshot?.Permissions is { NotificationsAllowed: not null };
+
+    public string PermissionsNotificationsLine => Snapshot?.Permissions switch
+    {
+        null => string.Empty,
+        { NotificationsAllowed: true } => "Уведомления: разрешены",
+        { NotificationsAllowed: false } => "Уведомления: запрещены",
+        _ => "Уведомления: неизвестно",
+    };
 
     public bool IsOnlyWhileRunning => Snapshot?.Permissions?.OnlyWhileRunning == true;
 
     public bool ShowAndroidPermissionLines =>
-        Snapshot?.Permissions is { OnlyWhileRunning: false };
+        Snapshot?.Permissions is { OnlyWhileRunning: false, ExactAlarms: not null };
 
-    public string ExactAlarmsLine => Snapshot?.Permissions is { } permissions
-        ? $"Точные будильники: {(permissions.ExactAlarms ? "есть" : "нет")}"
-        : string.Empty;
+    public string ExactAlarmsLine => Snapshot?.Permissions switch
+    {
+        null => string.Empty,
+        { ExactAlarms: true } => "Точные будильники: есть",
+        { ExactAlarms: false } => "Точные будильники: нет",
+        _ => "Точные будильники: неизвестно",
+    };
 
     public string FullScreenIntentLine => Snapshot?.Permissions is { } permissions
         ? $"Полноэкранные уведомления: {permissions.FullScreenIntent.Label()}"

@@ -76,32 +76,35 @@ public sealed class DesktopShell :
 
     private PlatformKind TargetPlatform => _platform ?? PlatformContext.Kind;
 
-    public bool IsSupported =>
-        TargetPlatform is PlatformKind.Windows or PlatformKind.Linux or PlatformKind.MacOS;
+    /// <summary>
+    /// Возможности платформы: оболочка даёт модулю вид платформы и факт о трее,
+    /// а доступность выводит модуль — сама оболочка формулу не вычисляет.
+    /// </summary>
+    public PlatformCapabilities Capabilities => new(TargetPlatform, TrayAvailable);
 
-    public bool SupportsStrictMode =>
-        TargetPlatform is PlatformKind.Windows or PlatformKind.Linux;
+    public bool IsSupported => Capabilities.IsSupported;
 
-    public bool StrictModeAvailable =>
-        SupportsStrictMode && (!TrayNeedsStatusNotifierHost || TrayAvailable);
+    public bool SupportsStrictMode => Capabilities.SupportsStrictMode;
 
+    public bool StrictModeAvailable => Capabilities.StrictModeAvailable;
+
+    /// <summary>Факт о трее: поднят ли он (на Linux — результат пробы хоста).</summary>
     public bool TrayAvailable =>
         TargetPlatform is PlatformKind.Windows or PlatformKind.MacOS ? !_trayUnavailable : _trayAvailable;
 
-    public bool TrayNeedsStatusNotifierHost =>
-        TargetPlatform == PlatformKind.Linux;
+    public bool TrayNeedsStatusNotifierHost => Capabilities.TrayNeedsStatusNotifierHost;
 
     /// <summary>
     /// На macOS переключатель «Сворачивать в трей» не показывается: приложение
     /// держат Dock и значок в строке меню, а закрытие окна всегда прячет его.
     /// </summary>
-    public bool ShowsMinimizeToTrayToggle => TargetPlatform != PlatformKind.MacOS;
+    public bool ShowsMinimizeToTrayToggle => Capabilities.ShowsMinimizeToTrayToggle;
 
     /// <summary>
     /// На macOS значок трея живёт в строке меню, а не на панели задач,
     /// поэтому тексты настроек используют формулировки строки меню.
     /// </summary>
-    public bool TrayLivesInMenuBar => TargetPlatform == PlatformKind.MacOS;
+    public bool TrayLivesInMenuBar => Capabilities.TrayLivesInMenuBar;
 
     private string TrayIconPath =>
         TargetPlatform is PlatformKind.Linux or PlatformKind.MacOS
@@ -116,7 +119,8 @@ public sealed class DesktopShell :
         }
 
         _started = true;
-        var settings = Engine.Snapshot(Clock.Now()).Settings;
+        // Чтение настроек для трея и автозапуска — часы здесь не тикают.
+        var settings = Engine.PeekSnapshot(Clock.Now()).Settings;
         if (TargetPlatform == PlatformKind.Linux)
         {
             await StartLinuxAsync(settings).ConfigureAwait(false);
@@ -200,17 +204,7 @@ public sealed class DesktopShell :
 
     private async Task<RhythmSettings> DisableUnavailableSettingsAsync(RhythmSettings settings)
     {
-        var updated = settings;
-        if (!StrictModeAvailable)
-        {
-            updated = updated with { StrictMode = false };
-        }
-
-        if (!TrayAvailable)
-        {
-            updated = updated with { MinimizeToTray = false };
-        }
-
+        var updated = Capabilities.Reconcile(settings).Settings;
         if (updated == settings)
         {
             return settings;
@@ -237,7 +231,8 @@ public sealed class DesktopShell :
             }
         }
 
-        return Engine.Snapshot(now).Settings;
+        // UpdateSettings уже тикнул часы на now — повторный тик не нужен.
+        return Engine.PeekSnapshot(now).Settings;
     }
 
     private async Task<bool> CheckTrayHostAsync()

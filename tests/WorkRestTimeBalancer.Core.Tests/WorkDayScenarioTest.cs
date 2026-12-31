@@ -41,19 +41,9 @@ public sealed class WorkDayScenarioTest
     private static WorkDayCommandResult? Dispatch(
         WorkDayEngine day,
         WorkDayCommand? command,
-        DateTime now) => command switch
-    {
-        WorkDayCommand.Start => day.StartWorkDay(now),
-        WorkDayCommand.Pause => day.Pause(now),
-        WorkDayCommand.Resume => day.Resume(now),
-        WorkDayCommand.Finish => day.FinishWorkDay(now),
-        WorkDayCommand.StartRest => day.StartRest(now),
-        WorkDayCommand.FinishRest => day.FinishRest(now),
-        WorkDayCommand.SkipRest => day.SkipRest(now),
-        WorkDayCommand.PostponeRest => day.PostponeRest(now),
-        WorkDayCommand.StartMeal => day.StartMeal(now),
-        _ => null,
-    };
+        DateTime now) => command is null
+        ? null
+        : day.Execute(command.Value, now);
 
     /// <summary>
     /// Проигрывает сценарий через публичный интерфейс ядра.

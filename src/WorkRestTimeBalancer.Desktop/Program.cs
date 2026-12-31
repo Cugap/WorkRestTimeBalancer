@@ -106,7 +106,7 @@ internal static class Program
         // 2. Напоминания инициализируются до восстановления рабочего дня.
         IRestNotificationPlatform notificationPlatform = platform switch
         {
-            PlatformKind.Linux => new LinuxRestNotificationPlatform(
+            PlatformKind.Linux => new InProcessRestNotificationPlatform(
                 plugin: new LinuxNotificationPlugin(
                     log: diagnostics.Record,
                     dispatch: action => Dispatcher.UIThread.Post(action)),
@@ -115,7 +115,7 @@ internal static class Program
             PlatformKind.Windows => new WindowsRestNotificationPlatform(
                 log: diagnostics.Record,
                 launchArgs: args),
-            PlatformKind.MacOS => new MacRestNotificationPlatform(
+            PlatformKind.MacOS => new InProcessRestNotificationPlatform(
                 plugin: new MacOsascriptNotificationPlugin(log: diagnostics.Record),
                 timerFactory: timers,
                 log: diagnostics.Record),

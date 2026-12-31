@@ -6,14 +6,14 @@ using Xunit;
 
 namespace WorkRestTimeBalancer.App.Tests.Logic;
 
-public sealed class LinuxRestNotificationPlatformTest
+public sealed class InProcessRestNotificationPlatformTest
 {
-    private static async Task<(FakeLinuxNotificationPlugin Plugin, FakeClock Clock, ManualTimerFactory Timers, LinuxRestNotificationPlatform Platform)> CreatePlatformAsync()
+    private static async Task<(FakeNotificationPlugin Plugin, FakeClock Clock, ManualTimerFactory Timers, InProcessRestNotificationPlatform Platform)> CreatePlatformAsync()
     {
-        var plugin = new FakeLinuxNotificationPlugin();
+        var plugin = new FakeNotificationPlugin();
         var clock = new FakeClock(new DateTime(2026, 3, 4, 9, 0, 0));
         var timers = new ManualTimerFactory();
-        var platform = new LinuxRestNotificationPlatform(
+        var platform = new InProcessRestNotificationPlatform(
             plugin: plugin,
             now: clock.Now,
             timerFactory: timers,
@@ -24,14 +24,17 @@ public sealed class LinuxRestNotificationPlatformTest
 
     private static async Task SettleAsync() => await Task.Yield();
 
-    private static RestNotificationDetails Details(bool suppressSound = false) =>
-        new(Linux: new LinuxNotificationDetails { SuppressSound = suppressSound });
+    private static RestNotificationIntent Intent(
+        DateTime at,
+        string body = "Короткий отдых · 3 мин",
+        bool playSound = true) =>
+        new(RestKind.Short, "Пора отдохнуть", body, at, playSound);
 
     [Fact]
-    public async Task InitializePassesLinuxSettingsAndOpensOnTap()
+    public async Task InitializePassesSettingsAndOpensOnTap()
     {
-        var plugin = new FakeLinuxNotificationPlugin();
-        var platform = new LinuxRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
         var opened = 0;
 
         await platform.InitializeAsync(() => opened++);
@@ -49,12 +52,10 @@ public sealed class LinuxRestNotificationPlatformTest
     {
         var (plugin, clock, timers, platform) = await CreatePlatformAsync();
         var at = new DateTime(2026, 3, 4, 9, 25, 0);
-        const string title = "Пора отдохнуть";
-        const string body = "Короткий отдых · 3 мин";
-        var details = Details(suppressSound: true);
+        var intent = Intent(at, playSound: false);
         const string payload = "rest:offer";
 
-        var result = await platform.ScheduleAsync(41, title, body, at, details, payload);
+        var result = await platform.ScheduleAsync(41, intent, payload);
 
         Assert.True(result);
         Assert.Equal(at, platform.ScheduledReminders[41]);
@@ -70,9 +71,10 @@ public sealed class LinuxRestNotificationPlatformTest
         Assert.Empty(platform.ScheduledReminders);
         var shown = plugin.Shown.Single();
         Assert.Equal(41, shown.Id);
-        Assert.Equal(title, shown.Title);
-        Assert.Equal(body, shown.Body);
-        Assert.Same(details, shown.Details);
+        Assert.Same(intent, shown.Intent);
+        Assert.Equal("Пора отдохнуть", shown.Intent.Title);
+        Assert.Equal("Короткий отдых · 3 мин", shown.Intent.Body);
+        Assert.False(shown.Intent.PlaySound);
         Assert.Equal(payload, shown.Payload);
     }
 
@@ -83,10 +85,7 @@ public sealed class LinuxRestNotificationPlatformTest
         clock.Advance(TimeSpan.FromMinutes(50));
         var result = await platform.ScheduleAsync(
             7,
-            "Пора отдохнуть",
-            "Короткий отдых · 3 мин",
-            new DateTime(2026, 3, 4, 9, 50, 0),
-            Details(),
+            Intent(new DateTime(2026, 3, 4, 9, 50, 0)),
             "rest:offer");
 
         Assert.Null(result);
@@ -101,19 +100,13 @@ public sealed class LinuxRestNotificationPlatformTest
         var (plugin, clock, timers, platform) = await CreatePlatformAsync();
         await platform.ScheduleAsync(
             7,
-            "Пора отдохнуть",
-            "первое",
-            new DateTime(2026, 3, 4, 9, 25, 0),
-            Details(),
+            Intent(new DateTime(2026, 3, 4, 9, 25, 0), body: "первое"),
             "rest:offer");
         clock.Advance(TimeSpan.FromMinutes(30));
 
         var result = await platform.ScheduleAsync(
             7,
-            "Пора отдохнуть",
-            "второе",
-            new DateTime(2026, 3, 4, 9, 25, 0),
-            Details(),
+            Intent(new DateTime(2026, 3, 4, 9, 25, 0), body: "второе"),
             "rest:offer");
 
         Assert.Null(result);
@@ -130,21 +123,15 @@ public sealed class LinuxRestNotificationPlatformTest
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
         await platform.ScheduleAsync(
             9,
-            "Пора отдохнуть",
-            "первое",
-            new DateTime(2026, 3, 4, 9, 25, 0),
-            Details(),
+            Intent(new DateTime(2026, 3, 4, 9, 25, 0), body: "первое"),
             "rest:offer");
-        plugin.InitializeFailure = new Exception("D-Bus unavailable");
+        plugin.InitializeFailure = new Exception("plugin unavailable");
         await platform.InitializeAsync(() => { });
         Assert.False(platform.IsReady);
 
         var result = await platform.ScheduleAsync(
             9,
-            "Пора отдохнуть",
-            "второе",
-            new DateTime(2026, 3, 4, 9, 30, 0),
-            Details(),
+            Intent(new DateTime(2026, 3, 4, 9, 30, 0), body: "второе"),
             "rest:offer");
 
         Assert.Null(result);
@@ -158,11 +145,9 @@ public sealed class LinuxRestNotificationPlatformTest
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
 
         await platform.ScheduleAsync(
-            7, "Пора отдохнуть", "первое",
-            new DateTime(2026, 3, 4, 9, 25, 0), Details(), "rest:offer");
+            7, Intent(new DateTime(2026, 3, 4, 9, 25, 0), body: "первое"), "rest:offer");
         await platform.ScheduleAsync(
-            7, "Пора отдохнуть", "второе",
-            new DateTime(2026, 3, 4, 9, 30, 0), Details(), "rest:offer");
+            7, Intent(new DateTime(2026, 3, 4, 9, 30, 0), body: "второе"), "rest:offer");
 
         Assert.Equal(new DateTime(2026, 3, 4, 9, 30, 0), platform.ScheduledReminders[7]);
         Assert.Equal(2, timers.Timers.Count);
@@ -176,7 +161,7 @@ public sealed class LinuxRestNotificationPlatformTest
 
         timers.Timers[1].Fire();
         await SettleAsync();
-        Assert.Equal("второе", plugin.Shown.Single().Body);
+        Assert.Equal("второе", plugin.Shown.Single().Intent.Body);
         Assert.Single(plugin.Shown);
         Assert.Empty(platform.ScheduledReminders);
     }
@@ -186,8 +171,7 @@ public sealed class LinuxRestNotificationPlatformTest
     {
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
         await platform.ScheduleAsync(
-            5, "Пора отдохнуть", "Короткий отдых · 3 мин",
-            new DateTime(2026, 3, 4, 9, 25, 0), Details(), "rest:offer");
+            5, Intent(new DateTime(2026, 3, 4, 9, 25, 0)), "rest:offer");
 
         await platform.CancelAsync(5);
 
@@ -208,10 +192,7 @@ public sealed class LinuxRestNotificationPlatformTest
         {
             await platform.ScheduleAsync(
                 id,
-                "Пора отдохнуть",
-                "Короткий отдых · 3 мин",
-                new DateTime(2026, 3, 4, 9, id == 1 ? 25 : 30, 0),
-                Details(),
+                Intent(new DateTime(2026, 3, 4, 9, id == 1 ? 25 : 30, 0)),
                 "rest:offer");
         }
 
@@ -240,10 +221,7 @@ public sealed class LinuxRestNotificationPlatformTest
         {
             await platform.ScheduleAsync(
                 id,
-                "Пора отдохнуть",
-                id == 3 ? "первое" : "второе",
-                new DateTime(2026, 3, 4, 9, id == 3 ? 25 : 40, 0),
-                Details(),
+                Intent(new DateTime(2026, 3, 4, 9, id == 3 ? 25 : 40, 0), body: id == 3 ? "первое" : "второе"),
                 "rest:offer");
         }
 
@@ -268,8 +246,7 @@ public sealed class LinuxRestNotificationPlatformTest
     {
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
         await platform.ScheduleAsync(
-            1, "Пора отдохнуть", "Короткий отдых · 3 мин",
-            new DateTime(2026, 3, 4, 9, 25, 0), Details(), "rest:offer");
+            1, Intent(new DateTime(2026, 3, 4, 9, 25, 0)), "rest:offer");
 
         await platform.ClearPreviousRunAsync(keepId: null);
 
@@ -282,12 +259,13 @@ public sealed class LinuxRestNotificationPlatformTest
     public async Task PluginShowErrorsDoNotBreakOtherTimers()
     {
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
-        plugin.ShowFailure = new Exception("D-Bus unavailable");
+        plugin.ShowFailure = new Exception("plugin unavailable");
         foreach (var id in new[] { 1, 2 })
         {
             await platform.ScheduleAsync(
-                id, "Пора отдохнуть", "Короткий отдых · 3 мин",
-                new DateTime(2026, 3, 4, 9, id == 1 ? 25 : 26, 0), Details(), "rest:offer");
+                id,
+                Intent(new DateTime(2026, 3, 4, 9, id == 1 ? 25 : 26, 0)),
+                "rest:offer");
         }
 
         timers.Timers[0].Fire();
@@ -307,10 +285,9 @@ public sealed class LinuxRestNotificationPlatformTest
     {
         var (plugin, _, timers, platform) = await CreatePlatformAsync();
         await platform.ScheduleAsync(
-            8, "Пора отдохнуть", "Короткий отдых · 3 мин",
-            new DateTime(2026, 3, 4, 9, 25, 0), Details(), "rest:offer");
+            8, Intent(new DateTime(2026, 3, 4, 9, 25, 0)), "rest:offer");
 
-        plugin.CancelFailure = new Exception("D-Bus unavailable");
+        plugin.CancelFailure = new Exception("plugin unavailable");
         plugin.CancelAllFailure = new Exception("no notification server");
         await platform.CancelAsync(8);
         await platform.ClearPreviousRunAsync(keepId: null);
@@ -326,11 +303,11 @@ public sealed class LinuxRestNotificationPlatformTest
     {
         var clock = new FakeClock(new DateTime(2026, 3, 4, 9, 0, 0));
         var timers = new ManualTimerFactory();
-        var plugin = new FakeLinuxNotificationPlugin
+        var plugin = new FakeNotificationPlugin
         {
-            InitializeFailure = new Exception("D-Bus unavailable"),
+            InitializeFailure = new Exception("plugin unavailable"),
         };
-        var platform = new LinuxRestNotificationPlatform(
+        var platform = new InProcessRestNotificationPlatform(
             plugin: plugin,
             now: clock.Now,
             timerFactory: timers,
@@ -340,18 +317,17 @@ public sealed class LinuxRestNotificationPlatformTest
 
         Assert.False(platform.IsReady);
         var result = await platform.ScheduleAsync(
-            1, "Пора отдохнуть", "Короткий отдых · 3 мин",
-            new DateTime(2026, 3, 4, 9, 25, 0), Details(), "rest:offer");
+            1, Intent(new DateTime(2026, 3, 4, 9, 25, 0)), "rest:offer");
         Assert.Null(result);
         Assert.Empty(platform.ScheduledReminders);
         Assert.Empty(timers.Timers);
     }
 
     [Fact]
-    public async Task LaunchFromNotificationIsNotSupportedOnLinux()
+    public async Task LaunchFromNotificationIsNotSupported()
     {
-        var plugin = new FakeLinuxNotificationPlugin();
-        var platform = new LinuxRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
 
         Assert.False(await platform.LaunchedFromNotificationAsync());
         Assert.Null(await platform.LaunchedReminderIdAsync());
@@ -359,34 +335,28 @@ public sealed class LinuxRestNotificationPlatformTest
     }
 
     [Fact]
-    public async Task LinuxReportsHonestReminderStatus()
+    public async Task ReportsHonestReminderStatusWithOnlyWhileRunning()
     {
-        var plugin = new FakeLinuxNotificationPlugin();
-        var platform = new LinuxRestNotificationPlatform(plugin: plugin, log: _ => { });
-        var status = new ReminderStatus(ExactAlarms: true, NotificationsAllowed: true)
-        {
-            OnlyWhileRunning = true,
-        };
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var status = ReminderStatus.NotApplicable(onlyWhileRunning: true);
 
-        Assert.False(platform.SupportsNativeOffer);
         Assert.Equal(status, await platform.ReadStatusAsync());
         Assert.Equal(status, await platform.RequestPermissionsAsync());
-        Assert.Equal(status, await platform.RequestExactAlarmsAsync());
-        Assert.Equal(status, await platform.RequestFullScreenIntentAsync());
-        Assert.False(await platform.ShowOfferNotificationAsync(1, "rest_short", "t", "b", true));
-        Assert.False(await platform.ScheduleTestOfferNotificationAsync(1, "rest_short", "t", "b", true, TimeSpan.FromSeconds(1)));
         Assert.Equal(0, plugin.CancelAllCalls);
         Assert.Empty(plugin.Shown);
     }
 
-    [Fact]
-    public async Task DefaultPlatformOnLinuxIsLinuxPlatform()
+    [Theory]
+    [InlineData(PlatformKind.Linux)]
+    [InlineData(PlatformKind.MacOS)]
+    public async Task DefaultPlatformOnLinuxAndMacIsInProcessPlatform(PlatformKind kind)
     {
-        PlatformContext.Kind = PlatformKind.Linux;
+        PlatformContext.Kind = kind;
         try
         {
-            Assert.IsType<LinuxRestNotificationPlatform>(
-                RestNotificationPlatformSelector.Create(PlatformKind.Linux));
+            Assert.IsType<InProcessRestNotificationPlatform>(
+                RestNotificationPlatformSelector.Create(kind));
             var notifications = new RestNotifications();
             Assert.True((await notifications.ReadAsync()).OnlyWhileRunning);
         }
@@ -409,10 +379,10 @@ public sealed class LinuxRestNotificationPlatformTest
     }
 
     [Fact]
-    public async Task LinuxNotificationTapReachesShell()
+    public async Task NotificationTapReachesShell()
     {
-        var plugin = new FakeLinuxNotificationPlugin();
-        var platform = new LinuxRestNotificationPlatform(plugin: plugin, log: _ => { });
+        var plugin = new FakeNotificationPlugin();
+        var platform = new InProcessRestNotificationPlatform(plugin: plugin, log: _ => { });
         var notifications = new RestNotifications(platform: platform);
         var opened = 0;
         notifications.OnOpenRequested = () => opened++;
@@ -425,12 +395,12 @@ public sealed class LinuxRestNotificationPlatformTest
     }
 
     [Fact]
-    public async Task LinuxTestNotificationFiresByTimer()
+    public async Task TestNotificationFiresByTimer()
     {
-        var plugin = new FakeLinuxNotificationPlugin();
+        var plugin = new FakeNotificationPlugin();
         var clock = new FakeClock(DateTime.Now);
         var timers = new ManualTimerFactory();
-        var platform = new LinuxRestNotificationPlatform(
+        var platform = new InProcessRestNotificationPlatform(
             plugin: plugin,
             now: clock.Now,
             timerFactory: timers,
@@ -451,11 +421,10 @@ public sealed class LinuxRestNotificationPlatformTest
 
         var shown = plugin.Shown.Single();
         Assert.Equal(RestNotifications.TestNotificationId, shown.Id);
-        Assert.False(string.IsNullOrEmpty(shown.Title));
-        Assert.False(string.IsNullOrEmpty(shown.Body));
+        Assert.False(string.IsNullOrEmpty(shown.Intent.Title));
+        Assert.False(string.IsNullOrEmpty(shown.Intent.Body));
         Assert.Equal(RestNotifications.RestReminderPayload, shown.Payload);
-        Assert.NotNull(shown.Details?.Linux);
-        Assert.False(shown.Details!.Linux!.SuppressSound);
+        Assert.True(shown.Intent.PlaySound);
         Assert.Empty(notifications.ScheduledReminders);
     }
 }

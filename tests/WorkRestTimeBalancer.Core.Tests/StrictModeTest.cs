@@ -39,10 +39,10 @@ public sealed class StrictModeTest
         RestReminder.Planned(at, RestKind.Short, Strict);
 
     /// <summary>
-    /// Дать движку передать раскладку и снятие в порт: точки ожидания для
-    /// асинхронного порта.
+    /// Дать движку передать раскладку и снятие в порт: ждать очередь записи
+    /// на шве.
     /// </summary>
-    private static async Task PlanApplied() => await Task.Yield();
+    private static Task PlanApplied(WorkDayEngine engine) => engine.RemindersFlushed();
 
     private static RejectionReason Rejection(WorkDayCommandResult result) =>
         Assert.IsType<WorkDayCommandRejected>(result).Reason;
@@ -503,7 +503,7 @@ public sealed class StrictModeTest
         Assert.Empty(port.Dismissed);
 
         Assert.Equal(WorkDayPhase.Resting, restored.Snapshot(At(9, 27, 15)).Phase);
-        await PlanApplied();
+        await PlanApplied(restored);
 
         Assert.Equal(new[] { Short(At(9, 25)) }, port.Dismissed);
     }
@@ -609,9 +609,9 @@ public sealed class StrictModeTest
         var port = new RecordingReminderPort();
         var engine = new WorkDayEngine(settings: Strict, reminders: port);
         engine.StartWorkDay(At(9));
-        await PlanApplied();
+        await PlanApplied(engine);
         engine.Snapshot(At(9, 25));
-        await PlanApplied();
+        await PlanApplied(engine);
 
         Assert.Empty(port.Dismissed);
         // Действующий строгий режим не отменяет будильник предложения: тик
@@ -619,7 +619,7 @@ public sealed class StrictModeTest
         Assert.Equal(Short(At(9, 25)), port.LastKept);
 
         var started = engine.Snapshot(At(9, 25, 15));
-        await PlanApplied();
+        await PlanApplied(engine);
 
         Assert.Equal(WorkDayPhase.Resting, started.Phase);
         Assert.Equal(RestStartCause.Strict, started.Events[^1].RestStartCause);
@@ -645,7 +645,7 @@ public sealed class StrictModeTest
             reminders: port);
         restored.Snapshot(At(9, 27));
         restored.Snapshot(At(9, 27, 15));
-        await PlanApplied();
+        await PlanApplied(restored);
 
         Assert.Equal(
             new[]

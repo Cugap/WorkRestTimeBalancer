@@ -38,10 +38,17 @@ public sealed partial class ReminderPermissionsViewModel : ObservableObject
                        "приложения оно не напомнит";
             }
 
-            return status.ExactAlarms
-                ? "Напоминания точные: система будит приложение в назначенную минуту"
-                : "Напоминания неточные: нет разрешения на точные будильники, " +
-                  "система может задержать их на несколько минут";
+            return status.ExactAlarms switch
+            {
+                null =>
+                    "Разрешения не применимы на этой платформе: напоминания " +
+                    "планируются средствами системы",
+                true =>
+                    "Напоминания точные: система будит приложение в назначенную минуту",
+                false =>
+                    "Напоминания неточные: нет разрешения на точные будильники, " +
+                    "система может задержать их на несколько минут",
+            };
         }
     }
 
@@ -49,7 +56,8 @@ public sealed partial class ReminderPermissionsViewModel : ObservableObject
         Status is { OnlyWhileRunning: false, NotificationsAllowed: false };
 
     public bool ShowFullScreenIntent =>
-        Status is { OnlyWhileRunning: false } && Status.FullScreenIntent.Explanation() is not null;
+        Status is { OnlyWhileRunning: false } &&
+        Status.FullScreenIntent.Explanation() is not null;
 
     public string FullScreenIntentText =>
         Status?.FullScreenIntent.Explanation() ?? string.Empty;
@@ -58,13 +66,15 @@ public sealed partial class ReminderPermissionsViewModel : ObservableObject
         Status?.FullScreenIntent.IsGranted() ?? false;
 
     public bool ShowRequestFullScreenIntent =>
-        Status is { OnlyWhileRunning: false } && Status.FullScreenIntent.IsDenied();
+        Status is { OnlyWhileRunning: false } &&
+        Status.FullScreenIntent.IsDenied();
 
     public bool ShowRequestExactAlarms =>
         Status is { OnlyWhileRunning: false, ExactAlarms: false };
 
     public bool ShowBatteryOptimization =>
-        Status is { OnlyWhileRunning: false } && Status.BatteryOptimizationsIgnored is not null;
+        Status is { OnlyWhileRunning: false } &&
+        Status.BatteryOptimizationsIgnored is not null;
 
     public string BatteryOptimizationText => Status?.BatteryOptimizationsIgnored switch
     {

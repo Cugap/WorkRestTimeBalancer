@@ -10,8 +10,13 @@ namespace WorkRestTimeBalancer.Android;
 /// <summary>
 /// Android-напоминания: каналы, точные/неточные будильники RTC_WAKEUP,
 /// нативный полноэкранный показ предложения, разрешения и состояние доступов.
+/// Единственная платформа, реализующая <see
+/// cref="IAndroidRestNotificationPlatform"/>: канал строится из вида отдыха
+/// намерения, звук и вибрация — из его флага звука.
 /// </summary>
-public sealed class AndroidRestNotificationPlatform : IRestNotificationPlatform
+public sealed class AndroidRestNotificationPlatform :
+    IRestNotificationPlatform,
+    IAndroidRestNotificationPlatform
 {
     public const int NotificationPermissionRequestCode = 1001;
 
@@ -343,37 +348,31 @@ public sealed class AndroidRestNotificationPlatform : IRestNotificationPlatform
         }
     }
 
-    public async Task<bool?> ScheduleAsync(
-        int id,
-        string title,
-        string body,
-        DateTime at,
-        RestNotificationDetails details,
-        string payload)
+    public async Task<bool?> ScheduleAsync(int id, RestNotificationIntent intent, string payload)
     {
         if (!_ready)
         {
             return null;
         }
 
-        if (at <= _now())
+        if (intent.At <= _now())
         {
             return null;
         }
 
-        var channelId = details.Android?.ChannelId ?? RestNotificationChannels.ShortRest.Id;
-        var playSound = details.Android?.PlaySound ?? true;
+        var channelId = RestNotificationChannels.For(intent.Kind).Id;
+        var playSound = intent.PlaySound;
         try
         {
             var pendingIntent = AndroidAlarmScheduler.BuildReminderPendingIntent(
                 _context,
                 id,
-                title,
-                body,
+                intent.Title,
+                intent.Body,
                 channelId,
                 playSound,
                 payload);
-            var triggerAt = new DateTimeOffset(at).ToUnixTimeMilliseconds();
+            var triggerAt = new DateTimeOffset(intent.At).ToUnixTimeMilliseconds();
             if (!AndroidAlarmScheduler.Schedule(_context, pendingIntent, triggerAt, out var exact))
             {
                 return null;
@@ -381,14 +380,14 @@ public sealed class AndroidRestNotificationPlatform : IRestNotificationPlatform
 
             lock (_gate)
             {
-                _scheduled[id] = at;
+                _scheduled[id] = intent.At;
             }
 
             await _planStore.UpsertAsync(new ScheduledReminderPlanItem(
                 id,
-                title,
-                body,
-                at,
+                intent.Title,
+                intent.Body,
+                intent.At,
                 channelId,
                 playSound,
                 payload)).ConfigureAwait(false);

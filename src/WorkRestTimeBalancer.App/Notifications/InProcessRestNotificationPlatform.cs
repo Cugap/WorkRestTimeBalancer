@@ -2,44 +2,37 @@ using WorkRestTimeBalancer.App.Timing;
 
 namespace WorkRestTimeBalancer.App.Notifications;
 
-/// <summary>Настройки инициализации Linux-плагина уведомлений.</summary>
-public sealed record LinuxInitializationSettings(string DefaultActionName);
+/// <summary>Настройки инициализации плагина уведомлений (единые для Linux и macOS).</summary>
+public sealed record NotificationInitializationSettings(string DefaultActionName);
 
 /// <summary>
-/// Операции плагина уведомлений, нужные Linux-платформе. Отдельный шов: в
-/// тестах его подменяет фейк, а настоящий D-Bus-адаптер подключается головой.
+/// Операции плагина уведомлений, нужные in-process платформе. Отдельный шов: в
+/// тестах его подменяет фейк, а настоящий адаптер подключается головой —
+/// D-Bus-плагин <c>LinuxNotificationPlugin</c> для Linux и osascript-адаптер
+/// <c>MacOsascriptNotificationPlugin</c> для macOS
+/// (оба в <c>WorkRestTimeBalancer.Desktop/Platform</c>).
 /// </summary>
-public interface ILinuxNotificationPlugin
+public interface INotificationPlugin
 {
     Task<bool?> InitializeAsync(
-        LinuxInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse);
 
-    Task ShowAsync(
-        int id,
-        string? title,
-        string? body,
-        RestNotificationDetails? notificationDetails,
-        string? payload);
+    Task ShowAsync(int id, RestNotificationIntent intent, string? payload);
 
     Task CancelAsync(int id);
 
     Task CancelAllAsync();
 }
 
-/// <summary>Заглушка плагина без D-Bus: ничего не показывает.</summary>
-public sealed class NullLinuxNotificationPlugin : ILinuxNotificationPlugin
+/// <summary>Заглушка плагина без D-Bus и osascript: ничего не показывает.</summary>
+public sealed class NullNotificationPlugin : INotificationPlugin
 {
     public Task<bool?> InitializeAsync(
-        LinuxInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse) => Task.FromResult<bool?>(false);
 
-    public Task ShowAsync(
-        int id,
-        string? title,
-        string? body,
-        RestNotificationDetails? notificationDetails,
-        string? payload) => Task.CompletedTask;
+    public Task ShowAsync(int id, RestNotificationIntent intent, string? payload) => Task.CompletedTask;
 
     public Task CancelAsync(int id) => Task.CompletedTask;
 
@@ -47,25 +40,28 @@ public sealed class NullLinuxNotificationPlugin : ILinuxNotificationPlugin
 }
 
 /// <summary>
-/// Платформа напоминаний Linux: планировщика нет, поэтому таймеры живут в
-/// процессе, пока приложение запущено, а плагин показывает уведомление в срок.
+/// In-process платформа напоминаний Linux и macOS: планировщика нет, поэтому
+/// таймеры живут в процессе, пока приложение запущено, а плагин показывает
+/// уведомление в срок (D-Bus или <c>osascript</c>). Клик по уведомлению macOS
+/// окно не поднимает — это записанное ограничение подхода; macOS-плагин также
+/// не отменяет показанное (no-op <c>CancelAsync</c> osascript-адаптера).
 /// </summary>
-public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
+public sealed class InProcessRestNotificationPlatform : IRestNotificationPlatform
 {
-    private readonly ILinuxNotificationPlugin _plugin;
+    private readonly INotificationPlugin _plugin;
     private readonly Func<DateTime> _now;
     private readonly IAppTimerFactory _timerFactory;
     private readonly Action<string>? _log;
     private readonly Dictionary<int, ScheduledNotification> _scheduled = new();
     private bool _ready;
 
-    public LinuxRestNotificationPlatform(
-        ILinuxNotificationPlugin? plugin = null,
+    public InProcessRestNotificationPlatform(
+        INotificationPlugin? plugin = null,
         Func<DateTime>? now = null,
         IAppTimerFactory? timerFactory = null,
         Action<string>? log = null)
     {
-        _plugin = plugin ?? new NullLinuxNotificationPlugin();
+        _plugin = plugin ?? new NullNotificationPlugin();
         _now = now ?? (() => DateTime.Now);
         _timerFactory = timerFactory ?? new AvaloniaTimerFactory();
         _log = log;
@@ -76,29 +72,14 @@ public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
     public IReadOnlyDictionary<int, DateTime> ScheduledReminders =>
         _scheduled.ToDictionary(pair => pair.Key, pair => pair.Value.At);
 
-    public bool SupportsNativeOffer => false;
-
-    public Task<bool> ShowOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound) => Task.FromResult(false);
-
-    public Task<bool> ScheduleTestOfferNotificationAsync(
-        int id,
-        string channelId,
-        string title,
-        string body,
-        bool playSound,
-        TimeSpan delay) => Task.FromResult(false);
-
     public async Task InitializeAsync(Action onOpen)
     {
         try
         {
+            // onOpen сохраняется, но osascript-уведомления (macOS) не кликабельны:
+            // callback не вызывается, окно поднимается из трея и по single instance.
             var initialized = await _plugin.InitializeAsync(
-                new LinuxInitializationSettings("Открыть"),
+                new NotificationInitializationSettings("Открыть"),
                 () => onOpen()).ConfigureAwait(false);
             _ready = initialized ?? false;
         }
@@ -114,13 +95,7 @@ public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
         }
     }
 
-    public Task<bool?> ScheduleAsync(
-        int id,
-        string title,
-        string body,
-        DateTime at,
-        RestNotificationDetails details,
-        string payload)
+    public Task<bool?> ScheduleAsync(int id, RestNotificationIntent intent, string payload)
     {
         if (_scheduled.Remove(id, out var previous))
         {
@@ -133,13 +108,13 @@ public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
         }
 
         var now = _now();
-        if (at <= now)
+        if (intent.At <= now)
         {
             return Task.FromResult<bool?>(null);
         }
 
-        var scheduled = new ScheduledNotification(at, title, body, details, payload);
-        scheduled.Timer = _timerFactory.CreateOneShot(at - now, () => _ = ShowAsync(id));
+        var scheduled = new ScheduledNotification(intent, payload);
+        scheduled.Timer = _timerFactory.CreateOneShot(intent.At - now, () => _ = ShowAsync(id));
         _scheduled[id] = scheduled;
         return Task.FromResult<bool?>(true);
     }
@@ -153,12 +128,7 @@ public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
 
         await IgnorePlatformErrorsAsync(
             "show",
-            () => _plugin.ShowAsync(
-                id,
-                scheduled.Title,
-                scheduled.Body,
-                scheduled.Details,
-                scheduled.Payload)).ConfigureAwait(false);
+            () => _plugin.ShowAsync(id, scheduled.Intent, scheduled.Payload)).ConfigureAwait(false);
     }
 
     public async Task ClearPreviousRunAsync(int? keepId)
@@ -174,10 +144,6 @@ public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
     public Task<ReminderStatus> ReadStatusAsync() => Task.FromResult(Status);
 
     public Task<ReminderStatus> RequestPermissionsAsync() => ReadStatusAsync();
-
-    public Task<ReminderStatus> RequestExactAlarmsAsync() => ReadStatusAsync();
-
-    public Task<ReminderStatus> RequestFullScreenIntentAsync() => ReadStatusAsync();
 
     public Task CancelAllAsync(int? keepId = null)
     {
@@ -195,12 +161,7 @@ public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
         await IgnorePlatformErrorsAsync("cancel", () => _plugin.CancelAsync(id)).ConfigureAwait(false);
     }
 
-    private static ReminderStatus Status => new(
-        ExactAlarms: true,
-        NotificationsAllowed: true)
-    {
-        OnlyWhileRunning = true,
-    };
+    private static ReminderStatus Status => ReminderStatus.NotApplicable(onlyWhileRunning: true);
 
     private void _cancelTimers(int? exceptId)
     {
@@ -228,27 +189,15 @@ public sealed class LinuxRestNotificationPlatform : IRestNotificationPlatform
 
     private sealed class ScheduledNotification
     {
-        public ScheduledNotification(
-            DateTime at,
-            string title,
-            string body,
-            RestNotificationDetails details,
-            string payload)
+        public ScheduledNotification(RestNotificationIntent intent, string payload)
         {
-            At = at;
-            Title = title;
-            Body = body;
-            Details = details;
+            Intent = intent;
             Payload = payload;
         }
 
-        public DateTime At { get; }
+        public DateTime At => Intent.At;
 
-        public string Title { get; }
-
-        public string Body { get; }
-
-        public RestNotificationDetails Details { get; }
+        public RestNotificationIntent Intent { get; }
 
         public string Payload { get; }
 

@@ -77,18 +77,15 @@ public sealed class SettingsScreenTest
 
     private static FakeDesktopPreferences LinuxDesktop(bool trayAvailable, bool accepts = true) =>
         new(
-            supportsStrictMode: true,
+            platform: PlatformKind.Linux,
             trayAvailable: trayAvailable,
-            trayNeedsStatusNotifierHost: true,
             accepts: accepts);
 
     /// <summary>macOS: трей поднимается сразу, строгий режим недоступен, значок — в строке меню.</summary>
     private static FakeDesktopPreferences MacDesktop() =>
         new(
-            supportsStrictMode: false,
-            trayAvailable: true,
-            trayLivesInMenuBar: true,
-            showsMinimizeToTrayToggle: false);
+            platform: PlatformKind.MacOS,
+            trayAvailable: true);
 
     [AvaloniaFact]
     public async Task MacStrictModeInactiveAndExplained()
@@ -132,7 +129,7 @@ public sealed class SettingsScreenTest
         Assert.True(h.IsVisible("settings-desktop-notice"));
         var notice = h.ControlText("settings-desktop-notice");
         Assert.Contains("На macOS строгий режим пока недоступен", notice);
-        Assert.Contains("после импорта", notice);
+        Assert.Contains("поэтому он выключен", notice);
         Assert.DoesNotContain("На Linux", notice);
         Assert.DoesNotContain("StatusNotifierItem", notice);
         var strict = h.Toggle("settings-strict-mode");
@@ -504,6 +501,23 @@ public sealed class SettingsScreenTest
         Assert.False(h.IsVisible("settings-full-screen-intent"));
         Assert.False(h.IsVisible("settings-request-full-screen-intent"));
         Assert.False(h.IsVisible("settings-request-exact-alarms"));
+        Assert.False(h.IsVisible("settings-battery-optimization"));
+        Assert.False(h.IsVisible("settings-oem-background-hint"));
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopWithoutAndroidPermissionsHonestlySaysNotApplicable()
+    {
+        var status = new FakeReminderStatusSource(ReminderStatus.NotApplicable());
+        using var h = await PumpAppAsync(reminderStatus: status);
+        await OpenSettingsAsync();
+
+        Assert.True(h.HasTextContaining("не применимы на этой платформе"));
+        Assert.False(h.HasTextContaining("Напоминания точные"));
+        Assert.False(h.HasTextContaining("Напоминания неточные"));
+        Assert.False(h.IsVisible("settings-request-exact-alarms"));
+        Assert.False(h.IsVisible("settings-request-full-screen-intent"));
+        Assert.False(h.IsVisible("settings-notifications-blocked"));
         Assert.False(h.IsVisible("settings-battery-optimization"));
         Assert.False(h.IsVisible("settings-oem-background-hint"));
     }
@@ -1002,9 +1016,9 @@ public sealed class SettingsScreenTest
         Assert.False(h.IsVisible("settings-desktop-error"));
         Assert.True(h.IsVisible("settings-desktop-notice"));
         var notice = h.ControlText("settings-desktop-notice");
-        Assert.Contains("Строгий режим на Linux недоступен", notice);
+        Assert.Contains("Строгий режим недоступен", notice);
         Assert.Contains("StatusNotifierItem", notice);
-        Assert.Contains("после импорта", notice);
+        Assert.Contains("поэтому он выключен", notice);
         var strict = h.Toggle("settings-strict-mode");
         Assert.False(strict.IsChecked ?? false);
         Assert.False(strict.IsEffectivelyEnabled);
@@ -1059,7 +1073,7 @@ public sealed class SettingsScreenTest
         var notice = h.ControlText("settings-desktop-notice");
         Assert.Contains("StatusNotifierItem", notice);
         Assert.Contains("сворачивание в трей", notice);
-        Assert.Contains("после импорта", notice);
+        Assert.Contains("поэтому сворачивание в трей выключено", notice);
         var tray = h.Toggle("settings-minimize-to-tray");
         Assert.False(tray.IsChecked ?? false);
         Assert.False(tray.IsEffectivelyEnabled);
@@ -1090,7 +1104,7 @@ public sealed class SettingsScreenTest
         Assert.False(h.IsVisible("settings-desktop-error"));
         Assert.True(h.IsVisible("settings-desktop-notice"));
         var notice = h.ControlText("settings-desktop-notice");
-        Assert.Contains("Строгий режим на Linux недоступен", notice);
+        Assert.Contains("Строгий режим недоступен", notice);
         Assert.Contains("StatusNotifierItem", notice);
         Assert.Contains("сворачивание в трей", notice);
     }
@@ -1102,7 +1116,7 @@ public sealed class SettingsScreenTest
             settings: RhythmSettings.Defaults with { StrictMode = true },
             journal: Array.Empty<WorkDayEvent>());
         var gateway = new FakeFileGateway(picked: imported.ToJsonString());
-        var desktop = new FakeDesktopPreferences(supportsStrictMode: false, trayAvailable: true);
+        var desktop = new FakeDesktopPreferences(platform: PlatformKind.Other, trayAvailable: true);
         using var h = await PumpAppAsync(fileGateway: gateway, desktopPreferences: desktop);
         await OpenSettingsAsync();
 
@@ -1126,7 +1140,7 @@ public sealed class SettingsScreenTest
     [AvaloniaFact]
     public async Task DesktopWithoutStrictSupportNotCalledLinuxWithoutHostFlag()
     {
-        var desktop = new FakeDesktopPreferences(supportsStrictMode: false, trayAvailable: false);
+        var desktop = new FakeDesktopPreferences(platform: PlatformKind.Other, trayAvailable: false);
         using var h = await PumpAppAsync(desktopPreferences: desktop);
         await OpenSettingsAsync();
 

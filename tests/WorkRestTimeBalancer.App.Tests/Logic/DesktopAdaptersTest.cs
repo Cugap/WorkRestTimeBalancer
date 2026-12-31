@@ -1,5 +1,6 @@
 using WorkRestTimeBalancer.App.Desktop;
 using WorkRestTimeBalancer.App.Notifications;
+using WorkRestTimeBalancer.Core;
 using WorkRestTimeBalancer.Desktop.Platform;
 using Xunit;
 
@@ -40,9 +41,6 @@ public sealed class DesktopAdaptersTest : IDisposable
         var xml = WindowsToastXml.Build("Заголовок", "Тело", silent: true);
 
         Assert.Contains("<audio silent=\"true\"/>", xml);
-        Assert.False(WindowsToastXml.IsSilent(null));
-        Assert.False(WindowsToastXml.IsSilent(new WindowsNotificationDetails()));
-        Assert.True(WindowsToastXml.IsSilent(WindowsNotificationDetails.Silent()));
     }
 
     [Fact]
@@ -121,16 +119,13 @@ public sealed class DesktopAdaptersTest : IDisposable
     [Fact]
     public void LinuxNotificationHintsSuppressSoundOnlyWhenRequested()
     {
-        var silent = LinuxNotificationHints.For(
-            new RestNotificationDetails(Linux: new LinuxNotificationDetails { SuppressSound = true }));
-        var audible = LinuxNotificationHints.For(
-            new RestNotificationDetails(Linux: new LinuxNotificationDetails { SuppressSound = false }));
+        var silent = LinuxNotificationHints.For(playSound: false);
+        var audible = LinuxNotificationHints.For(playSound: true);
 
         var hint = Assert.Single(silent);
         Assert.Equal("suppress-sound", hint.Key);
         Assert.True(hint.Value);
         Assert.Empty(audible);
-        Assert.Empty(LinuxNotificationHints.For(null));
     }
 
     [Fact]
@@ -142,9 +137,12 @@ public sealed class DesktopAdaptersTest : IDisposable
             sessionAddress: () => null);
 
         var ready = await plugin.InitializeAsync(
-            new LinuxInitializationSettings("Открыть"),
+            new NotificationInitializationSettings("Открыть"),
             () => { });
-        await plugin.ShowAsync(1, "t", "b", null, null);
+        await plugin.ShowAsync(
+            1,
+            new RestNotificationIntent(RestKind.Short, "t", "b", DateTime.Now.AddMinutes(5), PlaySound: true),
+            null);
         await plugin.CancelAsync(1);
         await plugin.CancelAllAsync();
 
@@ -351,20 +349,14 @@ public sealed class DesktopAdaptersTest : IDisposable
 
         await normal.InitializeAsync(() => { });
         Assert.False(normal.IsReady);
-        Assert.False(normal.SupportsNativeOffer);
         Assert.Null(await normal.ScheduleAsync(
             1,
-            "t",
-            "b",
-            DateTime.Now.AddMinutes(5),
-            new RestNotificationDetails(),
+            new RestNotificationIntent(RestKind.Short, "t", "b", DateTime.Now.AddMinutes(5), PlaySound: true),
             "rest:offer"));
-        Assert.False(await normal.ShowOfferNotificationAsync(1, "rest_short", "t", "b", true));
-        Assert.False(await normal.ScheduleTestOfferNotificationAsync(
-            1, "rest_short", "t", "b", true, TimeSpan.FromSeconds(1)));
         var status = await normal.ReadStatusAsync();
-        Assert.True(status.ExactAlarms);
-        Assert.True(status.NotificationsAllowed);
+        Assert.Null(status.ExactAlarms);
+        Assert.Null(status.NotificationsAllowed);
+        Assert.False(status.OnlyWhileRunning);
         Assert.Contains(logs, message => message.Contains("platform did not initialize", StringComparison.Ordinal));
     }
 

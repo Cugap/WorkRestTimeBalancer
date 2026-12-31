@@ -15,7 +15,7 @@ public sealed class DiagnosticsScreenTest
     public async Task DiagnosticsShowsStatePlanAndTestNotification()
     {
         var clock = new FakeClock(new DateTime(2026, 3, 4, 9, 0, 0));
-        var platform = new FakeRestNotificationPlatform();
+        var platform = new FakeAndroidRestNotificationPlatform();
         var notifications = new RestNotifications(platform: platform);
         await notifications.InitializeAsync();
         var engine = new WorkDayEngine(reminders: notifications);
@@ -84,5 +84,30 @@ public sealed class DiagnosticsScreenTest
         Assert.True(h.HasText("Напоминания работают только при запущенном приложении"));
         Assert.False(h.HasText("Точные будильники: есть"));
         Assert.False(h.IsVisible("diagnostics-exact-alarms"));
+    }
+
+    [AvaloniaFact]
+    public async Task DiagnosticsHonestlySaysPermissionsNotApplicableOnDesktop()
+    {
+        var clock = new FakeClock(new DateTime(2026, 3, 4, 9, 0, 0));
+        var engine = new WorkDayEngine();
+        var log = new DiagnosticsLog(new FakeDiagnosticsStore(), now: clock.Now);
+        var controller = new DiagnosticsController(
+            engine,
+            clock,
+            log,
+            reminderStatus: new FakeReminderStatusSource(ReminderStatus.NotApplicable()),
+            tickerRunning: () => false,
+            lastTickAt: () => null);
+        var viewModel = new DiagnosticsViewModel(controller);
+        var view = new DiagnosticsView { DataContext = viewModel };
+        using var h = await UiHarness.OpenAsync(view);
+        await h.PumpAsync();
+
+        Assert.True(h.HasText("Доступы: не применимы на этой платформе"));
+        Assert.False(h.IsVisible("diagnostics-notifications"));
+        Assert.False(h.IsVisible("diagnostics-exact-alarms"));
+        Assert.False(h.IsVisible("diagnostics-full-screen-intent"));
+        Assert.False(h.IsVisible("diagnostics-battery"));
     }
 }

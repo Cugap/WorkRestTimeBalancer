@@ -18,6 +18,13 @@ public sealed class RestNotificationsTest
         _notifications = new RestNotifications(platform: _platform);
     }
 
+    private static (FakeAndroidRestNotificationPlatform Platform, RestNotifications Notifications)
+        CreateAndroidNotifications()
+    {
+        var platform = new FakeAndroidRestNotificationPlatform();
+        return (platform, new RestNotifications(platform: platform));
+    }
+
     private static DateTime At(int hour, int minute) => new(2026, 3, 4, hour, minute, 0);
 
     private static RestReminder Short(DateTime at, bool playSound = true) =>
@@ -90,55 +97,36 @@ public sealed class RestNotificationsTest
     {
         await _notifications.ScheduleAsync(Short(At(9, 25)));
 
-        var sent = _platform.Scheduled.Single();
-        Assert.NotEmpty(sent.Title);
-        Assert.Contains(Labels.RestKindLabel(RestKind.Short), sent.Body);
-        Assert.Contains(Labels.FormatHoursMinutes(TimeSpan.FromMinutes(3)), sent.Body);
-        Assert.Equal(RestNotifications.RestReminderPayload, sent.Payload);
-        Assert.Equal(At(9, 25), sent.At);
+        var intent = _platform.Scheduled.Single().Intent;
+        Assert.Equal(RestKind.Short, intent.Kind);
+        Assert.NotEmpty(intent.Title);
+        Assert.Contains(Labels.RestKindLabel(RestKind.Short), intent.Body);
+        Assert.Contains(Labels.FormatHoursMinutes(TimeSpan.FromMinutes(3)), intent.Body);
+        Assert.Equal(At(9, 25), intent.At);
     }
 
     [Fact]
-    public async Task SoundEnabledLeavesDefaultWindowsSound()
+    public async Task ScheduleCarriesPayloadAndExactSoundFlag()
     {
         await _notifications.ScheduleAsync(Short(At(9, 25)));
+        await _notifications.ScheduleAsync(Short(At(9, 53), playSound: false));
 
-        var details = _platform.Scheduled.Single().Details;
-        Assert.Null(details.Windows?.Audio);
-        Assert.True(details.Android?.PlaySound);
-        Assert.False(details.Android?.Silent);
+        Assert.All(_platform.Scheduled, sent =>
+            Assert.Equal(RestNotifications.RestReminderPayload, sent.Payload));
+        Assert.True(_platform.Scheduled[0].Intent.PlaySound);
+        Assert.False(_platform.Scheduled[1].Intent.PlaySound);
     }
 
     [Fact]
-    public async Task SoundDisabledMakesWindowsToastSilent()
+    public async Task ScheduleCarriesRestKindForEveryKind()
     {
-        await _notifications.ScheduleAsync(Short(At(9, 25), playSound: false));
+        var at = At(13, 0);
+        await _notifications.ScheduleAsync(new RestReminder(at, RestKind.Long, TimeSpan.FromMinutes(15)));
+        await _notifications.ScheduleAsync(new RestReminder(at, RestKind.Meal, TimeSpan.FromMinutes(30)));
 
-        var details = _platform.Scheduled.Single().Details;
-        Assert.NotNull(details.Windows?.Audio);
-        Assert.True(details.Windows!.Audio!.IsSilent);
-        Assert.True(details.Android?.Silent);
-    }
-
-    [Fact]
-    public async Task LinuxDetailsKeepSystemSoundWhenSoundEnabled()
-    {
-        await _notifications.ScheduleAsync(Short(At(9, 25)));
-
-        var details = _platform.Scheduled.Single().Details;
-        Assert.NotNull(details.Linux);
-        Assert.False(details.Linux!.SuppressSound);
-        Assert.Null(details.Linux.Sound);
-    }
-
-    [Fact]
-    public async Task SoundDisabledSuppressesLinuxSound()
-    {
-        await _notifications.ScheduleAsync(Short(At(9, 25), playSound: false));
-
-        var details = _platform.Scheduled.Single().Details;
-        Assert.NotNull(details.Linux);
-        Assert.True(details.Linux!.SuppressSound);
+        Assert.Equal(
+            [RestKind.Long, RestKind.Meal],
+            _platform.Scheduled.Select(notification => notification.Intent.Kind));
     }
 
     [Fact]
@@ -165,18 +153,54 @@ public sealed class RestNotificationsTest
     [Fact]
     public async Task OfferIsShownNativelyInsteadOfScheduled()
     {
-        await _notifications.ScheduleAsync(Short(At(9, 25)));
-        var sent = _platform.Scheduled.Single();
+        var (platform, notifications) = CreateAndroidNotifications();
+        await notifications.ScheduleAsync(Short(At(9, 25)));
+        var sent = platform.Scheduled.Single();
 
-        await _notifications.ShowOfferAsync(Short(At(9, 25)));
+        await notifications.ShowOfferAsync(Short(At(9, 25)));
 
-        Assert.Equal([sent.Id], _platform.Cancelled);
-        var shown = _platform.ShownOffers.Single();
+        Assert.Equal([sent.Id], platform.Cancelled);
+        var shown = platform.ShownOffers.Single();
         Assert.Equal(sent.Id, shown.Id);
         Assert.Equal(RestNotificationChannels.ShortRest.Id, shown.ChannelId);
         Assert.NotEmpty(shown.Title);
         Assert.Contains(Labels.RestKindLabel(RestKind.Short), shown.Body);
         Assert.True(shown.PlaySound);
+    }
+
+    [Fact]
+    public async Task ShowOfferIsIgnoredWithoutAndroidPlatform()
+    {
+        await _notifications.ScheduleAsync(Short(At(9, 25)));
+
+        await _notifications.ShowOfferAsync(Short(At(9, 25)));
+
+        Assert.Empty(_platform.Cancelled);
+    }
+
+    [Fact]
+    public async Task TestNotificationOnDesktopIsScheduledWithIntent()
+    {
+        await _notifications.ScheduleTestNotificationAsync(TimeSpan.FromSeconds(10));
+
+        var sent = _platform.Scheduled.Single();
+        Assert.Equal(RestNotifications.TestNotificationId, sent.Id);
+        Assert.Equal(RestKind.Short, sent.Intent.Kind);
+        Assert.True(sent.Intent.PlaySound);
+        Assert.Equal(RestNotifications.RestReminderPayload, sent.Payload);
+    }
+
+    [Fact]
+    public async Task TestNotificationOnAndroidUsesNativeOfferPath()
+    {
+        var (platform, notifications) = CreateAndroidNotifications();
+
+        await notifications.ScheduleTestNotificationAsync(TimeSpan.FromSeconds(10));
+
+        var testOffer = platform.ScheduledTestOffers.Single();
+        Assert.Equal(RestNotifications.TestNotificationId, testOffer.Offer.Id);
+        Assert.Equal(TimeSpan.FromSeconds(10), testOffer.Delay);
+        Assert.Empty(platform.Scheduled);
     }
 
     [Fact]
@@ -212,7 +236,7 @@ public sealed class RestNotificationsTest
         await _notifications.DismissAsync(Short(At(9, 25)));
 
         Assert.Equal([dismissedId], _platform.Cancelled);
-        Assert.Equal(At(9, 53), _platform.Scheduled.Single().At);
+        Assert.Equal(At(9, 53), _platform.Scheduled.Single().Intent.At);
     }
 
     [Fact]
@@ -250,10 +274,24 @@ public sealed class RestNotificationsTest
     }
 
     [Fact]
-    public async Task ExactAlarmPermissionIsRequestedThroughPlatform()
+    public async Task ExactAlarmPermissionIsRequestedThroughAndroidPlatform()
     {
-        await _notifications.RequestExactAlarmsAsync();
-        Assert.Equal(1, _platform.ExactAlarmRequests);
+        var (platform, notifications) = CreateAndroidNotifications();
+
+        await notifications.RequestExactAlarmsAsync();
+
+        Assert.Equal(1, platform.ExactAlarmRequests);
+    }
+
+    [Fact]
+    public async Task ExactAlarmRequestOnDesktopJustReturnsCurrentStatus()
+    {
+        _platform.Status = new ReminderStatus(ExactAlarms: true, NotificationsAllowed: true)
+        {
+            OnlyWhileRunning = true,
+        };
+
+        Assert.Equal(_platform.Status, await _notifications.RequestExactAlarmsAsync());
     }
 
     [Fact]
@@ -270,16 +308,36 @@ public sealed class RestNotificationsTest
     }
 
     [Fact]
-    public async Task FullScreenIntentPermissionIsRequestedThroughPlatform()
+    public async Task FullScreenIntentPermissionIsRequestedThroughAndroidPlatform()
     {
-        _platform.Status = new ReminderStatus(ExactAlarms: true, NotificationsAllowed: true)
+        var (platform, notifications) = CreateAndroidNotifications();
+        platform.Status = new ReminderStatus(ExactAlarms: true, NotificationsAllowed: true)
         {
             FullScreenIntent = FullScreenIntentPermission.Denied,
         };
 
-        var status = await _notifications.RequestFullScreenIntentAsync();
+        var status = await notifications.RequestFullScreenIntentAsync();
 
-        Assert.Equal(1, _platform.FullScreenIntentRequests);
+        Assert.Equal(1, platform.FullScreenIntentRequests);
         Assert.Equal(FullScreenIntentPermission.Granted, status.FullScreenIntent);
+    }
+
+    [Fact]
+    public async Task FullScreenIntentRequestOnDesktopJustReturnsCurrentStatus()
+    {
+        _platform.Status = new ReminderStatus(ExactAlarms: true, NotificationsAllowed: true)
+        {
+            OnlyWhileRunning = true,
+        };
+
+        Assert.Equal(_platform.Status, await _notifications.RequestFullScreenIntentAsync());
+    }
+
+    [Fact]
+    public void CapabilityProblemsAreEmptyWhenPermissionsNotApplicable()
+    {
+        var status = ReminderStatus.NotApplicable();
+
+        Assert.Empty(status.CapabilityProblems(_notifications));
     }
 }

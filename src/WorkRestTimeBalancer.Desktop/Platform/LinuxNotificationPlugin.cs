@@ -12,10 +12,10 @@ public static class LinuxNotificationHints
 {
     public const string SuppressSound = "suppress-sound";
 
-    public static IReadOnlyList<KeyValuePair<string, bool>> For(RestNotificationDetails? details)
+    public static IReadOnlyList<KeyValuePair<string, bool>> For(bool playSound)
     {
         var hints = new List<KeyValuePair<string, bool>>();
-        if (details?.Linux?.SuppressSound == true)
+        if (!playSound)
         {
             hints.Add(new KeyValuePair<string, bool>(SuppressSound, true));
         }
@@ -29,7 +29,7 @@ public static class LinuxNotificationHints
 /// показ <c>Notify</c>, нажатие <c>ActionInvoked</c> и закрытие
 /// <c>CloseNotification</c>. Ошибки D-Bus только логируются и не роняют ритм.
 /// </summary>
-public sealed class LinuxNotificationPlugin : ILinuxNotificationPlugin, IDisposable
+public sealed class LinuxNotificationPlugin : INotificationPlugin, IDisposable
 {
     public const string AppName = "WorkRestTimeBalancer";
 
@@ -57,7 +57,7 @@ public sealed class LinuxNotificationPlugin : ILinuxNotificationPlugin, IDisposa
     }
 
     public async Task<bool?> InitializeAsync(
-        LinuxInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse)
     {
         _defaultActionName = string.IsNullOrWhiteSpace(settings.DefaultActionName)
@@ -146,12 +146,7 @@ public sealed class LinuxNotificationPlugin : ILinuxNotificationPlugin, IDisposa
         _dispatch(callback);
     }
 
-    public async Task ShowAsync(
-        int id,
-        string? title,
-        string? body,
-        RestNotificationDetails? notificationDetails,
-        string? payload)
+    public async Task ShowAsync(int id, RestNotificationIntent intent, string? payload)
     {
         var connection = _connection;
         if (connection is null)
@@ -172,9 +167,9 @@ public sealed class LinuxNotificationPlugin : ILinuxNotificationPlugin, IDisposa
                 connection,
                 replacesId,
                 _defaultActionName,
-                title ?? string.Empty,
-                body ?? string.Empty,
-                LinuxNotificationHints.For(notificationDetails));
+                intent.Title,
+                intent.Body,
+                LinuxNotificationHints.For(intent.PlaySound));
             var dbusId = await connection.CallMethodAsync(
                 message,
                 static (Message response, object? _) => response.GetBodyReader().ReadUInt32())

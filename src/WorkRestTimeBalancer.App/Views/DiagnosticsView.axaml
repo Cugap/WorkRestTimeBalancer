@@ -43,8 +43,11 @@
           <TextBlock Text="Доступы" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,0" />
           <TextBlock Text="Доступы: прочитать не удалось"
                      IsVisible="{Binding ShowPermissionsUnavailable}" />
+          <TextBlock Text="Доступы: не применимы на этой платформе"
+                     IsVisible="{Binding ShowPermissionsNotApplicableLine}"
+                     AutomationProperties.AutomationId="diagnostics-permissions-not-applicable" />
           <TextBlock Text="{Binding PermissionsNotificationsLine}"
-                     IsVisible="{Binding HasPermissions}"
+                     IsVisible="{Binding ShowPermissionsNotificationsLine}"
                      AutomationProperties.AutomationId="diagnostics-notifications" />
           <TextBlock Text="Напоминания работают только при запущенном приложении"
                      IsVisible="{Binding IsOnlyWhileRunning}"

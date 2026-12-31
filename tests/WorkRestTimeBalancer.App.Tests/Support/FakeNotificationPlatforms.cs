@@ -4,10 +4,7 @@ namespace WorkRestTimeBalancer.App.Tests.Support;
 
 public sealed record SentNotification(
     int Id,
-    string Title,
-    string Body,
-    DateTime At,
-    RestNotificationDetails Details,
+    RestNotificationIntent Intent,
     string Payload);
 
 public sealed record ShownOffer(
@@ -19,7 +16,7 @@ public sealed record ShownOffer(
 
 public sealed record ScheduledTestOffer(ShownOffer Offer, TimeSpan Delay);
 
-public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
+public class FakeRestNotificationPlatform : IRestNotificationPlatform
 {
     public Action? OnOpen { get; set; }
 
@@ -28,10 +25,6 @@ public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
     public ReminderStatus Status { get; set; } = new(ExactAlarms: true, NotificationsAllowed: true);
 
     public int PermissionRequests { get; private set; }
-
-    public int ExactAlarmRequests { get; private set; }
-
-    public int FullScreenIntentRequests { get; private set; }
 
     public int CancelAllCalls { get; private set; }
 
@@ -52,13 +45,7 @@ public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
     public bool IsReady => true;
 
     public IReadOnlyDictionary<int, DateTime> ScheduledReminders =>
-        Scheduled.ToDictionary(notification => notification.Id, notification => notification.At);
-
-    public bool SupportsNativeOffer { get; set; } = true;
-
-    public List<ShownOffer> ShownOffers { get; } = new();
-
-    public List<ScheduledTestOffer> ScheduledTestOffers { get; } = new();
+        Scheduled.ToDictionary(notification => notification.Id, notification => notification.Intent.At);
 
     public void Tap() => OnOpen?.Invoke();
 
@@ -94,19 +81,6 @@ public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
         return ReadStatusAsync();
     }
 
-    public Task<ReminderStatus> RequestExactAlarmsAsync()
-    {
-        ExactAlarmRequests++;
-        return ReadStatusAsync();
-    }
-
-    public Task<ReminderStatus> RequestFullScreenIntentAsync()
-    {
-        FullScreenIntentRequests++;
-        Status = Status with { FullScreenIntent = FullScreenIntentPermission.Granted };
-        return ReadStatusAsync();
-    }
-
     public Task CancelAllAsync(int? keepId = null)
     {
         CancelAllCalls++;
@@ -124,10 +98,7 @@ public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
 
     public Task<bool?> ScheduleAsync(
         int id,
-        string title,
-        string body,
-        DateTime at,
-        RestNotificationDetails details,
+        RestNotificationIntent intent,
         string payload)
     {
         if (ScheduleFailure is not null)
@@ -135,8 +106,40 @@ public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
             throw ScheduleFailure;
         }
 
-        Scheduled.Add(new SentNotification(id, title, body, at, details, payload));
+        Scheduled.Add(new SentNotification(id, intent, payload));
         return Task.FromResult<bool?>(Status.ExactAlarms);
+    }
+}
+
+/// <summary>
+/// Платформа с Android-возможностями: нативное предложение, тестовое
+/// предложение и запросы Android-разрешений.
+/// </summary>
+public sealed class FakeAndroidRestNotificationPlatform :
+    FakeRestNotificationPlatform,
+    IAndroidRestNotificationPlatform
+{
+    public bool SupportsNativeOffer { get; set; } = true;
+
+    public int ExactAlarmRequests { get; private set; }
+
+    public int FullScreenIntentRequests { get; private set; }
+
+    public List<ShownOffer> ShownOffers { get; } = new();
+
+    public List<ScheduledTestOffer> ScheduledTestOffers { get; } = new();
+
+    public Task<ReminderStatus> RequestExactAlarmsAsync()
+    {
+        ExactAlarmRequests++;
+        return ReadStatusAsync();
+    }
+
+    public Task<ReminderStatus> RequestFullScreenIntentAsync()
+    {
+        FullScreenIntentRequests++;
+        Status = Status with { FullScreenIntent = FullScreenIntentPermission.Granted };
+        return ReadStatusAsync();
     }
 
     public Task<bool> ShowOfferNotificationAsync(
@@ -165,16 +168,14 @@ public sealed class FakeRestNotificationPlatform : IRestNotificationPlatform
     }
 }
 
-public sealed record ShownLinuxNotification(
+public sealed record ShownNotification(
     int Id,
-    string? Title,
-    string? Body,
-    RestNotificationDetails? Details,
+    RestNotificationIntent Intent,
     string? Payload);
 
-public sealed class FakeLinuxNotificationPlugin : ILinuxNotificationPlugin
+public sealed class FakeNotificationPlugin : INotificationPlugin
 {
-    public LinuxInitializationSettings? InitializedSettings { get; private set; }
+    public NotificationInitializationSettings? InitializedSettings { get; private set; }
 
     public Action? OnResponse { get; private set; }
 
@@ -194,12 +195,12 @@ public sealed class FakeLinuxNotificationPlugin : ILinuxNotificationPlugin
 
     public List<int> CancelCalls { get; } = new();
 
-    public List<ShownLinuxNotification> Shown { get; } = new();
+    public List<ShownNotification> Shown { get; } = new();
 
     public void Tap() => OnResponse?.Invoke();
 
     public Task<bool?> InitializeAsync(
-        LinuxInitializationSettings settings,
+        NotificationInitializationSettings settings,
         Action onDidReceiveNotificationResponse)
     {
         InitializeCalls++;
@@ -213,19 +214,14 @@ public sealed class FakeLinuxNotificationPlugin : ILinuxNotificationPlugin
         return Task.FromResult(InitializeResult);
     }
 
-    public Task ShowAsync(
-        int id,
-        string? title,
-        string? body,
-        RestNotificationDetails? notificationDetails,
-        string? payload)
+    public Task ShowAsync(int id, RestNotificationIntent intent, string? payload)
     {
         if (ShowFailure is not null)
         {
             throw ShowFailure;
         }
 
-        Shown.Add(new ShownLinuxNotification(id, title, body, notificationDetails, payload));
+        Shown.Add(new ShownNotification(id, intent, payload));
         return Task.CompletedTask;
     }
 
