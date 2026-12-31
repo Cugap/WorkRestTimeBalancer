@@ -354,7 +354,8 @@ public sealed class DesktopAdaptersTest : IDisposable
             new RestNotificationIntent(RestKind.Short, "t", "b", DateTime.Now.AddMinutes(5), PlaySound: true),
             "rest:offer"));
         var status = await normal.ReadStatusAsync();
-        Assert.True(status.PermissionsNotApplicable);
+        Assert.Null(status.ExactAlarms);
+        Assert.Null(status.NotificationsAllowed);
         Assert.False(status.OnlyWhileRunning);
         Assert.Contains(logs, message => message.Contains("platform did not initialize", StringComparison.Ordinal));
     }

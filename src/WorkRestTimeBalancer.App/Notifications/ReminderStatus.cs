@@ -42,10 +42,14 @@ public static class FullScreenIntentPermissions
     };
 }
 
-/// <summary>Разрешения, от которых зависят напоминания.</summary>
+/// <summary>
+/// Разрешения, от которых зависят напоминания. Значение null у разрешения
+/// означает «не применимо на этой платформе»: экраны разрешений и диагностики
+/// рендерят из самих значений, выдуманные granted-заполнители не нужны.
+/// </summary>
 public sealed record ReminderStatus(
-    bool ExactAlarms,
-    bool NotificationsAllowed)
+    bool? ExactAlarms,
+    bool? NotificationsAllowed)
 {
     public FullScreenIntentPermission FullScreenIntent { get; init; } = FullScreenIntentPermission.Unknown;
 
@@ -56,17 +60,13 @@ public sealed record ReminderStatus(
     public bool OemBackgroundHint { get; init; }
 
     /// <summary>
-    /// Разрешения Android-вида (точные будильники, полноэкранные уведомления,
-    /// оптимизация батареи) не применимы на этой платформе: экраны разрешений и
-    /// диагностики не должны показывать выдуманные granted-значения.
+    /// Честный статус платформы без Android-разрешений (точные будильники,
+    /// полноэкранные уведомления, оптимизация батареи): значения — null,
+    /// а не выдуманные granted.
     /// </summary>
-    public bool PermissionsNotApplicable { get; init; }
-
-    /// <summary>Честный статус платформы без Android-разрешений.</summary>
     public static ReminderStatus NotApplicable(bool onlyWhileRunning = false) =>
-        new(ExactAlarms: true, NotificationsAllowed: true)
+        new(ExactAlarms: null, NotificationsAllowed: null)
         {
-            PermissionsNotApplicable = true,
             OnlyWhileRunning = onlyWhileRunning,
         };
 }
@@ -108,18 +108,17 @@ public sealed class CapabilityProblem
 
 public static class ReminderStatusCapabilities
 {
-    /// <summary>Доступы, которых не хватает строгому режиму.</summary>
+    /// <summary>
+    /// Доступы, которых не хватает строгому режиму: проблема только там, где
+    /// разрешение применимо и явно запрещено; null-значения неприменимой
+    /// платформы проблемами не считаются.
+    /// </summary>
     public static IReadOnlyList<CapabilityProblem> CapabilityProblems(
         this ReminderStatus status,
         IReminderStatusSource source)
     {
-        if (status.PermissionsNotApplicable)
-        {
-            return Array.Empty<CapabilityProblem>();
-        }
-
         var problems = new List<CapabilityProblem>();
-        if (!status.NotificationsAllowed)
+        if (status.NotificationsAllowed == false)
         {
             problems.Add(new CapabilityProblem(
                 id: "notifications",
@@ -129,7 +128,7 @@ public static class ReminderStatusCapabilities
                     "предложить отдых. Разрешите уведомления в настройках Android."));
         }
 
-        if (!status.ExactAlarms)
+        if (status.ExactAlarms == false)
         {
             problems.Add(new CapabilityProblem(
                 id: "exactAlarms",

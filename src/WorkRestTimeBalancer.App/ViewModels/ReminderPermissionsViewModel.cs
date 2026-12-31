@@ -38,24 +38,25 @@ public sealed partial class ReminderPermissionsViewModel : ObservableObject
                        "приложения оно не напомнит";
             }
 
-            if (status.PermissionsNotApplicable)
+            return status.ExactAlarms switch
             {
-                return "Разрешения не применимы на этой платформе: напоминания " +
-                       "планируются средствами системы";
-            }
-
-            return status.ExactAlarms
-                ? "Напоминания точные: система будит приложение в назначенную минуту"
-                : "Напоминания неточные: нет разрешения на точные будильники, " +
-                  "система может задержать их на несколько минут";
+                null =>
+                    "Разрешения не применимы на этой платформе: напоминания " +
+                    "планируются средствами системы",
+                true =>
+                    "Напоминания точные: система будит приложение в назначенную минуту",
+                false =>
+                    "Напоминания неточные: нет разрешения на точные будильники, " +
+                    "система может задержать их на несколько минут",
+            };
         }
     }
 
     public bool ShowNotificationsBlocked =>
-        Status is { OnlyWhileRunning: false, PermissionsNotApplicable: false, NotificationsAllowed: false };
+        Status is { OnlyWhileRunning: false, NotificationsAllowed: false };
 
     public bool ShowFullScreenIntent =>
-        Status is { OnlyWhileRunning: false, PermissionsNotApplicable: false } &&
+        Status is { OnlyWhileRunning: false } &&
         Status.FullScreenIntent.Explanation() is not null;
 
     public string FullScreenIntentText =>
@@ -65,14 +66,14 @@ public sealed partial class ReminderPermissionsViewModel : ObservableObject
         Status?.FullScreenIntent.IsGranted() ?? false;
 
     public bool ShowRequestFullScreenIntent =>
-        Status is { OnlyWhileRunning: false, PermissionsNotApplicable: false } &&
+        Status is { OnlyWhileRunning: false } &&
         Status.FullScreenIntent.IsDenied();
 
     public bool ShowRequestExactAlarms =>
-        Status is { OnlyWhileRunning: false, PermissionsNotApplicable: false, ExactAlarms: false };
+        Status is { OnlyWhileRunning: false, ExactAlarms: false };
 
     public bool ShowBatteryOptimization =>
-        Status is { OnlyWhileRunning: false, PermissionsNotApplicable: false } &&
+        Status is { OnlyWhileRunning: false } &&
         Status.BatteryOptimizationsIgnored is not null;
 
     public string BatteryOptimizationText => Status?.BatteryOptimizationsIgnored switch
@@ -90,7 +91,7 @@ public sealed partial class ReminderPermissionsViewModel : ObservableObject
     public bool BatteryOptimizationIsError => Status?.BatteryOptimizationsIgnored == false;
 
     public bool ShowOemHint =>
-        Status is { OnlyWhileRunning: false, PermissionsNotApplicable: false, OemBackgroundHint: true };
+        Status is { OnlyWhileRunning: false, OemBackgroundHint: true };
 
     [RelayCommand]
     public async Task RefreshAsync()

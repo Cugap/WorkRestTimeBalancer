@@ -79,8 +79,8 @@ public sealed class StrictRestController : IDisposable
 
     public DateTime? LastTickAt => _lastTickAt;
 
-    /// <summary>Тик часов: пересчитать необходимость тика по текущему снимку ядра.</summary>
-    public void Recompute()
+    /// <summary>Тик часов и приведение портов: пересчитать состояние по снимку ядра.</summary>
+    public void TickAndSync()
     {
         if (_timer is not null)
         {
@@ -89,9 +89,7 @@ public sealed class StrictRestController : IDisposable
 
         var snapshot = _engine.Snapshot(_clock.Now());
         Observe(snapshot);
-        SyncKeepScreenOn(snapshot);
-        SyncBackground(snapshot);
-        SyncHold(snapshot);
+        _ = SyncPorts(snapshot);
         SyncTimer(snapshot);
     }
 
@@ -102,24 +100,7 @@ public sealed class StrictRestController : IDisposable
     public Task SyncPortsAsync(bool forceBackground = false)
     {
         // Вызывающие пути уже тикнули часы на now — здесь чистое чтение.
-        var snapshot = _engine.PeekSnapshot(_clock.Now());
-        var syncs = new List<Task>(capacity: 3);
-        if (_hold is not null)
-        {
-            syncs.Add(_hold.SetAsync(InRest(snapshot)));
-        }
-
-        if (_keepScreenOn is not null)
-        {
-            syncs.Add(_keepScreenOn.SetAsync(InOfferOrRest(snapshot)));
-        }
-
-        if (_background is not null)
-        {
-            syncs.Add(_background.SetAsync(InActiveDay(snapshot), force: forceBackground));
-        }
-
-        return Task.WhenAll(syncs);
+        return SyncPorts(_engine.PeekSnapshot(_clock.Now()), forceBackground);
     }
 
     /// <summary>Снять удержания портов: отдых закончился или оболочка закрывается.</summary>
@@ -168,35 +149,34 @@ public sealed class StrictRestController : IDisposable
         NoteTickGap(_clock.Now());
         var snapshot = _engine.Snapshot(_clock.Now());
         Observe(snapshot);
-        SyncKeepScreenOn(snapshot);
-        SyncBackground(snapshot);
+        _ = SyncPorts(snapshot);
         OpenOfferScreenIfNeeded(snapshot);
-        SyncHold(snapshot);
         SyncTimer(snapshot);
     }
 
-    private void SyncKeepScreenOn(WorkDaySnapshot snapshot)
+    /// <summary>
+    /// Общий sync-tail трёх портов к снимку: удержание окна, удержание экрана и
+    /// foreground-сервис; forceBackground — повторить запуск сервиса принудительно.
+    /// </summary>
+    private Task SyncPorts(WorkDaySnapshot snapshot, bool forceBackground = false)
     {
-        if (_keepScreenOn is not null)
-        {
-            _ = _keepScreenOn.SetAsync(InOfferOrRest(snapshot));
-        }
-    }
-
-    private void SyncBackground(WorkDaySnapshot snapshot)
-    {
-        if (_background is not null)
-        {
-            _ = _background.SetAsync(InActiveDay(snapshot));
-        }
-    }
-
-    private void SyncHold(WorkDaySnapshot snapshot)
-    {
+        var syncs = new List<Task>(capacity: 3);
         if (_hold is not null)
         {
-            _ = _hold.SetAsync(InRest(snapshot));
+            syncs.Add(_hold.SetAsync(InRest(snapshot)));
         }
+
+        if (_keepScreenOn is not null)
+        {
+            syncs.Add(_keepScreenOn.SetAsync(InOfferOrRest(snapshot)));
+        }
+
+        if (_background is not null)
+        {
+            syncs.Add(_background.SetAsync(InActiveDay(snapshot), force: forceBackground));
+        }
+
+        return Task.WhenAll(syncs);
     }
 
     private void Observe(WorkDaySnapshot snapshot)

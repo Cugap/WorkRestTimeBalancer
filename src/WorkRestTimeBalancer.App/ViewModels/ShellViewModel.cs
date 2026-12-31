@@ -132,7 +132,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
             _desktop.OnOpenRequested = () => OpenRestScreen(userInitiated: false);
         }
 
-        _strictRest.Recompute();
+        _strictRest.TickAndSync();
 
         if (_notifications is not null)
         {
@@ -262,7 +262,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
     public void OnDesktopStarted()
     {
         WorkDay.Refresh();
-        _strictRest.Recompute();
+        _strictRest.TickAndSync();
     }
 
     public void CloseSettingsScreen()
@@ -326,7 +326,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
         WorkDay.OnAppResumed();
         Rest?.OnAppResumed();
         await ReplanIfPrecisionChangedAsync().ConfigureAwait(true);
-        _strictRest.Recompute();
+        _strictRest.TickAndSync();
         // Возобновлённые экраны уже тикнули часы на now — здесь чистое чтение.
         await _strictRest.SyncPortsAsync(forceBackground: true).ConfigureAwait(true);
         _diagnosticsLog?.Record("возврат в приложение");
@@ -367,7 +367,7 @@ public sealed partial class ShellViewModel : ObservableObject, IWorkDayNavigatio
             _ = _trayMenu.RefreshAsync();
         }
 
-        _strictRest.Recompute();
+        _strictRest.TickAndSync();
     }
 
     bool IStrictRestHost.IsRestScreenOpen => IsRestScreenOpen;

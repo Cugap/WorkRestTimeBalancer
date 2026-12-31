@@ -56,23 +56,23 @@ public sealed class StrictRestControllerTest
     {
         var controller = Build();
 
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.False(controller.IsRunning);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.True(controller.IsRunning);
 
         _engine.Pause(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.False(controller.IsRunning);
 
         _engine.Resume(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.True(controller.IsRunning);
 
         _engine.FinishWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.False(controller.IsRunning);
 
         controller.Dispose();
@@ -86,7 +86,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(host);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(25));
         Pump(1);
 
@@ -107,7 +107,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(host);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(25));
         _engine.Snapshot(_clock.Now());
         host.RestScreenOpen = true;
@@ -133,7 +133,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(host);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(25));
         Pump(1);
         Assert.Equal(1, host.Opens);
@@ -156,7 +156,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(host, hold: port);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(25));
         Pump(1);
 
@@ -182,7 +182,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(host, hold: port);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(25));
         Pump(1);
         Assert.Equal(1, host.Opens);
@@ -204,7 +204,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(25));
         Pump(1);
         _clock.Advance(TimeSpan.FromSeconds(15));
@@ -227,7 +227,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(25));
         Pump(1);
         _clock.Advance(TimeSpan.FromSeconds(15));
@@ -250,13 +250,13 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.False(controller.IsRunning);
 
         _clock.Advance(TimeSpan.FromMinutes(25));
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromSeconds(15));
-        controller.Recompute();
+        controller.TickAndSync();
 
         Assert.Equal(WorkDayPhase.RestOffered, _engine.Snapshot(_clock.Now()).Phase);
         Assert.Empty(port.Calls);
@@ -270,12 +270,12 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Empty(port.Calls);
 
         _clock.Advance(TimeSpan.FromSeconds(15));
         Assert.Equal(WorkDayPhase.Resting, Snapshot().Phase);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
     }
 
@@ -300,7 +300,7 @@ public sealed class StrictRestControllerTest
 
         _clock.Advance(TimeSpan.FromSeconds(15));
         Assert.Equal(WorkDayPhase.Resting, Snapshot().Phase);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
     }
 
@@ -311,10 +311,10 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         StartStrictRest();
-        controller.Recompute();
-        controller.Recompute();
+        controller.TickAndSync();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromSeconds(1));
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
     }
 
@@ -325,10 +325,10 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         StartStrictRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.IsType<WorkDayCommandAccepted>(_engine.FinishRest(_clock.Now()));
         Assert.Equal(WorkDayPhase.Running, Snapshot().Phase);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true, false], port.Calls);
     }
 
@@ -339,10 +339,10 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         StartStrictRest();
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(3));
         Assert.Equal(WorkDayPhase.Running, Snapshot().Phase);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true, false], port.Calls);
     }
 
@@ -353,10 +353,10 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         StartStrictRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.IsType<WorkDayCommandAccepted>(_engine.FinishWorkDay(_clock.Now()));
         Assert.Equal(WorkDayPhase.Finished, Snapshot().Phase);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true, false], port.Calls);
     }
 
@@ -367,14 +367,14 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         StartStrictRest();
-        controller.Recompute();
+        controller.TickAndSync();
         var settings = Snapshot().Settings;
         Assert.IsType<WorkDayCommandAccepted>(
             _engine.UpdateSettings(_clock.Now(), settings with { StrictMode = false }));
         var after = Snapshot();
         Assert.Equal(WorkDayPhase.Resting, after.Phase);
         Assert.False(after.Settings.StrictModeActive);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true, false], port.Calls);
     }
 
@@ -385,7 +385,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port);
 
         StartStrictRest();
-        controller.Recompute();
+        controller.TickAndSync();
         await controller.ReleaseAsync();
         await controller.ReleaseAsync();
         Assert.Equal([true, false], port.Calls);
@@ -409,11 +409,11 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: port, log: logs.Add);
 
         StartStrictRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal(WorkDayPhase.Resting, _engine.Snapshot(_clock.Now()).Phase);
         Assert.Single(logs);
         Assert.Contains("strict hold", logs[0]);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
     }
 
@@ -439,11 +439,11 @@ public sealed class StrictRestControllerTest
         var controller = Build(hold: shell);
 
         StartStrictRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.True((bool)window.Calls.Single(call => call.Method == "setStrictHold").Argument!);
 
         Assert.IsType<WorkDayCommandAccepted>(_engine.FinishRest(_clock.Now()));
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal(
             [true, false],
             window.Calls.Where(call => call.Method == "setStrictHold").Select(call => call.Argument));
@@ -456,7 +456,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
     }
 
@@ -467,9 +467,9 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.IsType<WorkDayCommandAccepted>(_engine.StartRest(_clock.Now()));
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
     }
 
@@ -480,12 +480,12 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.IsType<WorkDayCommandAccepted>(_engine.StartRest(_clock.Now()));
-        controller.Recompute();
+        controller.TickAndSync();
         _clock.Advance(TimeSpan.FromMinutes(3));
         Assert.Equal(WorkDayPhase.Running, Snapshot().Phase);
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true, false], port.Calls);
     }
 
@@ -496,9 +496,9 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.IsType<WorkDayCommandAccepted>(_engine.SkipRest(_clock.Now()));
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true, false], port.Calls);
     }
 
@@ -509,9 +509,9 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         _engine.FinishWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true, false], port.Calls);
     }
 
@@ -523,7 +523,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false], port.Calls);
     }
 
@@ -536,7 +536,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false], port.Calls);
     }
 
@@ -547,9 +547,9 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
-        controller.Recompute();
-        controller.Recompute();
+        controller.TickAndSync();
+        controller.TickAndSync();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
     }
 
@@ -560,11 +560,11 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
         port.Failure = null;
         Assert.IsType<WorkDayCommandAccepted>(_engine.StartRest(_clock.Now()));
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal(WorkDayPhase.Resting, Snapshot().Phase);
         Assert.Equal([true], port.Calls);
     }
@@ -576,7 +576,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(keepScreenOn: port);
 
         OfferShortRest();
-        controller.Recompute();
+        controller.TickAndSync();
         await controller.ReleaseAsync();
         await controller.ReleaseAsync();
         Assert.Equal([true, false], port.Calls);
@@ -588,33 +588,33 @@ public sealed class StrictRestControllerTest
         var port = new FakeStrictBackgroundPort();
         var controller = Build(background: port);
 
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false], port.Calls);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false, true], port.Calls);
 
         _engine.Pause(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false, true, false], port.Calls);
 
         _engine.Resume(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false, true, false, true], port.Calls);
 
         _clock.Advance(TimeSpan.FromMinutes(25));
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal(WorkDayPhase.RestOffered, Snapshot().Phase);
         Assert.Equal([false, true, false, true], port.Calls);
 
         _clock.Advance(TimeSpan.FromSeconds(15));
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal(WorkDayPhase.Resting, Snapshot().Phase);
         Assert.Equal([false, true, false, true], port.Calls);
 
         _engine.FinishWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false, true, false, true, false], port.Calls);
     }
 
@@ -626,7 +626,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(background: port);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false], port.Calls);
     }
 
@@ -636,18 +636,18 @@ public sealed class StrictRestControllerTest
         var port = new FakeStrictBackgroundPort();
         var controller = Build(background: port);
 
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false], port.Calls);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false, true], port.Calls);
 
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false, true], port.Calls);
 
         _engine.Pause(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.Equal([false, true, false], port.Calls);
 
         await controller.ReleaseAsync();
@@ -661,8 +661,8 @@ public sealed class StrictRestControllerTest
         var controller = Build(background: port);
         _engine.StartWorkDay(_clock.Now());
 
-        controller.Recompute();
-        controller.Recompute();
+        controller.TickAndSync();
+        controller.TickAndSync();
         Assert.Equal([true], port.Calls);
 
         await controller.SyncPortsAsync(forceBackground: true);
@@ -679,7 +679,7 @@ public sealed class StrictRestControllerTest
         var controller = Build(background: port);
         _engine.StartWorkDay(_clock.Now());
 
-        controller.Recompute();
+        controller.TickAndSync();
         await controller.ReleaseAsync();
 
         Assert.Equal([true, false], port.Calls);
@@ -692,10 +692,10 @@ public sealed class StrictRestControllerTest
         var controller = Build(background: new FakeStrictBackgroundPort(), onDiagnostic: messages.Add);
         _engine.StartWorkDay(_clock.Now());
 
-        controller.Recompute();
-        controller.Recompute();
+        controller.TickAndSync();
+        controller.TickAndSync();
         _engine.Pause(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
 
         Assert.Contains("foreground-сервис включён: да", messages);
         Assert.Contains("foreground-сервис выключен: да", messages);
@@ -713,7 +713,7 @@ public sealed class StrictRestControllerTest
             onDiagnostic: messages.Add);
 
         _engine.StartWorkDay(_clock.Now());
-        controller.Recompute();
+        controller.TickAndSync();
         Pump(1);
         _clock.Advance(TimeSpan.FromMinutes(5));
         Pump(1);
@@ -727,12 +727,12 @@ public sealed class StrictRestControllerTest
     {
         _engine.StartWorkDay(_clock.Now());
         var controller = Build();
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.True(controller.IsRunning);
 
         var settings = _engine.Snapshot(_clock.Now()).Settings;
         _engine.UpdateSettings(_clock.Now(), settings with { StrictMode = false });
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.False(controller.IsRunning);
 
         _engine.UpdateSettings(
@@ -742,7 +742,7 @@ public sealed class StrictRestControllerTest
                 StrictMode = true,
                 NotificationsEnabled = false,
             });
-        controller.Recompute();
+        controller.TickAndSync();
         Assert.False(controller.IsRunning);
         controller.Dispose();
     }

@@ -336,12 +336,7 @@ public sealed class RestNotificationsTest
     [Fact]
     public void CapabilityProblemsAreEmptyWhenPermissionsNotApplicable()
     {
-        var status = new ReminderStatus(ExactAlarms: false, NotificationsAllowed: false)
-        {
-            PermissionsNotApplicable = true,
-            FullScreenIntent = FullScreenIntentPermission.Denied,
-            BatteryOptimizationsIgnored = false,
-        };
+        var status = ReminderStatus.NotApplicable();
 
         Assert.Empty(status.CapabilityProblems(_notifications));
     }

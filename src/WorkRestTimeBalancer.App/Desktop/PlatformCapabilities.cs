@@ -22,6 +22,12 @@ public sealed record PlatformCapabilities(PlatformKind Platform, bool TrayAvaila
     private const string StatusNotifierHostRequirement =
         "нужен хост StatusNotifierItem (расширение AppIndicator, например в GNOME)";
 
+    private const string TrayMinimizeWording =
+        "Выключено: крестик закрывает приложение. " +
+        "Включено: свёрнутое или закрытое окно прячется в трей, " +
+        "ритм и напоминания продолжаются, а значок живёт в области " +
+        "уведомлений";
+
     public bool IsSupported =>
         Platform is PlatformKind.Windows or PlatformKind.Linux or PlatformKind.MacOS;
 
@@ -109,15 +115,8 @@ public sealed record PlatformCapabilities(PlatformKind Platform, bool TrayAvaila
         }
 
         return TrayNeedsStatusNotifierHost
-            ? "Выключено: крестик закрывает приложение. " +
-              "Включено: свёрнутое или закрытое окно прячется в трей, " +
-              "ритм и напоминания продолжаются, а значок живёт в области " +
-              "уведомлений"
-            : "Выключено: крестик закрывает приложение. " +
-              "Включено: свёрнутое или закрытое окно " +
-              "прячется в трей, ритм и напоминания " +
-              "продолжаются, а значок живёт в области " +
-              "уведомлений — если его не видно, откройте " +
+            ? TrayMinimizeWording
+            : TrayMinimizeWording + " — если его не видно, откройте " +
               "«Показать скрытые значки» на панели задач";
     }
 
