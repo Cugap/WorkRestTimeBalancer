@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 06: Модуль строгого отдыха
 
@@ -41,3 +41,4 @@
 - `dotnet test` зелёный.
 
 ## Comments
+- 2026-12-31: реализовано в коммите 1daf51e ветки refactor/architecture-review-2026-12 (PR #28), `dotnet test` зелёный.

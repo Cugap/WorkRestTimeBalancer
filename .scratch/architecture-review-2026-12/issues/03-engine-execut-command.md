@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 03: Execute — движок принимает свои команды
 
@@ -33,3 +33,4 @@
 - `dotnet test` зелёный.
 
 ## Comments
+- 2026-12-31: реализовано в коммите 5e1a47f ветки refactor/architecture-review-2026-12 (PR #28), `dotnet test` зелёный.

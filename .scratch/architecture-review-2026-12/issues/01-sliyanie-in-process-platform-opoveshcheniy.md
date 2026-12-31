@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 01: Слияние in-process платформ напоминаний
 
@@ -41,3 +41,4 @@ osascript-адаптера. Слить в один глубокий модуль
 - `dotnet test` зелёный.
 
 ## Comments
+- 2026-12-31: реализовано в коммите 2b11aec ветки refactor/architecture-review-2026-12 (PR #28), `dotnet test` зелёный.

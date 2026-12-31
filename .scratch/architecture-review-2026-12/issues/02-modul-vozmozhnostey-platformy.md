@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 02: Модуль возможностей платформы
 
@@ -47,3 +47,4 @@ macOS; сворачивание в трей требует трей; на macOS 
 - `dotnet test` зелёный.
 
 ## Comments
+- 2026-12-31: реализовано в коммите 2dd6626 ветки refactor/architecture-review-2026-12 (PR #28), `dotnet test` зелёный.

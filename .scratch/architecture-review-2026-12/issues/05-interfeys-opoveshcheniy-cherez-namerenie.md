@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 05: Интерфейс напоминаний через намерение
 
@@ -46,3 +46,4 @@
 - `dotnet test` зелёный.
 
 ## Comments
+- 2026-12-31: реализовано в коммите 86c9a21 ветки refactor/architecture-review-2026-12 (PR #28), `dotnet test` зелёный.

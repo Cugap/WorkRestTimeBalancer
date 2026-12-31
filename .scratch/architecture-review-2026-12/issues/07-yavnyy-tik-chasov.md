@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 07: Явный тик часов
 
@@ -31,3 +31,4 @@
 - `dotnet test` зелёный.
 
 ## Comments
+- 2026-12-31: реализовано в коммите 278eb4c ветки refactor/architecture-review-2026-12 (PR #28), `dotnet test` зелёный.

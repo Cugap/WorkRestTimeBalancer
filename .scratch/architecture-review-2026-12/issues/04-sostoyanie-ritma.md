@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 # 04: Состояние Ритма одним модулем
 
@@ -40,3 +40,4 @@
 - `dotnet test` зелёный.
 
 ## Comments
+- 2026-12-31: реализовано в коммите 1a1d85a ветки refactor/architecture-review-2026-12 (PR #28), `dotnet test` зелёный.
